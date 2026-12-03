@@ -10,6 +10,7 @@ return {
 			},
 			globals = {},
 			rulepaths = {
+				"tools/lint-rules/harness_bindings.luau",
 				"tools/module-boundary.luau",
 				"tools/specification-policy.luau",
 				"tools/lint-rules/global_table_usage.luau",

@@ -3,6 +3,9 @@
 local Test = require "../harness"
 local fs = require "@std/fs"
 local process = require "@lute/process"
+local parser = require "@std/syntax/parser"
+local path = require "@std/path"
+local HarnessBindings = require "../../tools/lint-rules/harness_bindings"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
@@ -67,6 +70,7 @@ local DEFECTS: { { rule: string, source: string } } = {
 }
 
 local OWNED_RULES: { { rule: string, file: string } } = {
+	{ rule = "harness_bindings", file = "tools/lint-rules/harness_bindings.luau" },
 	{ rule = "global_table_usage", file = "tools/lint-rules/global_table_usage.luau" },
 	{ rule = "type_check_inside_call", file = "tools/lint-rules/type_check_inside_call.luau" },
 	{ rule = "bad_string_escape", file = "tools/lint-rules/bad_string_escape.luau" },
@@ -135,6 +139,17 @@ describe("lint contract", function()
 	end)
 
 	describe("repository-owned rules", function()
+		it("requires one real harness declaration in specifications", function()
+			local file = path.join("tests", "sample.verify.luau")
+			local source = "local Test = {}\nlocal describe, it, expect = Test.describe, Test.it, Test.expect\n"
+			expect(#HarnessBindings.lint(parser.parse(source).root, file)):toBe(0)
+			expect(#HarnessBindings.lint(parser.parse(source .. source).root, file)):toBe(1)
+			expect(#HarnessBindings.lint(parser.parse("return 'Test.describe, Test.it, Test.expect'").root, file)):toBe(
+				1
+			)
+			expect(#HarnessBindings.lint(parser.parse("return true").root, path.join("src", "module.luau"))):toBe(0)
+		end)
+
 		describe("global_table_usage", function()
 			it("reports a read of _G", function()
 				expect(gateCodes "local held = _G\nreturn held\n"):toEqual { "global_table_usage" }
