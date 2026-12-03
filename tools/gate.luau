@@ -124,12 +124,7 @@ local draft: Gate.Draft = {
 			"source contains only permitted tool directives, never explanatory comments",
 			"tools/check-code-comments.luau"
 		),
-		check(
-			"lint",
-			"no lint findings under the policy in lint.config.luau",
-			{ "lute", "lint", "--sequential", "--verbose", "-c", "lint.config.luau" },
-			SOURCE_TREES
-		),
+		script("lint", "all maintained files pass the configured lint rules", "tools/run-lint.luau"),
 		check(
 			"types",
 			"every portable package, test, tool, benchmark, example, and configuration type-checks strictly under the current type solver",
