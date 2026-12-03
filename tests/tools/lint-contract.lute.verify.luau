@@ -90,7 +90,7 @@ local ASSIGNMENT_TARGET_BASE = "local held = {}\nlocal alias = held\nalias.field
 local NESTED_ASSIGNMENT_TARGET_BASE = "local held = { a = {} }\nlocal alias = held\nalias.a.c = 1\nreturn held\n"
 
 local COMPOUND_INDEX_ASSIGNMENT =
-	'local held = {}\nlocal alias = held :: { [string]: number }\nalias["key"] += 1\nreturn held\n'
+	'local held: { [string]: number } = {}\nlocal alias = held\nalias["key"] += 1\nreturn held\n'
 
 local UNDERSCORE_UNUSED = "local _deliberate = 1\nreturn nil\n"
 
