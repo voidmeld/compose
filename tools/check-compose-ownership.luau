@@ -131,4 +131,9 @@ local function check(config: Config): Result
 	return evaluate(files, config)
 end
 
-return { check = check, evaluate = evaluate, scan = Rules.scan, compareCounts = require("../authoring/checks/names").compare }
+return {
+	check = check,
+	evaluate = evaluate,
+	scan = Rules.scan,
+	compareCounts = require("../authoring/checks/names").compare,
+}
