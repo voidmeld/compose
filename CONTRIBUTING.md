@@ -53,8 +53,8 @@ Preserve license notices and exact consumer behavior when you simplify.
 - Follow the [repository integration rules](#repository).
 - The required `Gate` check includes the repository suite and paired performance.
   See [CI comparison](docs/benchmarks.md#required-ci-comparison) for its evidence and limits.
-- Describe what the change does, why, and the evidence: the specifications you
-  added and the gate result.
+- Follow the [pull request template](.github/pull_request_template.md).
+  A list of changed files is not a description.
 - Keep one change in one pull request.
 
 ## License
