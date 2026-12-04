@@ -2423,3 +2423,9 @@ For a single allowance per file across ownership or naming rules, pass the
 observed and allowed counts to `compareCounts(counts, baseline)` on
 `tools/check-compose-ownership`. The two returned lists identify increases
 and allowances that can be lowered, including files whose findings disappeared.
+
+In a vendored package, use `authoring/checks/names.scan(source)` and
+`names.compare(counts, baseline)` for label checks. Use
+`authoring/checks/ownership.lintFile(path, source, policy)` for lifecycle
+checks. Supply composition roots, sanctioned mount patterns, a scope predicate
+and any foreign-call exemptions. Findings include their source lines.
