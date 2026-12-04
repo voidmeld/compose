@@ -124,6 +124,7 @@ local draft: Gate.Draft = {
 			"source contains only permitted tool directives, never explanatory comments",
 			"tools/check-code-comments.luau"
 		),
+		script("agentic", "agent instructions satisfy the repository policy", "tools/check-agentic.luau"),
 		script("lint", "all maintained files pass the configured lint rules", "tools/run-lint.luau"),
 		check(
 			"types",

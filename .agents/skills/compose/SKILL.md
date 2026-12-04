@@ -1,6 +1,6 @@
 ---
 name: compose
-description: Invoke only while consuming Compose's public scene-composition and ownership API in a Luau application, including editing a Compose Design module. Do not invoke it to change Compose itself, or for application logic, networking, physics, persistence, or asset loading.
+description: Use when consuming Compose’s public scene and ownership API or editing a Compose Design module. Excludes library maintenance, application logic, networking, physics, persistence and asset loading.
 ---
 
 # Compose consumer
@@ -43,3 +43,7 @@ For emitted designs, see [typed node bindings](../../../docs/api.md#designemit),
 [numeric input and token components](../../../docs/api.md#designdatatype).
 The consuming application pins its dependency and verifies its integration.
 To change Compose itself, follow [AGENTS](../../../AGENTS.md).
+
+## Never
+
+- Do not substitute internal imports for a missing dependency pin.
