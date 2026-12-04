@@ -28,6 +28,11 @@ local names: Check.Options = {
 }
 
 describe("configurable Compose ownership and naming check", function()
+	it("compares per-file allowances across rules", function()
+		local failures, improvements = Check.compareCounts({ a = 2, b = 1 }, { a = 1, b = 3, c = 1 })
+		expect(#failures):toBe(1)
+		expect(#improvements):toBe(2)
+	end)
 	it("rejects native lifecycle operations and mount entry points with source locations", function()
 		for _, sample in
 			{
