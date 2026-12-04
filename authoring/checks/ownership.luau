@@ -232,4 +232,55 @@ local function lintFile(path: string, contents: string, policy: Policy): { Hit }
 	end
 	return hits
 end
-return { lintFile = lintFile }
+local function check(
+	policy: Policy,
+	paths: { string },
+	entries: { { read path: string, read reason: string } },
+	read: (string) -> string,
+	report: (string) -> ()
+)
+	local skip: { [string]: boolean } = {}
+	local missing = 0
+	for _, entry in entries do
+		skip[entry.path] = true
+		if #(entry.reason:match "^%s*(.-)%s*$" or "") < 30 then
+			missing += 1
+		end
+	end
+	if missing > 0 then
+		report(("check-compose-ownership: %d exemption(s) carry no reason "):format(missing))
+		return 1
+	end
+	local hits: { Hit } = {}
+	local counts: { [string]: number } = {}
+	for _, path in paths do
+		if skip[path] then
+			continue
+		end
+		for _, hit in lintFile(path, read(path), policy) do
+			table.insert(hits, hit)
+			counts[path] = (counts[path] or 0) + 1
+		end
+	end
+	if #hits > 0 then
+		local messages = {}
+		for path, count in counts do
+			table.insert(messages, ("%s: %d site(s) exceeds the baseline of 0"):format(path, count))
+		end
+		table.sort(messages)
+		table.sort(hits, function(left: Hit, right: Hit)
+			return if left.path == right.path then left.line < right.line else left.path < right.path
+		end)
+		report(("check-compose-ownership: %d file(s) own instances outside the Compose runtime"):format(#messages))
+		for _, line in messages do
+			report("  " .. line)
+		end
+		for _, hit in hits do
+			report(("    %s:%d [%s] %s"):format(hit.path, hit.line, hit.rule, hit.snippet))
+		end
+		return 1
+	end
+	report "check-compose-ownership: clean"
+	return 0
+end
+return { check = check, lintFile = lintFile }
