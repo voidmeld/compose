@@ -71,7 +71,7 @@ If a constant is a mistake for the field, use `Source`. If a constant is correct
 
 ### Type checking
 
-The [maintainer guide](../AGENTS.md#rules) owns the repository's type policy.
+The [maintainer guide](../CONTRIBUTING.md#rules) owns the repository's type policy.
 Dynamic host properties and decoded input remain `unknown` until their protocol or an existing validation supplies a concrete shape.
 Generic callbacks keep their argument and result types.
 

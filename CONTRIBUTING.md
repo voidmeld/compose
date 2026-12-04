@@ -13,6 +13,8 @@ This guide owns checkout setup and the procedure for checking and submitting a c
 
 ## Rules
 
+Read only the reference sections that the task needs. Each fact has one owning document.
+
 - Only the host protocol creates, changes, parents or destroys nodes. Core has no engine and no ambient clock. Preserve fine-grained updates.
 - Dispose each owned resource once. Preserve borrowed resources. Unwind failed builds. Test those boundaries.
 - Use public package entry points. Before you cut a surface, inspect its production, dynamic, generated, CLI and test consumers. Exports and tests alone do not justify unused machinery.
