@@ -13,11 +13,27 @@ This guide owns checkout setup and the procedure for checking and submitting a c
 
 ## Rules
 
-Read [AGENTS.md](AGENTS.md) before you change the repository. It states the
-rules that every change must follow, including the type policy, the
-specification style and the evidence that a change needs.
-Use the [README task table](README.md#documentation) to find the contract and source for your task.
-The [API reference](docs/api.md) owns public signatures, return values and failures.
+Read only the reference sections that the task needs. Each fact has one owning document.
+
+- Only the host protocol creates, changes, parents or destroys nodes. Core has no engine and no ambient clock. Preserve fine-grained updates.
+- Dispose each owned resource once. Preserve borrowed resources. Unwind failed builds. Test those boundaries.
+- Use public package entry points. Before you cut a surface, inspect its production, dynamic, generated, CLI and test consumers. Exports and tests alone do not justify unused machinery.
+- Keep one current contract and one runnable check that can disprove it. Headless checks do not prove engine behavior or unmeasured speed improvements.
+- Use existing tools. Add process only for a concrete consumer benefit.
+- Write automation in Lute Luau. Declare dependencies only in `pkg.luau`, pinned to exact commits and locked in `pkg.lock.luau`; the `verify` alias in `.config.luau` names the same revision.
+- Add no explanatory source comments. Keep tool directives and required license notices.
+- Keep adopter identity, destinations, policy and milestones out of the framework. Keep comparisons with other products out of this repository. Keep exact dependency, API and license identifiers.
+
+- Write every test and engine check as a Verify case. Write every benchmark as a Verify benchmark.
+- Use the test harness and declare `local describe, it, expect = Test.describe, Test.it, Test.expect` once per specification. Only specifications about Verify's raw harness API are excluded from this style check.
+- Every maintained Luau file requires `--!strict`, zero explicit `any` and zero type assertions (`::`), including concrete casts. The required gate rejects violations without a baseline or exemptions.
+- Follow the [validation procedure](CONTRIBUTING.md#check-a-change). Do not change verified bytes after the gate. Reuse evidence while its inputs stay unchanged.
+
+### Repository
+
+Changes to this library use a pull request to `main` and the required `Gate` check. Do not push directly to `main` or bypass a failing check.
+
+Preserve license notices and exact consumer behavior when you simplify.
 
 ## Check a change
 
@@ -34,7 +50,7 @@ The [API reference](docs/api.md) owns public signatures, return values and failu
 
 ## Pull requests
 
-- Follow the [repository integration rules](AGENTS.md#repository).
+- Follow the [repository integration rules](#repository).
 - The required `Gate` check includes the repository suite and paired performance.
   See [CI comparison](docs/benchmarks.md#required-ci-comparison) for its evidence and limits.
 - Describe what the change does, why, and the evidence: the specifications you
