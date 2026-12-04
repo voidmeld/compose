@@ -11,6 +11,8 @@ return table.freeze {
 	"tests/authoring/coverage.verify.luau",
 	"tests/authoring/digest.verify.luau",
 	"tests/authoring/layout-sheet.verify.luau",
+	"tests/authoring/names.lute.verify.luau",
+	"tests/authoring/ownership.lute.verify.luau",
 	"tests/authoring/placement.verify.luau",
 	"tests/authoring/project-tree-json.lute.verify.luau",
 	"tests/authoring/project-tree.verify.luau",

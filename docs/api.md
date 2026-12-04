@@ -2418,3 +2418,14 @@ Returns the same library without a runtime. Its kinds parse, edit and emit, and 
 `designEnvironment(options?) -> DesignEditor.Environment`
 
 Without options, resolves the ambient Roblox datatype constructors and services through the Roblox engine boundary. It raises outside Roblox. With `{ values: DesignEditor.Values, service: (name: string) -> unknown, read?: (subject: unknown, property: string) -> unknown }`, uses those injected constructors and services and supplies property access, method dispatch and descendant traversal for Roblox-shaped nodes and values. Omit `read` to use native property access. The injected form runs against the simulated engine without an ambient Roblox engine. The factory creates no scene nodes and owns no services.
+
+For a single allowance per file across ownership or naming rules, pass the
+observed and allowed counts to `compareCounts(counts, baseline)` on
+`tools/check-compose-ownership`. The two returned lists identify increases
+and allowances that can be lowered, including files whose findings disappeared.
+
+In a vendored package, use `authoring/checks/names.scan(source)` and
+`names.compare(counts, baseline)` for label checks. Use
+`authoring/checks/ownership.lintFile(path, source, policy)` for lifecycle
+checks. Supply composition roots, sanctioned mount patterns, a scope predicate
+and any foreign-call exemptions. Findings include their source lines.
