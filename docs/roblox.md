@@ -111,15 +111,15 @@ It reads `P`, caches that value and destroys the temporary instance.
 Later resets write the cached value.
 The cost is one extra Instance for each class/property pair during the process lifetime.
 This restores the class default, not the object's previous value.
-Compose destroys owned nodes instead of resetting their properties.
+Owned nodes are destroyed rather than reset, as [ownership](ownership.md#subscriptions-are-always-owned) describes.
 
 ## Attributes
 
 The [Attributes property](api.md#attributes) writes each entry through `Instance:SetAttribute`.
-A nil value clears the attribute.
+The [attribute store rules](host-protocol.md#hosts-with-an-attribute-store) define how a nil value clears an attribute.
 `SetAttribute` raises for invalid names and unsupported datatypes.
 The adapter converts this error into `false` and the engine's reason.
-Compose reports `props/attribute-value` with the node, attribute and reason.
+Those rules also define how Compose reports a rejected value.
 
 The engine determines valid names and datatypes.
 The simulation rejects empty names, names longer than 100 characters and names that start with `RBX`.

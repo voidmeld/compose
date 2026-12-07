@@ -86,7 +86,7 @@ An animation call fails if the host has no frame capability.
 
 ### `naming`, optional
 
-`naming = { setName(node, label) }` applies constructor labels such as `Host.Frame "Summary" { ... }`.
+`naming = { setName(node, label) }` applies constructor labels such as `Host.Frame "Summary" { props }`.
 Omit it if nodes have no names.
 
 ### `typeNameOf`, optional

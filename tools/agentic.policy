@@ -1,6 +1,23 @@
 root AGENTS.md
 budget 4096
 skill .agents/skills/compose/SKILL.md
+doc CONTRIBUTING.md
+doc README.md
+doc docs/api.md
+doc docs/benchmarks.md
+doc docs/checking.md
+doc docs/design-editor.md
+doc docs/host-protocol.md
+doc docs/ownership.md
+doc docs/quickstart.md
+doc docs/reactive.md
+doc docs/roblox.md
+doc docs/scenes.md
+doc .agents/skills/compose/references/design.md
+doc authoring/README.md
+doc examples/README.md
+doc verification/roblox/README.md
+doc src/design/patterns.md
 target CONTRIBUTING.md
 target docs/api.md
 target docs/benchmarks.md
@@ -14,7 +31,6 @@ target docs/roblox.md
 target docs/scenes.md
 target tools/check-agentic.luau
 target tools/gate.luau
-doc CONTRIBUTING.md
 target src/core/init.luau
 target tests/lifecycle/context.verify.luau
 target tools/agentic.policy
@@ -26,4 +42,3 @@ target tests/design/editor.lute.verify.luau
 target src/roblox/init.luau
 target tests/roblox/event-ownership.verify.luau
 target tests/reactive/contract.verify.luau
-doc .agents/skills/compose/references/design.md

@@ -17,7 +17,7 @@ runtime.borrow(node)
 ```
 `decorate` applies properties, attributes and event subscriptions.
 It rejects children with `props/decorate-has-children` if the props array has any entry.
-Bindings and subscriptions belong to the active owner.
+The [active owner](ownership.md#the-ambient-owner) holds its bindings and subscriptions.
 Properties and events absent from the props table keep their current behavior.
 On a borrowed node, disposal resets written properties to class defaults.
 
@@ -47,7 +47,7 @@ local dispose = runtime.mount(function()
     return model
 end, playerGui)
 ```
-Each node has one owner. `adopt` rejects a node that Compose already owns.
+See [node custody](ownership.md#node-custody) before adopting a node.
 Use `borrow` to make external custody clear or to restore borrowed custody after code that can adopt the node.
 The [mount-target rules](ownership.md#a-mount-target-keeps-the-custody-it-has) define target lifetime and disposal order.
 
