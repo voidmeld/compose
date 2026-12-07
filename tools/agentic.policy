@@ -42,3 +42,5 @@ target tests/design/editor.lute.verify.luau
 target src/roblox/init.luau
 target tests/roblox/event-ownership.verify.luau
 target tests/reactive/contract.verify.luau
+doc .github/pull_request_template.md
+exclude CHANGELOG.md
