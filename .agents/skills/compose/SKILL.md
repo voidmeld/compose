@@ -10,7 +10,7 @@ This skill helps a Luau application consume the public scene-composition and own
 1. Find the pinned public package. Reuse the runtime and the nearest component of the application.
    - For a first component, follow the [quickstart](../../../docs/quickstart.md) to create a runtime.
    - If the pin is missing, resolve it through the dependency procedure of the application. Do not substitute internal imports.
-2. Bind `local Host = runtime.constructors`. Build nodes with `Host.Kind { ... }`.
+2. Bind `local Host = runtime.constructors`. Build nodes with `Host.Kind { props }`.
    - The table caches constructors for that runtime. For a dynamic kind, use `runtime.create(kind)`.
    - Keep instance state inside the component. Return composition. Use stable keys for structural changes.
 3. Use `borrow` for nodes that Compose must not destroy. Use `adopt` for a whole node that Compose must destroy.

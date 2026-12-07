@@ -107,7 +107,7 @@ For example, `{ "Host", "UI", "constructors" }` selects those namespaces, includ
 For example, `component = { typeName = "Identity.Named", field = "label",
 definitionPath = "shared/Identity.luau" }` requires component props to include
 `Identity.Named`. It accepts local type aliases and intersections. An optional shared type
-does not meet the requirement. The component must use `Host.Frame(props.label) { ... }`.
+does not meet the requirement. The component must use `Host.Frame(props.label) { props }`.
 Only `definitionPath` can declare a type alias with the final name from `typeName`.
 
 The component check selects named functions whose first parameter is annotated, whose

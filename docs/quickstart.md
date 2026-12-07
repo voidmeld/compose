@@ -56,7 +56,7 @@ Cells also use a colon: `count:set(3)`, `count:update(change)` and `count:peek()
 ## Bind state
 
 A cell holds a value. A formula calculates a value from other state.
-A reactive function receives `use`. Each `use(value)` call records a dependency.
+A reactive function tracks its dependencies through `use`, as the [reactive protocol](reactive.md#the-protocol) describes.
 A change to that dependency updates the property. It does not rebuild the scene.
 
 - Pass a readable directly to bind it: `Label = count`.
@@ -92,7 +92,7 @@ end, playerGui.Overlay)
 ```
 
 `playerGui.Overlay` is borrowed. Disposal preserves it and removes the content that Compose added.
-For a class name held in a variable, use `runtime.create(kind) { ... }`.
+For a class name held in a variable, use `runtime.create(kind) { props }`.
 The runtime caches each constructor in `runtime.constructors`.
 The core module supplies state functions. The runtime supplies host constructors.
 

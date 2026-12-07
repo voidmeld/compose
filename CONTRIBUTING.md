@@ -13,6 +13,8 @@ This guide owns checkout setup and the procedure for checking and submitting a c
 
 ## Rules
 
+Apply the [agentic standard](https://github.com/voidmeld/execute/blob/main/docs/AGENTIC-STANDARD.md) to every instruction file, and run `lute run tools/check-agentic.luau` after editing one.
+
 Read only the reference sections that the task needs. Each fact has one owning document.
 
 - Only the host protocol creates, changes, parents or destroys nodes. Core has no engine and no ambient clock. Preserve fine-grained updates.

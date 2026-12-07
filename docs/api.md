@@ -38,7 +38,7 @@ Neither a fragment nor an API inventory proves native rendering or application q
 
 ## Reactive state
 
-Cells hold state. Formulas derive state.
+The [reactive state guide](reactive.md) covers cells and formulas.
 Every reactive body receives `use`, including formulas, watches, bound properties and structural sources.
 A read through `use` records a dependency. Outside a body, use `:peek()` for an explicit untracked read.
 
@@ -608,7 +608,7 @@ For root lifetimes, see [ownership](ownership.md#entry-points-and-what-happens-w
 | --- | --- |
 | `host` | The host that the runtime renders to. |
 | `connect(node, event, handler)` | Subscribes to an event on an existing node. Returns the unsubscribe. |
-| `constructors` | A string-keyed table of lazily cached constructors that are bound to this runtime. Every host kind uses the same constructor path. The Roblox host accepts every class that its engine can create. Use `Host.Frame { ... }` or `Host[className] { ... }`. |
+| `constructors` | A string-keyed table of lazily cached constructors that are bound to this runtime. Every host kind uses the same constructor path. The Roblox host accepts every class that its engine can create. Use `Host.Frame { props }` or `Host[className] { props }`. |
 | `create(kind)` | Selects a constructor for a dynamic host kind. Call it with props to build a node. |
 | `decorate(node, props)` | Applies props to an existing node. |
 | `mount(component, target)` | Mounts a one-node component. Returns `(dispose, node)`. |
@@ -753,13 +753,13 @@ local dispose, root = runtime.mount(function()
 end, test.root)
 ```
 
-Pass an optional label as the second argument: `Host.Frame({ ... }, "Summary")`, or use `Host.Frame "Summary" { ... }`. The name-first call returns a reusable constructor and creates no node until it receives props. `create(kind)` returns the same constructor contract.
+Pass an optional label as the second argument: `Host.Frame({ ... }, "Summary")`, or use `Host.Frame "Summary" { props }`. The name-first call returns a reusable constructor and creates no node until it receives props. `create(kind)` returns the same constructor contract.
 
-`Host.Frame { ... }` is ordinary Luau. The single table argument permits omitting parentheses, so it is exactly `Host.Frame({ ... })`.
-For a dynamic kind, use `runtime.create(className) { ... }`.
+`Host.Frame { props }` is ordinary Luau. The single table argument permits omitting parentheses, so it is exactly `Host.Frame({ ... })`.
+For a dynamic kind, use `runtime.create(className) { props }`.
 
 The core `Compose` module supplies reactive and ownership helpers. It has no host constructors.
-An application can export the `constructors` table of its runtime as its own `Compose` module and write `Compose.Text { ... }` where that host supports `Text`.
+An application can export the `constructors` table of its runtime as its own `Compose` module and write `Compose.Text { props }` where that host supports `Text`.
 If the component also needs core helpers, require core separately as `ComposeCore`.
 Each constructor table belongs to one runtime.
 
@@ -2145,7 +2145,7 @@ A `properties`, `attributes` or `Identity.values` entry, and a `Variant.properti
 - an array of finite numbers
 - a table with exactly one string key whose value is itself a `RojoValue`
 
-The tagged-table shape names a Rojo type, so `{ Enum = 2 }`, `{ Color3 = { 1, 0, 0 } }` and `{ CFrame = { 0, 0, 0 } }` are each one `RojoValue`, and nesting composes them freely.
+The tagged-table shape names a Rojo type. Each of `{ Enum = 2 }`, `{ Color3 = { 1, 0, 0 } }` and `{ CFrame = { 0, 0, 0 } }` is one `RojoValue`, and nesting composes them freely.
 A table with two or more keys, or a non-finite number anywhere in the shape, is refused.
 
 A `Target` names the document to write and can take a `variant` and an `identity`.
@@ -2178,7 +2178,7 @@ Require `src/design`. A `Library` provides `name`, `parameter`, `parameterType`,
 
 `new(name, library, rootKind) -> Document` creates a document. Edits return copies that pass validation. The edit calls are `insert(value, library, parentId, kind) -> (Document, id)`, `change(value, library, id, key, Value?)` and `rename(value, library, id, name)`. They also include `move(value, library, id, parentId, before?)`, `remove(value, library, id)`, `setContract(value, library, contract)` and `bind(value, library, id, Bind?)`. `showWhen(value, library, id, inputOrItemField?)` sets the display condition. `content(value, library, id, key, kind)` adds a content subtree. `validate(value, library)` rejects invalid fields, bindings, references and structure. Documents contain plain data only, with at most 500 nodes and 32 levels. `copy(value)` copies a document. Literal copying, literal validation and sequence lookup remain private implementation helpers.
 
-`setRootVariant(value, library, RootVariant?)` sets the document's optional `rootVariant = { input, value, kind, props, children? }`. The selector is a required static string input with `options`. When it equals `value`, the alternative `kind` and its own `props` replace the root kind and props. Other enum options use the ordinary root. Both kinds must accept list or slot children. With `children`, the alternative owns a separate tree, including an empty tree; its node ids must be distinct from the ordinary tree. Without `children`, both roots share exactly one unconditional content node, emitted through one `rootContent` function. They keep the root's name, `nameInput` and tags. Both forms return the selected named root directly and build only its content. Selection occurs once per component call or render; it is not reactive.
+`setRootVariant(value, library, RootVariant?)` sets the document's optional `rootVariant = { input, value, kind, props, children?}`. The selector is a required static string input with `options`. When it equals `value`, the alternative `kind` and its own `props` replace the root kind and props. Other enum options use the ordinary root. Both kinds must accept list or slot children. With `children`, the alternative owns a separate tree, including an empty tree; its node ids must be distinct from the ordinary tree. Without `children`, both roots share exactly one unconditional content node, emitted through one `rootContent` function. They keep the root's name, `nameInput` and tags. Both forms return the selected named root directly and build only its content. Selection occurs once per component call or render; it is not reactive.
 
 `setRowVariant(value, library, id, RowVariant?)` sets a row template root's `rowVariant = { item, cases }`. The item field must declare string `options`. Each `VariantCase` is `{ value, kind, props, children }`, with its own props and child tree. Cases select distinct enum options and leave at least one option for the ordinary row root. All alternatives keep that root's name and tags. Emission uses a fixed enum selection at the start of the row factory, in inline and named row functions. Selection occurs once when the row is built; other item bindings remain reactive. Include the discriminant in the caller's key when changing it must replace a retained row. Variants on descendants outside a row factory, undeclared enum fields and arbitrary conditions are rejected.
 
@@ -2186,13 +2186,13 @@ Require `src/design`. A `Library` provides `name`, `parameter`, `parameterType`,
 
 `insertSlot(value, library, parentId, input, at?) -> (Document, id)` inserts a slot factory at an ordinary child position in a list container. The node is `{ id, kind = "$slot", name = input, slot = input, props = {}, children = {} }`. It accepts only a value slot input and carries no props, tags, bindings or children. Required slots emit `props.body()`; optional slots emit `if props.body then props.body() else nil`. This presence check is restricted to the declared slot factory. Rendering calls the supplied factory at that position under the active owner, with normal failed-build unwind. A missing optional factory contributes no child; a missing required factory raises an error. No runtime wrapper node is added.
 
-`content(value, library, id, key, kind) -> (Document, childId)` also accepts a `value` field without `perRow`. Its top-level `{ ["$template"] = childId }` marker supplies one authored node directly, emitted as `item = UI.Kind "Name" { ... }` and resolved as `Resolved.value` before the receiving kind builds. The child remains editable and owned by the active owner. Content fields and nested record templates retain their lazy factory form; node references retain their deferred capture form.
+`content(value, library, id, key, kind) -> (Document, childId)` also accepts a `value` field without `perRow`. Its top-level `{ ["$template"] = childId }` marker supplies one authored node directly, emitted as `item = UI.Kind "Name" { props }` and resolved as `Resolved.value` before the receiving kind builds. The child remains editable and owned by the active owner. Content fields and nested record templates retain their lazy factory form; node references retain their deferred capture form.
 
 A field's `type` is `string`, `number`, `boolean`, `choice`, `color`, `vector3`, `value`, `event`, `content`, `node` or `datatype`. `value` accepts plain tables, including attribute maps. `datatype` supplies a name such as `UDim2` or `Enum.AutomaticSize`. The source writer converts these literals into constructor calls. Kind builders interpret literals during direct rendering. `tokens = true` permits token bindings. `luauType` annotates emitted table literals. `perRow` makes a literal a row function. `requires` controls dependent fields. `seeds` provides children on insertion.
 
 A `node` field defaults to `reference = "readable"`, emitting a deferred `function(use)` that asserts the captured value. Set `reference = "native"` for controls that take a native node directly: a `{ node = id }` binding emits `assert(refs.id:peek(), "Node reference is not captured")`. The target must already be captured when that field is evaluated; forward references and ancestors are unavailable then. Native fields reject `nodeFrom` selection. The reader preserves these assertions and byte-exact emission without casts. Direct rendering still supplies `Resolved.node`; the library samples it before calling its native control.
 
-A `Value` holds exactly one of `literal`, `input`, `item`, `output`, `token`, `state`, `node`, `nodeFrom` or `play`. Event outputs can provide fixed `args` and current item `fields`. A `content` field binds a slot input or a content subtree. `Bind` is `{ from, key, row? }`. `from` names a list input or the enclosing row's list field. `key` names its stable key. `row` selects the template child. Row variants of different kinds can share a `nameField`; each selected root reads that same field directly. Other children stay beside the repeated content. Template kinds receive `rows` and `template` values through the properties named by `source` and `template`.
+A `Value` holds exactly one of `literal`, `input`, `item`, `output`, `token`, `state`, `node`, `nodeFrom` or `play`. Event outputs can provide fixed `args` and current item `fields`. A `content` field binds a slot input or a content subtree. `Bind` is `{ from, key, row?}`. `from` names a list input or the enclosing row's list field. `key` names its stable key. `row` selects the template child. Row variants of different kinds can share a `nameField`; each selected root reads that same field directly. Other children stay beside the repeated content. Template kinds receive `rows` and `template` values through the properties named by `source` and `template`.
 
 `Bind.from` also accepts `"pages.rows"` when the current outer collection is `pages` and its row declares a `rows` list field. The qualifier must name that current collection, rather than another input or an arbitrary ancestor. This form emits a local `row_pages` alias and reads `use(row_pages).rows`, retaining the qualified address through parsing. Unqualified row list fields remain supported. Inner rows keep their own keys, bindings and ownership when the outer row changes.
 
@@ -2206,7 +2206,7 @@ Numeric datatype literals are component arrays. Each component accepts a number 
 
 `Kind.selectionTarget(built, use) -> unknown` is an optional editor hook. Return the current visual GuiObject for the object returned by `build`, or `nil` when no surface is presented. Read live target state with `use` so outlines update when a portal opens, closes or replaces its surface. The editor reads native bounds and hides outlines for detached or hidden targets outside its stage. Kinds without this hook use their built object. The hook does not change emitted source or authored node references.
 
-`Contract` is `{ inputs: { Input }, outputs: { Output } }`. An input has `id`, `kind` (`value`, `readable` or `cell`), `type`, optional plain-data `preview`, `required`, `fields` and `luauType`. Input types are `string`, `number`, `boolean`, `color`, `image`, `list`, `record` and `slot`. List and record `fields` recursively declare `{ id, type, fields?, luauType?, options? }`. String item fields can declare at least two distinct nonempty enum options, which emit a string literal union and cannot override `luauType`. Emitted list items and nested records retain these shapes.
+`Contract` is `{ inputs: { Input }, outputs: { Output } }`. An input has `id`, `kind` (`value`, `readable` or `cell`), `type`, optional plain-data `preview`, `required`, `fields` and `luauType`. Input types are `string`, `number`, `boolean`, `color`, `image`, `list`, `record` and `slot`. List and record `fields` recursively declare `{ id, type, fields?, luauType?, options?}`. String item fields can declare at least two distinct nonempty enum options, which emit a string literal union and cannot override `luauType`. Emitted list items and nested records retain these shapes.
 
 `luauType` overrides the emitted base type of an input or item field. It accepts identifiers and qualified type names, such as `UDim2` and `Controls.Geometry`. `kind` still wraps that type in the library's readable or cell type. Named imports can come from the library prelude or static `local Name = require(...)` declarations before the Design header. Parsing retains additional declarations in `Document.typeImports`; copying, editing and emission preserve them without duplicating imports supplied by the library or emit prelude. Imports accept string module paths, named paths with literal string indexing, and `game:GetService("Service")` paths. Computed module paths are custom code. This annotation does not convert previews or runtime values. Slot inputs require `kind = "value"` and emit `() -> <luauType or library.returnType>`; an optional slot makes the factory optional. This permits native model factories inside a UI Design without changing its return type. Validation rejects invalid type paths.
 
