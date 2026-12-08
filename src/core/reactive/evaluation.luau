@@ -175,6 +175,20 @@ local function activeFrame(): Evaluation?
 	return inherited
 end
 
+local function clearReads(consumer: Node)
+	local cached = cache.frame
+	if cached ~= nil and cached.consumer == consumer then
+		cached.reads = nil
+	end
+	if cache.active > 1 then
+		for _, evaluation in evaluations do
+			if evaluation.consumer == consumer then
+				evaluation.reads = nil
+			end
+		end
+	end
+end
+
 local function context(): Node?
 	local consumer = contextOn(runningThread())
 	return consumer
@@ -284,6 +298,7 @@ return {
 	cache = cache,
 	frame = frame,
 	activeFrame = activeFrame,
+	clearReads = clearReads,
 	context = context,
 	contextOn = contextOn,
 	enterFrame = enterFrame,

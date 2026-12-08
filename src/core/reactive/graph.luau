@@ -433,11 +433,9 @@ local function noEvaluation()
 end
 
 local function use<T>(value: Types.ReadOnlyValue<T>): T
-	local frame: Evaluation.Evaluation? = if evaluationCache.thread == runningThread()
-		then evaluationCache.frame
-		else nil
-	local consumer = if frame ~= nil and frame.order > 0 then frame.consumer else nil
-	if consumer == nil then
+	local consumer = evaluationCache.consumer
+	local frame = evaluationCache.frame
+	if consumer == nil or frame == nil or evaluationCache.thread ~= runningThread() then
 		frame = Evaluation.activeFrame()
 		consumer = if frame ~= nil then frame.consumer else nil
 	end
@@ -459,7 +457,7 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 	local currentConsumer: Node = consumer
 	local node: Node = value
 	local at = active.reads
-	if at == nil or currentConsumer.released then
+	if at == nil then
 		if type(value) ~= "table" or node.version == nil then
 			return notANode("use", value)
 		end
@@ -708,6 +706,9 @@ local function release(consumer: Node)
 		return
 	end
 	consumer.released = true
+	if evaluationCache.active > 0 then
+		Evaluation.clearReads(consumer)
+	end
 	trim(consumer, 1)
 	consumer.state = DIRTY
 end
