@@ -105,7 +105,9 @@ local stats = {
 
 type Node = Types.Node
 
-export type Evaluation = { consumer: Node?, order: number }
+local runningThread = coroutine.running
+
+export type Evaluation = { consumer: Node?, order: number, reads: number? }
 
 local evaluations: { [thread]: Evaluation } = {}
 Weak.keys(evaluations)
@@ -145,13 +147,41 @@ local function contextOn(running: thread): (Node?, number, thread?)
 	return nil, 0, nil
 end
 
+local function activeFrame(): Evaluation?
+	if cache.active == 0 then
+		return nil
+	end
+	local running = runningThread()
+	if running == cache.thread then
+		local cached = cache.frame
+		if cached ~= nil and cached.order > 0 then
+			return cached
+		end
+	end
+	local own = evaluations[running]
+	if own ~= nil and own.order > 0 then
+		return own
+	end
+	local inherited: Evaluation? = nil
+	for thread, evaluation in evaluations do
+		if
+			evaluation.order > 0
+			and coroutine.status(thread) == "normal"
+			and (inherited == nil or evaluation.order > inherited.order)
+		then
+			inherited = evaluation
+		end
+	end
+	return inherited
+end
+
 local function context(): Node?
-	local consumer = contextOn(coroutine.running())
+	local consumer = contextOn(runningThread())
 	return consumer
 end
 
 local function frame(): Evaluation
-	local running = coroutine.running()
+	local running = runningThread()
 	local cached = cache.frame
 	if running == cache.thread and cached ~= nil then
 		return cached
@@ -177,11 +207,11 @@ local function frame(): Evaluation
 	return current
 end
 
-local function enterFrame(consumer: Node?): (Evaluation, Node?, number)
-	local running = coroutine.running()
+local function enterFrame(consumer: Node?, reads: number?): (Evaluation, Node?, number, number?)
+	local running = runningThread()
 	local cached = if running == cache.thread then cache.frame else nil
 	local current: Evaluation = if cached ~= nil then cached else frame()
-	local previousConsumer, previousOrder = current.consumer, current.order
+	local previousConsumer, previousOrder, previousReads = current.consumer, current.order, current.reads
 	if previousOrder == 0 then
 		cache.active += 1
 	end
@@ -189,13 +219,15 @@ local function enterFrame(consumer: Node?): (Evaluation, Node?, number)
 	cache.order = order
 	current.consumer = consumer
 	current.order = order
+	current.reads = reads
 	cache.consumer = consumer
-	return current, previousConsumer, previousOrder
+	return current, previousConsumer, previousOrder, previousReads
 end
 
-local function leaveFrame(current: Evaluation, previousConsumer: Node?, previousOrder: number)
+local function leaveFrame(current: Evaluation, previousConsumer: Node?, previousOrder: number, previousReads: number?)
 	current.consumer = previousConsumer
 	current.order = previousOrder
+	current.reads = previousReads
 	if cache.frame == current then
 		cache.consumer = if previousOrder > 0 then previousConsumer else nil
 	end
@@ -204,14 +236,14 @@ local function leaveFrame(current: Evaluation, previousConsumer: Node?, previous
 	end
 end
 
-local function snapshot(): (Node?, number)
+local function snapshot(): (Node?, number, number?)
 	local cached = cache.frame
-	local current: Evaluation = if cached ~= nil and coroutine.running() == cache.thread then cached else frame()
-	return current.consumer, current.order
+	local current: Evaluation = if cached ~= nil and runningThread() == cache.thread then cached else frame()
+	return current.consumer, current.order, current.reads
 end
 
-local function leave(previousConsumer: Node?, previousOrder: number)
-	local running = coroutine.running()
+local function leave(previousConsumer: Node?, previousOrder: number, previousReads: number?)
+	local running = runningThread()
 	local cached = if running == cache.thread then cache.frame else nil
 	local current: Evaluation = if cached ~= nil then cached else frame()
 	if previousOrder == 0 and current.order > 0 then
@@ -219,6 +251,7 @@ local function leave(previousConsumer: Node?, previousOrder: number)
 	end
 	current.consumer = previousConsumer
 	current.order = previousOrder
+	current.reads = previousReads
 	cache.consumer = if previousOrder > 0 then previousConsumer else nil
 end
 
@@ -250,6 +283,7 @@ return {
 	setValidating = setValidating,
 	cache = cache,
 	frame = frame,
+	activeFrame = activeFrame,
 	context = context,
 	contextOn = contextOn,
 	enterFrame = enterFrame,
