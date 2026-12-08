@@ -1,2944 +1,2944 @@
 # Compose performance
 
-Latest: `a45a71b7ad5e661d873b8237c52ba2781898196e` on 2026-12-08T175825Z, measured on the CI Ubuntu runner by the paired performance shards.
+Latest: `66807339127e6f08e53e91abbd6c61c1e7b8943e` on 2026-12-08T230848Z, measured on the CI Ubuntu runner by the paired performance shards.
 Each value is the median of the candidate arm's samples; p95 is shown beside it. Change compares the previous main commit.
 
 | Benchmark | Median | p95 | Change |
 | --- | --- | --- | --- |
-| animate-many/compose | 7.31 ms | 7.64 ms | +0.3% |
-| animate-many/memory/mounted | 2231 KiB | 2231 KiB | -0.3% |
-| animate-many/memory/teardown | 1 KiB | 1 KiB | — |
-| animate-many/plain | 1.64 ms | 1.74 ms | -2.2% |
-| animated-navigation.extreme/compose/burst | 6.23 ms | 6.49 ms | -25.2% |
-| animated-navigation.extreme/compose/cold | 7.64 ms | 9.29 ms | -30.4% |
-| animated-navigation.extreme/compose/counts | 54.71 ms | 54.71 ms | -30.2% |
-| animated-navigation.extreme/compose/settle | 0.9 µs | 1.0 µs | -42.3% |
-| animated-navigation.extreme/compose/steady | 20.17 ms | 20.93 ms | -36.5% |
-| animated-navigation.extreme/compose/teardown | 1.76 ms | 1.85 ms | -35.8% |
-| animated-navigation.extreme/memory/mounted | 7116 KiB | 7116 KiB | -0.0% |
-| animated-navigation.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| animated-navigation.extreme/plain/burst | 849.6 µs | 869.5 µs | -22.8% |
-| animated-navigation.extreme/plain/cold | 3.86 ms | 6.60 ms | -18.3% |
-| animated-navigation.extreme/plain/settle | 0.5 µs | 0.7 µs | -52.2% |
-| animated-navigation.extreme/plain/steady | 11.33 ms | 11.64 ms | -16.9% |
-| animated-navigation.extreme/plain/teardown | 2.99 ms | 3.50 ms | -14.3% |
-| animated-navigation.large/compose/burst | 2.03 ms | 2.88 ms | -10.5% |
-| animated-navigation.large/compose/cold | 4.09 ms | 6.42 ms | +19.3% |
-| animated-navigation.large/compose/counts | 34.33 ms | 34.33 ms | -3.0% |
-| animated-navigation.large/compose/settle | 1.1 µs | 3.2 µs | +46.0% |
-| animated-navigation.large/compose/steady | 14.00 ms | 20.36 ms | -0.6% |
-| animated-navigation.large/compose/teardown | 1.06 ms | 1.72 ms | +29.6% |
-| animated-navigation.large/memory/mounted | 3553 KiB | 3553 KiB | +0.0% |
-| animated-navigation.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| animated-navigation.large/plain/burst | 354.2 µs | 394.0 µs | -10.3% |
-| animated-navigation.large/plain/cold | 2.15 ms | 3.80 ms | +65.0% |
-| animated-navigation.large/plain/settle | 0.5 µs | 1.0 µs | +6.2% |
-| animated-navigation.large/plain/steady | 4.71 ms | 4.80 ms | -8.7% |
-| animated-navigation.large/plain/teardown | 862.2 µs | 1.12 ms | +6.8% |
-| animated-navigation.medium/compose/burst | 583.7 µs | 676.0 µs | -55.3% |
-| animated-navigation.medium/compose/cold | 886.5 µs | 1.24 ms | -57.3% |
-| animated-navigation.medium/compose/counts | 10.93 ms | 10.93 ms | -54.8% |
-| animated-navigation.medium/compose/settle | 0.3 µs | 0.4 µs | -50.1% |
-| animated-navigation.medium/compose/steady | 4.63 ms | 4.77 ms | -54.3% |
-| animated-navigation.medium/compose/teardown | 158.1 µs | 183.2 µs | -54.9% |
-| animated-navigation.medium/memory/mounted | 1174 KiB | 1174 KiB | -0.8% |
-| animated-navigation.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| animated-navigation.medium/plain/burst | 118.3 µs | 137.6 µs | -50.9% |
-| animated-navigation.medium/plain/cold | 250.2 µs | 807.1 µs | -52.8% |
-| animated-navigation.medium/plain/settle | 0.2 µs | 0.3 µs | -60.1% |
-| animated-navigation.medium/plain/steady | 1.52 ms | 1.54 ms | -45.9% |
-| animated-navigation.medium/plain/teardown | 109.9 µs | 150.1 µs | -47.7% |
-| branch-swap/compose | 2.93 ms | 3.91 ms | -30.6% |
-| branch-swap/memory/mounted | 16 KiB | 16 KiB | +0.0% |
+| animate-many/compose | 3.41 ms | 3.50 ms | -53.4% |
+| animate-many/memory/mounted | 2093 KiB | 2093 KiB | -6.2% |
+| animate-many/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| animate-many/plain | 1.07 ms | 1.11 ms | -35.0% |
+| animated-navigation.extreme/compose/burst | 6.16 ms | 6.27 ms | -1.1% |
+| animated-navigation.extreme/compose/cold | 9.64 ms | 13.28 ms | +26.1% |
+| animated-navigation.extreme/compose/counts | 59.02 ms | 59.02 ms | +7.9% |
+| animated-navigation.extreme/compose/settle | 1.5 µs | 2.2 µs | +63.1% |
+| animated-navigation.extreme/compose/steady | 21.30 ms | 21.70 ms | +5.6% |
+| animated-navigation.extreme/compose/teardown | 3.04 ms | 3.46 ms | +72.8% |
+| animated-navigation.extreme/memory/mounted | 6521 KiB | 6521 KiB | -8.4% |
+| animated-navigation.extreme/memory/teardown | 8 KiB | 8 KiB | — |
+| animated-navigation.extreme/plain/burst | 1.02 ms | 1.09 ms | +20.6% |
+| animated-navigation.extreme/plain/cold | 4.56 ms | 7.17 ms | +18.1% |
+| animated-navigation.extreme/plain/settle | 1.2 µs | 1.3 µs | +117.4% |
+| animated-navigation.extreme/plain/steady | 13.48 ms | 13.74 ms | +19.0% |
+| animated-navigation.extreme/plain/teardown | 3.96 ms | 4.70 ms | +32.4% |
+| animated-navigation.large/compose/burst | 3.37 ms | 3.57 ms | +66.3% |
+| animated-navigation.large/compose/cold | 5.48 ms | 9.12 ms | +33.8% |
+| animated-navigation.large/compose/counts | 55.57 ms | 55.57 ms | +61.9% |
+| animated-navigation.large/compose/settle | 0.8 µs | 1.3 µs | -26.6% |
+| animated-navigation.large/compose/steady | 23.38 ms | 23.66 ms | +67.0% |
+| animated-navigation.large/compose/teardown | 1.31 ms | 2.27 ms | +23.5% |
+| animated-navigation.large/memory/mounted | 3247 KiB | 3247 KiB | -8.6% |
+| animated-navigation.large/memory/teardown | 0 KiB | 0 KiB | — |
+| animated-navigation.large/plain/burst | 704.0 µs | 825.7 µs | +98.7% |
+| animated-navigation.large/plain/cold | 2.19 ms | 4.25 ms | +1.6% |
+| animated-navigation.large/plain/settle | 0.6 µs | 0.7 µs | +25.4% |
+| animated-navigation.large/plain/steady | 8.99 ms | 9.27 ms | +90.9% |
+| animated-navigation.large/plain/teardown | 1.21 ms | 1.64 ms | +40.2% |
+| animated-navigation.medium/compose/burst | 912.8 µs | 938.0 µs | +56.4% |
+| animated-navigation.medium/compose/cold | 1.38 ms | 2.09 ms | +55.4% |
+| animated-navigation.medium/compose/counts | 16.15 ms | 16.15 ms | +47.8% |
+| animated-navigation.medium/compose/settle | 0.4 µs | 0.7 µs | +34.4% |
+| animated-navigation.medium/compose/steady | 7.11 ms | 7.18 ms | +53.8% |
+| animated-navigation.medium/compose/teardown | 292.6 µs | 356.6 µs | +85.1% |
+| animated-navigation.medium/memory/mounted | 1083 KiB | 1083 KiB | -7.8% |
+| animated-navigation.medium/memory/teardown | 1 KiB | 1 KiB | — |
+| animated-navigation.medium/plain/burst | 190.9 µs | 206.8 µs | +61.4% |
+| animated-navigation.medium/plain/cold | 447.5 µs | 1.55 ms | +78.9% |
+| animated-navigation.medium/plain/settle | 0.3 µs | 0.9 µs | +45.5% |
+| animated-navigation.medium/plain/steady | 2.15 ms | 2.18 ms | +41.8% |
+| animated-navigation.medium/plain/teardown | 165.9 µs | 245.9 µs | +50.9% |
+| branch-swap/compose | 4.58 ms | 6.51 ms | +56.3% |
+| branch-swap/memory/mounted | 15 KiB | 15 KiB | -6.2% |
 | branch-swap/memory/teardown | 0 KiB | 0 KiB | — |
-| branch-swap/plain | 2.52 ms | 3.83 ms | -27.2% |
-| cold-mount-100/compose | 497.8 µs | 864.8 µs | -38.7% |
-| cold-mount-100/memory/mounted | 2388 KiB | 2388 KiB | -0.3% |
-| cold-mount-100/memory/teardown | 0 KiB | 0 KiB | — |
-| cold-mount-100/plain | 613.4 µs | 929.6 µs | -24.6% |
-| cold-mount-1000/compose | 4.95 ms | 5.97 ms | -33.4% |
-| cold-mount-1000/memory/mounted | 23552 KiB | 23552 KiB | +0.0% |
-| cold-mount-1000/memory/teardown | 9 KiB | 9 KiB | +12.5% |
-| cold-mount-1000/plain | 4.00 ms | 6.36 ms | -26.3% |
-| cold-mount-10000/compose | 131.10 ms | 137.38 ms | +44.0% |
-| cold-mount-10000/memory/mounted | 237282 KiB | 237282 KiB | -0.0% |
-| cold-mount-10000/memory/teardown | 0 KiB | 0 KiB | — |
-| cold-mount-10000/plain | 69.69 ms | 118.02 ms | -15.9% |
-| data-grid.extreme/compose/burst | 496.67 ms | 613.78 ms | -42.5% |
-| data-grid.extreme/compose/cold | 287.29 ms | 400.39 ms | -42.4% |
-| data-grid.extreme/compose/counts | 752.10 ms | 752.10 ms | -45.7% |
-| data-grid.extreme/compose/settle | 2.7 µs | 3.5 µs | +10.2% |
-| data-grid.extreme/compose/steady | 7.53 ms | 13.17 ms | -39.2% |
-| data-grid.extreme/compose/teardown | 1.09 ms | 2.85 ms | -25.5% |
-| data-grid.extreme/memory/mounted | 30541 KiB | 30541 KiB | +0.0% |
-| data-grid.extreme/memory/teardown | 9 KiB | 9 KiB | +0.0% |
-| data-grid.extreme/plain/burst | 418.95 ms | 541.88 ms | -44.9% |
-| data-grid.extreme/plain/cold | 263.15 ms | 311.40 ms | -44.6% |
-| data-grid.extreme/plain/settle | 2.3 µs | 2.8 µs | -22.6% |
-| data-grid.extreme/plain/steady | 10.26 ms | 15.88 ms | -42.0% |
-| data-grid.extreme/plain/teardown | 361.9 µs | 630.6 µs | -21.9% |
-| data-grid.large/compose/burst | 84.60 ms | 94.15 ms | -7.7% |
-| data-grid.large/compose/cold | 47.06 ms | 55.71 ms | -5.3% |
-| data-grid.large/compose/counts | 150.78 ms | 150.78 ms | -5.0% |
-| data-grid.large/compose/settle | 2.4 µs | 2.8 µs | +39.0% |
-| data-grid.large/compose/steady | 8.54 ms | 11.95 ms | +17.2% |
-| data-grid.large/compose/teardown | 464.3 µs | 600.9 µs | +13.1% |
-| data-grid.large/memory/mounted | 7128 KiB | 7128 KiB | -0.1% |
-| data-grid.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| data-grid.large/plain/burst | 78.82 ms | 80.87 ms | +1.3% |
-| data-grid.large/plain/cold | 45.39 ms | 48.01 ms | -4.1% |
-| data-grid.large/plain/settle | 2.4 µs | 3.4 µs | +78.1% |
-| data-grid.large/plain/steady | 6.19 ms | 8.67 ms | -5.5% |
-| data-grid.large/plain/teardown | 182.6 µs | 435.6 µs | +4.6% |
-| data-grid.medium/compose/burst | 47.16 ms | 49.27 ms | -26.9% |
-| data-grid.medium/compose/cold | 26.73 ms | 29.53 ms | -24.2% |
-| data-grid.medium/compose/counts | 91.87 ms | 91.87 ms | -25.0% |
-| data-grid.medium/compose/settle | 1.5 µs | 1.9 µs | -40.6% |
-| data-grid.medium/compose/steady | 7.56 ms | 14.15 ms | -21.7% |
-| data-grid.medium/compose/teardown | 239.2 µs | 302.6 µs | -29.3% |
-| data-grid.medium/memory/mounted | 3726 KiB | 3726 KiB | -0.0% |
-| data-grid.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| data-grid.medium/plain/burst | 40.03 ms | 41.94 ms | -23.8% |
-| data-grid.medium/plain/cold | 24.16 ms | 27.96 ms | -24.7% |
-| data-grid.medium/plain/settle | 1.4 µs | 1.8 µs | -43.4% |
-| data-grid.medium/plain/steady | 5.32 ms | 7.57 ms | -27.7% |
-| data-grid.medium/plain/teardown | 83.4 µs | 102.6 µs | -22.7% |
-| dense-dashboard.extreme/compose/burst | 13.93 ms | 30.66 ms | -23.3% |
-| dense-dashboard.extreme/compose/cold | 465.1 µs | 1.16 ms | -22.4% |
-| dense-dashboard.extreme/compose/counts | 22.28 ms | 22.28 ms | -15.8% |
-| dense-dashboard.extreme/compose/settle | 0.8 µs | 0.9 µs | -60.8% |
-| dense-dashboard.extreme/compose/steady | 903.7 µs | 1.77 ms | -1.6% |
-| dense-dashboard.extreme/compose/teardown | 504.1 µs | 1.26 ms | -26.8% |
-| dense-dashboard.extreme/memory/mounted | 1355 KiB | 1355 KiB | +0.1% |
-| dense-dashboard.extreme/memory/teardown | 0 KiB | 0 KiB | — |
-| dense-dashboard.extreme/plain/burst | 5.13 ms | 7.02 ms | -31.2% |
-| dense-dashboard.extreme/plain/cold | 194.5 µs | 542.5 µs | -59.2% |
-| dense-dashboard.extreme/plain/settle | 0.7 µs | 0.8 µs | -52.4% |
-| dense-dashboard.extreme/plain/steady | 137.2 µs | 146.3 µs | -1.5% |
-| dense-dashboard.extreme/plain/teardown | 215.8 µs | 253.2 µs | -7.5% |
-| dense-dashboard.large/compose/burst | 5.13 ms | 7.68 ms | +15.2% |
-| dense-dashboard.large/compose/cold | 204.9 µs | 537.2 µs | -4.6% |
-| dense-dashboard.large/compose/counts | 9.61 ms | 9.61 ms | +1.3% |
-| dense-dashboard.large/compose/settle | 0.8 µs | 1.5 µs | -32.4% |
-| dense-dashboard.large/compose/steady | 511.2 µs | 531.7 µs | -7.0% |
-| dense-dashboard.large/compose/teardown | 196.1 µs | 371.8 µs | +11.7% |
-| dense-dashboard.large/memory/mounted | 715 KiB | 715 KiB | +1.1% |
-| dense-dashboard.large/memory/teardown | 0 KiB | 0 KiB | — |
-| dense-dashboard.large/plain/burst | 2.56 ms | 5.04 ms | +43.4% |
-| dense-dashboard.large/plain/cold | 103.1 µs | 278.1 µs | -1.2% |
-| dense-dashboard.large/plain/settle | 0.6 µs | 1.2 µs | -43.2% |
-| dense-dashboard.large/plain/steady | 81.9 µs | 88.3 µs | -12.5% |
-| dense-dashboard.large/plain/teardown | 66.6 µs | 122.0 µs | -22.6% |
-| dense-dashboard.medium/compose/burst | 1.57 ms | 1.80 ms | -36.2% |
-| dense-dashboard.medium/compose/cold | 97.2 µs | 156.0 µs | -51.3% |
-| dense-dashboard.medium/compose/counts | 3.19 ms | 3.19 ms | -46.8% |
-| dense-dashboard.medium/compose/settle | 0.5 µs | 1.1 µs | -37.1% |
-| dense-dashboard.medium/compose/steady | 469.5 µs | 526.3 µs | -49.9% |
-| dense-dashboard.medium/compose/teardown | 60.4 µs | 68.2 µs | -49.0% |
-| dense-dashboard.medium/memory/mounted | 347 KiB | 347 KiB | +0.3% |
-| dense-dashboard.medium/memory/teardown | 1 KiB | 1 KiB | +0.0% |
-| dense-dashboard.medium/plain/burst | 700.3 µs | 1.40 ms | -51.3% |
-| dense-dashboard.medium/plain/cold | 46.9 µs | 142.2 µs | -48.5% |
-| dense-dashboard.medium/plain/settle | 0.3 µs | 0.4 µs | -42.5% |
-| dense-dashboard.medium/plain/steady | 77.0 µs | 87.1 µs | -45.0% |
-| dense-dashboard.medium/plain/teardown | 28.8 µs | 39.1 µs | -36.0% |
-| entities-identity-churn-10.extreme/compose/burst | 52.10 ms | 58.05 ms | +27.9% |
-| entities-identity-churn-10.extreme/compose/cold | 24.87 ms | 43.44 ms | -0.4% |
-| entities-identity-churn-10.extreme/compose/counts | 180.98 ms | 180.98 ms | +14.2% |
-| entities-identity-churn-10.extreme/compose/settle | 2.3 µs | 3.0 µs | +27.0% |
-| entities-identity-churn-10.extreme/compose/steady | 50.32 ms | 58.07 ms | +3.3% |
-| entities-identity-churn-10.extreme/compose/teardown | 1.13 ms | 2.12 ms | -0.6% |
-| entities-identity-churn-10.extreme/memory/mounted | 4620 KiB | 4620 KiB | +0.2% |
-| entities-identity-churn-10.extreme/memory/teardown | 8 KiB | 8 KiB | +700.0% |
-| entities-identity-churn-10.extreme/plain/burst | 13.68 ms | 23.62 ms | -8.5% |
-| entities-identity-churn-10.extreme/plain/cold | 7.33 ms | 20.59 ms | -27.4% |
-| entities-identity-churn-10.extreme/plain/settle | 2.1 µs | 2.7 µs | +22.6% |
-| entities-identity-churn-10.extreme/plain/steady | 25.55 ms | 30.73 ms | -18.1% |
-| entities-identity-churn-10.extreme/plain/teardown | 312.1 µs | 506.7 µs | -14.1% |
-| entities-identity-churn-10.large/compose/burst | 11.77 ms | 15.79 ms | -12.0% |
-| entities-identity-churn-10.large/compose/cold | 6.72 ms | 10.63 ms | -28.2% |
-| entities-identity-churn-10.large/compose/counts | 45.94 ms | 45.94 ms | -30.2% |
-| entities-identity-churn-10.large/compose/settle | 1.2 µs | 1.4 µs | -43.5% |
-| entities-identity-churn-10.large/compose/steady | 13.12 ms | 15.66 ms | -34.9% |
-| entities-identity-churn-10.large/compose/teardown | 291.0 µs | 353.7 µs | -28.2% |
-| entities-identity-churn-10.large/memory/mounted | 1892 KiB | 1892 KiB | +0.5% |
-| entities-identity-churn-10.large/memory/teardown | 9 KiB | 9 KiB | — |
-| entities-identity-churn-10.large/plain/burst | 3.84 ms | 5.67 ms | -25.3% |
-| entities-identity-churn-10.large/plain/cold | 2.84 ms | 4.70 ms | -22.1% |
-| entities-identity-churn-10.large/plain/settle | 1.1 µs | 1.2 µs | -39.2% |
-| entities-identity-churn-10.large/plain/steady | 7.89 ms | 10.20 ms | -30.6% |
-| entities-identity-churn-10.large/plain/teardown | 93.1 µs | 116.2 µs | -20.8% |
-| entities-identity-churn-10.medium/compose/burst | 3.89 ms | 5.02 ms | -45.0% |
-| entities-identity-churn-10.medium/compose/cold | 2.90 ms | 4.32 ms | -49.3% |
-| entities-identity-churn-10.medium/compose/counts | 18.35 ms | 18.35 ms | -46.9% |
-| entities-identity-churn-10.medium/compose/settle | 0.5 µs | 0.8 µs | -48.4% |
-| entities-identity-churn-10.medium/compose/steady | 4.00 ms | 4.96 ms | -47.6% |
-| entities-identity-churn-10.medium/compose/teardown | 99.5 µs | 114.5 µs | -50.4% |
-| entities-identity-churn-10.medium/memory/mounted | 1024 KiB | 1024 KiB | +0.0% |
-| entities-identity-churn-10.medium/memory/teardown | 0 KiB | 0 KiB | — |
-| entities-identity-churn-10.medium/plain/burst | 1.33 ms | 1.58 ms | -36.7% |
-| entities-identity-churn-10.medium/plain/cold | 599.5 µs | 1.22 ms | -51.5% |
-| entities-identity-churn-10.medium/plain/settle | 0.5 µs | 0.7 µs | -44.0% |
-| entities-identity-churn-10.medium/plain/steady | 2.58 ms | 3.46 ms | -47.7% |
-| entities-identity-churn-10.medium/plain/teardown | 30.3 µs | 37.0 µs | -45.0% |
-| entities-identity-churn-50.extreme/compose/burst | 41.15 ms | 49.98 ms | +1.1% |
-| entities-identity-churn-50.extreme/compose/cold | 19.47 ms | 36.21 ms | -26.7% |
-| entities-identity-churn-50.extreme/compose/counts | 284.24 ms | 284.24 ms | -24.7% |
-| entities-identity-churn-50.extreme/compose/settle | 2.2 µs | 2.8 µs | -21.5% |
-| entities-identity-churn-50.extreme/compose/steady | 138.34 ms | 157.09 ms | -28.3% |
-| entities-identity-churn-50.extreme/compose/teardown | 891.6 µs | 1.69 ms | -26.7% |
-| entities-identity-churn-50.extreme/memory/mounted | 4609 KiB | 4609 KiB | -0.0% |
-| entities-identity-churn-50.extreme/memory/teardown | 8 KiB | 8 KiB | +700.0% |
-| entities-identity-churn-50.extreme/plain/burst | 15.31 ms | 20.62 ms | -18.8% |
-| entities-identity-churn-50.extreme/plain/cold | 5.49 ms | 20.65 ms | -28.2% |
-| entities-identity-churn-50.extreme/plain/settle | 1.8 µs | 2.5 µs | -34.6% |
-| entities-identity-churn-50.extreme/plain/steady | 63.56 ms | 69.70 ms | -23.8% |
-| entities-identity-churn-50.extreme/plain/teardown | 365.9 µs | 603.0 µs | -14.2% |
-| entities-identity-churn-50.large/compose/burst | 16.20 ms | 22.72 ms | +21.7% |
-| entities-identity-churn-50.large/compose/cold | 8.88 ms | 19.32 ms | -13.6% |
-| entities-identity-churn-50.large/compose/counts | 110.67 ms | 110.67 ms | +6.8% |
-| entities-identity-churn-50.large/compose/settle | 2.1 µs | 2.7 µs | +23.4% |
-| entities-identity-churn-50.large/compose/steady | 46.70 ms | 57.28 ms | -5.8% |
-| entities-identity-churn-50.large/compose/teardown | 401.7 µs | 824.2 µs | +6.0% |
-| entities-identity-churn-50.large/memory/mounted | 2000 KiB | 2000 KiB | +0.1% |
-| entities-identity-churn-50.large/memory/teardown | 1 KiB | 1 KiB | — |
-| entities-identity-churn-50.large/plain/burst | 5.43 ms | 9.16 ms | +4.4% |
-| entities-identity-churn-50.large/plain/cold | 2.59 ms | 5.76 ms | -31.3% |
-| entities-identity-churn-50.large/plain/settle | 1.7 µs | 2.2 µs | +16.7% |
-| entities-identity-churn-50.large/plain/steady | 18.43 ms | 27.06 ms | -21.4% |
-| entities-identity-churn-50.large/plain/teardown | 112.7 µs | 145.3 µs | -14.1% |
-| entities-identity-churn-50.medium/compose/burst | 6.60 ms | 9.66 ms | +27.0% |
-| entities-identity-churn-50.medium/compose/cold | 4.71 ms | 10.34 ms | +56.8% |
-| entities-identity-churn-50.medium/compose/counts | 43.78 ms | 43.78 ms | +7.7% |
-| entities-identity-churn-50.medium/compose/settle | 2.1 µs | 4.1 µs | +57.4% |
-| entities-identity-churn-50.medium/compose/steady | 15.41 ms | 22.22 ms | -16.9% |
-| entities-identity-churn-50.medium/compose/teardown | 215.0 µs | 300.4 µs | +24.0% |
-| entities-identity-churn-50.medium/memory/mounted | 1123 KiB | 1123 KiB | +0.1% |
-| entities-identity-churn-50.medium/memory/teardown | 1 KiB | 1 KiB | — |
-| entities-identity-churn-50.medium/plain/burst | 2.90 ms | 3.85 ms | +54.6% |
-| entities-identity-churn-50.medium/plain/cold | 1.03 ms | 2.56 ms | -11.7% |
-| entities-identity-churn-50.medium/plain/settle | 1.7 µs | 2.2 µs | +48.1% |
-| entities-identity-churn-50.medium/plain/steady | 8.16 ms | 11.12 ms | +21.2% |
-| entities-identity-churn-50.medium/plain/teardown | 64.4 µs | 87.4 µs | +27.2% |
-| entities-identity-churn.extreme/compose/burst | 34.90 ms | 61.28 ms | -8.9% |
-| entities-identity-churn.extreme/compose/cold | 21.72 ms | 33.51 ms | +18.0% |
-| entities-identity-churn.extreme/compose/counts | 190.63 ms | 190.63 ms | +14.6% |
-| entities-identity-churn.extreme/compose/settle | 2.4 µs | 3.5 µs | +25.6% |
-| entities-identity-churn.extreme/compose/steady | 73.71 ms | 101.96 ms | -4.4% |
-| entities-identity-churn.extreme/compose/teardown | 1.01 ms | 2.23 ms | -2.6% |
-| entities-identity-churn.extreme/memory/mounted | 4994 KiB | 4994 KiB | +0.0% |
-| entities-identity-churn.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| entities-identity-churn.extreme/plain/burst | 16.62 ms | 23.04 ms | +23.7% |
-| entities-identity-churn.extreme/plain/cold | 7.85 ms | 12.22 ms | +11.8% |
-| entities-identity-churn.extreme/plain/settle | 2.2 µs | 3.3 µs | +53.2% |
-| entities-identity-churn.extreme/plain/steady | 34.24 ms | 45.90 ms | -15.0% |
-| entities-identity-churn.extreme/plain/teardown | 408.0 µs | 701.4 µs | +16.5% |
-| entities-identity-churn.large/compose/burst | 9.39 ms | 12.82 ms | -36.0% |
-| entities-identity-churn.large/compose/cold | 7.90 ms | 9.70 ms | -21.9% |
-| entities-identity-churn.large/compose/counts | 44.82 ms | 44.82 ms | -47.7% |
-| entities-identity-churn.large/compose/settle | 1.0 µs | 1.3 µs | -21.3% |
-| entities-identity-churn.large/compose/steady | 16.20 ms | 20.64 ms | -46.5% |
-| entities-identity-churn.large/compose/teardown | 229.5 µs | 386.7 µs | -40.2% |
-| entities-identity-churn.large/memory/mounted | 1878 KiB | 1878 KiB | +0.0% |
+| branch-swap/plain | 3.45 ms | 4.46 ms | +37.0% |
+| cold-mount-100/compose | 941.4 µs | 1.29 ms | +89.1% |
+| cold-mount-100/memory/mounted | 2396 KiB | 2396 KiB | +0.3% |
+| cold-mount-100/memory/teardown | 1 KiB | 1 KiB | — |
+| cold-mount-100/plain | 915.0 µs | 1.12 ms | +49.2% |
+| cold-mount-1000/compose | 6.52 ms | 8.40 ms | +31.6% |
+| cold-mount-1000/memory/mounted | 23560 KiB | 23560 KiB | +0.0% |
+| cold-mount-1000/memory/teardown | 17 KiB | 17 KiB | +88.9% |
+| cold-mount-1000/plain | 5.27 ms | 7.47 ms | +31.9% |
+| cold-mount-10000/compose | 74.72 ms | 96.93 ms | -43.0% |
+| cold-mount-10000/memory/mounted | 237305 KiB | 237305 KiB | +0.0% |
+| cold-mount-10000/memory/teardown | 1 KiB | 1 KiB | — |
+| cold-mount-10000/plain | 76.97 ms | 110.56 ms | +10.5% |
+| data-grid.extreme/compose/burst | 664.19 ms | 683.12 ms | +33.7% |
+| data-grid.extreme/compose/cold | 388.38 ms | 403.43 ms | +35.2% |
+| data-grid.extreme/compose/counts | 1054.81 ms | 1054.81 ms | +40.2% |
+| data-grid.extreme/compose/settle | 2.6 µs | 3.4 µs | -5.5% |
+| data-grid.extreme/compose/steady | 10.28 ms | 15.35 ms | +36.5% |
+| data-grid.extreme/compose/teardown | 1.26 ms | 1.84 ms | +15.9% |
+| data-grid.extreme/memory/mounted | 30316 KiB | 30316 KiB | -0.7% |
+| data-grid.extreme/memory/teardown | 16 KiB | 16 KiB | +77.8% |
+| data-grid.extreme/plain/burst | 586.00 ms | 600.26 ms | +39.9% |
+| data-grid.extreme/plain/cold | 370.07 ms | 397.44 ms | +40.6% |
+| data-grid.extreme/plain/settle | 2.6 µs | 3.4 µs | +10.3% |
+| data-grid.extreme/plain/steady | 13.75 ms | 15.84 ms | +34.0% |
+| data-grid.extreme/plain/teardown | 400.0 µs | 1.10 ms | +10.5% |
+| data-grid.large/compose/burst | 144.03 ms | 158.58 ms | +70.3% |
+| data-grid.large/compose/cold | 80.14 ms | 87.90 ms | +70.3% |
+| data-grid.large/compose/counts | 257.03 ms | 257.03 ms | +70.5% |
+| data-grid.large/compose/settle | 2.0 µs | 2.5 µs | -16.7% |
+| data-grid.large/compose/steady | 14.90 ms | 23.69 ms | +74.4% |
+| data-grid.large/compose/teardown | 845.2 µs | 979.2 µs | +82.0% |
+| data-grid.large/memory/mounted | 7017 KiB | 7017 KiB | -1.6% |
+| data-grid.large/memory/teardown | 1 KiB | 1 KiB | — |
+| data-grid.large/plain/burst | 120.35 ms | 125.83 ms | +52.7% |
+| data-grid.large/plain/cold | 71.81 ms | 78.47 ms | +58.2% |
+| data-grid.large/plain/settle | 2.7 µs | 3.9 µs | +12.0% |
+| data-grid.large/plain/steady | 11.80 ms | 16.23 ms | +90.7% |
+| data-grid.large/plain/teardown | 222.4 µs | 286.0 µs | +21.8% |
+| data-grid.medium/compose/burst | 59.65 ms | 62.83 ms | +26.5% |
+| data-grid.medium/compose/cold | 31.52 ms | 36.04 ms | +17.9% |
+| data-grid.medium/compose/counts | 112.03 ms | 112.03 ms | +22.0% |
+| data-grid.medium/compose/settle | 2.6 µs | 2.8 µs | +76.0% |
+| data-grid.medium/compose/steady | 11.75 ms | 13.43 ms | +55.4% |
+| data-grid.medium/compose/teardown | 339.3 µs | 418.6 µs | +41.9% |
+| data-grid.medium/memory/mounted | 3654 KiB | 3654 KiB | -1.9% |
+| data-grid.medium/memory/teardown | 1 KiB | 1 KiB | — |
+| data-grid.medium/plain/burst | 48.10 ms | 51.73 ms | +20.1% |
+| data-grid.medium/plain/cold | 29.36 ms | 31.43 ms | +21.5% |
+| data-grid.medium/plain/settle | 2.6 µs | 3.2 µs | +88.1% |
+| data-grid.medium/plain/steady | 6.48 ms | 9.91 ms | +22.0% |
+| data-grid.medium/plain/teardown | 129.4 µs | 161.9 µs | +55.2% |
+| dense-dashboard.extreme/compose/burst | 10.03 ms | 11.43 ms | -28.0% |
+| dense-dashboard.extreme/compose/cold | 365.3 µs | 596.2 µs | -21.5% |
+| dense-dashboard.extreme/compose/counts | 15.19 ms | 15.19 ms | -31.8% |
+| dense-dashboard.extreme/compose/settle | 1.0 µs | 1.3 µs | +28.3% |
+| dense-dashboard.extreme/compose/steady | 622.2 µs | 655.6 µs | -31.2% |
+| dense-dashboard.extreme/compose/teardown | 384.3 µs | 675.6 µs | -23.8% |
+| dense-dashboard.extreme/memory/mounted | 1286 KiB | 1286 KiB | -5.1% |
+| dense-dashboard.extreme/memory/teardown | 1 KiB | 1 KiB | — |
+| dense-dashboard.extreme/plain/burst | 4.31 ms | 6.55 ms | -15.9% |
+| dense-dashboard.extreme/plain/cold | 144.4 µs | 295.5 µs | -25.8% |
+| dense-dashboard.extreme/plain/settle | 1.0 µs | 1.1 µs | +45.7% |
+| dense-dashboard.extreme/plain/steady | 97.4 µs | 102.3 µs | -29.0% |
+| dense-dashboard.extreme/plain/teardown | 175.4 µs | 220.1 µs | -18.7% |
+| dense-dashboard.large/compose/burst | 8.34 ms | 14.02 ms | +62.8% |
+| dense-dashboard.large/compose/cold | 375.1 µs | 1.13 ms | +83.1% |
+| dense-dashboard.large/compose/counts | 18.20 ms | 18.20 ms | +89.5% |
+| dense-dashboard.large/compose/settle | 0.9 µs | 1.1 µs | +23.6% |
+| dense-dashboard.large/compose/steady | 1.03 ms | 1.13 ms | +100.9% |
+| dense-dashboard.large/compose/teardown | 329.3 µs | 426.7 µs | +67.9% |
+| dense-dashboard.large/memory/mounted | 669 KiB | 669 KiB | -6.4% |
+| dense-dashboard.large/memory/teardown | 1 KiB | 1 KiB | — |
+| dense-dashboard.large/plain/burst | 3.57 ms | 6.02 ms | +39.6% |
+| dense-dashboard.large/plain/cold | 138.6 µs | 276.3 µs | +34.4% |
+| dense-dashboard.large/plain/settle | 0.8 µs | 1.0 µs | +28.3% |
+| dense-dashboard.large/plain/steady | 137.6 µs | 203.2 µs | +68.1% |
+| dense-dashboard.large/plain/teardown | 110.2 µs | 145.4 µs | +65.4% |
+| dense-dashboard.medium/compose/burst | 1.95 ms | 3.15 ms | +24.2% |
+| dense-dashboard.medium/compose/cold | 160.6 µs | 390.4 µs | +65.2% |
+| dense-dashboard.medium/compose/counts | 4.48 ms | 4.48 ms | +40.4% |
+| dense-dashboard.medium/compose/settle | 0.5 µs | 0.8 µs | +10.9% |
+| dense-dashboard.medium/compose/steady | 812.5 µs | 824.3 µs | +73.0% |
+| dense-dashboard.medium/compose/teardown | 101.2 µs | 137.0 µs | +67.7% |
+| dense-dashboard.medium/memory/mounted | 333 KiB | 333 KiB | -4.0% |
+| dense-dashboard.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| dense-dashboard.medium/plain/burst | 756.1 µs | 2.85 ms | +8.0% |
+| dense-dashboard.medium/plain/cold | 70.3 µs | 212.4 µs | +49.9% |
+| dense-dashboard.medium/plain/settle | 0.5 µs | 0.7 µs | +44.1% |
+| dense-dashboard.medium/plain/steady | 111.2 µs | 121.7 µs | +44.3% |
+| dense-dashboard.medium/plain/teardown | 33.9 µs | 68.6 µs | +17.6% |
+| entities-identity-churn-10.extreme/compose/burst | 43.24 ms | 51.43 ms | -17.0% |
+| entities-identity-churn-10.extreme/compose/cold | 26.06 ms | 36.48 ms | +4.8% |
+| entities-identity-churn-10.extreme/compose/counts | 160.38 ms | 160.38 ms | -11.4% |
+| entities-identity-churn-10.extreme/compose/settle | 1.8 µs | 3.0 µs | -21.4% |
+| entities-identity-churn-10.extreme/compose/steady | 48.60 ms | 55.35 ms | -3.4% |
+| entities-identity-churn-10.extreme/compose/teardown | 1.23 ms | 1.95 ms | +8.9% |
+| entities-identity-churn-10.extreme/memory/mounted | 4470 KiB | 4470 KiB | -3.2% |
+| entities-identity-churn-10.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entities-identity-churn-10.extreme/plain/burst | 15.71 ms | 22.99 ms | +14.8% |
+| entities-identity-churn-10.extreme/plain/cold | 8.42 ms | 14.59 ms | +14.9% |
+| entities-identity-churn-10.extreme/plain/settle | 1.4 µs | 2.3 µs | -36.4% |
+| entities-identity-churn-10.extreme/plain/steady | 31.39 ms | 35.09 ms | +22.8% |
+| entities-identity-churn-10.extreme/plain/teardown | 413.0 µs | 486.0 µs | +32.4% |
+| entities-identity-churn-10.large/compose/burst | 16.89 ms | 21.30 ms | +43.5% |
+| entities-identity-churn-10.large/compose/cold | 12.40 ms | 14.15 ms | +84.7% |
+| entities-identity-churn-10.large/compose/counts | 67.23 ms | 67.23 ms | +46.4% |
+| entities-identity-churn-10.large/compose/settle | 2.7 µs | 3.1 µs | +127.4% |
+| entities-identity-churn-10.large/compose/steady | 18.33 ms | 23.26 ms | +39.7% |
+| entities-identity-churn-10.large/compose/teardown | 490.5 µs | 534.5 µs | +68.5% |
+| entities-identity-churn-10.large/memory/mounted | 1796 KiB | 1796 KiB | -5.1% |
+| entities-identity-churn-10.large/memory/teardown | 1 KiB | 1 KiB | -88.9% |
+| entities-identity-churn-10.large/plain/burst | 6.02 ms | 7.90 ms | +56.8% |
+| entities-identity-churn-10.large/plain/cold | 3.66 ms | 6.12 ms | +28.9% |
+| entities-identity-churn-10.large/plain/settle | 1.9 µs | 13.6 µs | +78.0% |
+| entities-identity-churn-10.large/plain/steady | 9.85 ms | 12.31 ms | +24.8% |
+| entities-identity-churn-10.large/plain/teardown | 125.1 µs | 175.4 µs | +34.4% |
+| entities-identity-churn-10.medium/compose/burst | 5.69 ms | 8.55 ms | +46.2% |
+| entities-identity-churn-10.medium/compose/cold | 4.01 ms | 6.45 ms | +38.5% |
+| entities-identity-churn-10.medium/compose/counts | 31.06 ms | 31.06 ms | +69.3% |
+| entities-identity-churn-10.medium/compose/settle | 0.7 µs | 0.9 µs | +31.9% |
+| entities-identity-churn-10.medium/compose/steady | 6.13 ms | 8.23 ms | +53.1% |
+| entities-identity-churn-10.medium/compose/teardown | 185.6 µs | 205.9 µs | +86.5% |
+| entities-identity-churn-10.medium/memory/mounted | 972 KiB | 972 KiB | -5.1% |
+| entities-identity-churn-10.medium/memory/teardown | 1 KiB | 1 KiB | — |
+| entities-identity-churn-10.medium/plain/burst | 1.69 ms | 3.03 ms | +27.1% |
+| entities-identity-churn-10.medium/plain/cold | 985.2 µs | 2.21 ms | +64.3% |
+| entities-identity-churn-10.medium/plain/settle | 0.6 µs | 2.6 µs | +28.5% |
+| entities-identity-churn-10.medium/plain/steady | 3.83 ms | 4.29 ms | +48.5% |
+| entities-identity-churn-10.medium/plain/teardown | 43.7 µs | 103.3 µs | +44.1% |
+| entities-identity-churn-50.extreme/compose/burst | 47.10 ms | 63.22 ms | +14.4% |
+| entities-identity-churn-50.extreme/compose/cold | 26.81 ms | 45.38 ms | +37.7% |
+| entities-identity-churn-50.extreme/compose/counts | 358.09 ms | 358.09 ms | +26.0% |
+| entities-identity-churn-50.extreme/compose/settle | 2.7 µs | 3.7 µs | +24.9% |
+| entities-identity-churn-50.extreme/compose/steady | 169.62 ms | 190.83 ms | +22.6% |
+| entities-identity-churn-50.extreme/compose/teardown | 1.41 ms | 2.66 ms | +58.0% |
+| entities-identity-churn-50.extreme/memory/mounted | 4454 KiB | 4454 KiB | -3.4% |
+| entities-identity-churn-50.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entities-identity-churn-50.extreme/plain/burst | 17.52 ms | 28.69 ms | +14.4% |
+| entities-identity-churn-50.extreme/plain/cold | 8.90 ms | 25.21 ms | +62.0% |
+| entities-identity-churn-50.extreme/plain/settle | 2.1 µs | 3.0 µs | +18.1% |
+| entities-identity-churn-50.extreme/plain/steady | 75.86 ms | 88.44 ms | +19.4% |
+| entities-identity-churn-50.extreme/plain/teardown | 415.3 µs | 1.04 ms | +13.5% |
+| entities-identity-churn-50.large/compose/burst | 14.24 ms | 21.74 ms | -12.1% |
+| entities-identity-churn-50.large/compose/cold | 8.98 ms | 17.04 ms | +1.1% |
+| entities-identity-churn-50.large/compose/counts | 96.58 ms | 96.58 ms | -12.7% |
+| entities-identity-churn-50.large/compose/settle | 1.6 µs | 2.2 µs | -21.8% |
+| entities-identity-churn-50.large/compose/steady | 49.95 ms | 55.00 ms | +6.9% |
+| entities-identity-churn-50.large/compose/teardown | 427.5 µs | 464.6 µs | +6.4% |
+| entities-identity-churn-50.large/memory/mounted | 1894 KiB | 1894 KiB | -5.3% |
+| entities-identity-churn-50.large/memory/teardown | 1 KiB | 1 KiB | +0.0% |
+| entities-identity-churn-50.large/plain/burst | 5.44 ms | 6.92 ms | +0.3% |
+| entities-identity-churn-50.large/plain/cold | 2.31 ms | 4.82 ms | -10.7% |
+| entities-identity-churn-50.large/plain/settle | 1.3 µs | 2.1 µs | -24.1% |
+| entities-identity-churn-50.large/plain/steady | 19.85 ms | 23.74 ms | +7.7% |
+| entities-identity-churn-50.large/plain/teardown | 128.9 µs | 216.7 µs | +14.4% |
+| entities-identity-churn-50.medium/compose/burst | 8.60 ms | 16.71 ms | +30.5% |
+| entities-identity-churn-50.medium/compose/cold | 5.59 ms | 12.61 ms | +18.7% |
+| entities-identity-churn-50.medium/compose/counts | 58.33 ms | 58.33 ms | +33.2% |
+| entities-identity-churn-50.medium/compose/settle | 1.4 µs | 1.9 µs | -30.2% |
+| entities-identity-churn-50.medium/compose/steady | 25.73 ms | 33.40 ms | +67.0% |
+| entities-identity-churn-50.medium/compose/teardown | 288.0 µs | 459.4 µs | +33.9% |
+| entities-identity-churn-50.medium/memory/mounted | 1066 KiB | 1066 KiB | -5.1% |
+| entities-identity-churn-50.medium/memory/teardown | 1 KiB | 1 KiB | +0.0% |
+| entities-identity-churn-50.medium/plain/burst | 3.12 ms | 4.48 ms | +7.4% |
+| entities-identity-churn-50.medium/plain/cold | 1.44 ms | 2.61 ms | +40.4% |
+| entities-identity-churn-50.medium/plain/settle | 1.2 µs | 1.9 µs | -27.7% |
+| entities-identity-churn-50.medium/plain/steady | 9.93 ms | 14.94 ms | +21.6% |
+| entities-identity-churn-50.medium/plain/teardown | 81.9 µs | 111.9 µs | +27.2% |
+| entities-identity-churn.extreme/compose/burst | 61.85 ms | 82.30 ms | +77.2% |
+| entities-identity-churn.extreme/compose/cold | 26.97 ms | 55.97 ms | +24.2% |
+| entities-identity-churn.extreme/compose/counts | 300.23 ms | 300.23 ms | +57.5% |
+| entities-identity-churn.extreme/compose/settle | 2.1 µs | 2.7 µs | -15.2% |
+| entities-identity-churn.extreme/compose/steady | 104.45 ms | 117.60 ms | +41.7% |
+| entities-identity-churn.extreme/compose/teardown | 1.84 ms | 2.74 ms | +82.8% |
+| entities-identity-churn.extreme/memory/mounted | 4812 KiB | 4812 KiB | -3.6% |
+| entities-identity-churn.extreme/memory/teardown | 9 KiB | 9 KiB | — |
+| entities-identity-churn.extreme/plain/burst | 20.92 ms | 32.03 ms | +25.8% |
+| entities-identity-churn.extreme/plain/cold | 8.31 ms | 21.47 ms | +5.9% |
+| entities-identity-churn.extreme/plain/settle | 2.8 µs | 2.9 µs | +28.0% |
+| entities-identity-churn.extreme/plain/steady | 46.66 ms | 66.18 ms | +36.3% |
+| entities-identity-churn.extreme/plain/teardown | 487.0 µs | 683.7 µs | +19.3% |
+| entities-identity-churn.large/compose/burst | 12.47 ms | 20.54 ms | +32.8% |
+| entities-identity-churn.large/compose/cold | 10.64 ms | 14.41 ms | +34.7% |
+| entities-identity-churn.large/compose/counts | 68.21 ms | 68.21 ms | +52.2% |
+| entities-identity-churn.large/compose/settle | 1.3 µs | 1.7 µs | +22.2% |
+| entities-identity-churn.large/compose/steady | 23.78 ms | 30.42 ms | +46.8% |
+| entities-identity-churn.large/compose/teardown | 379.3 µs | 426.7 µs | +65.3% |
+| entities-identity-churn.large/memory/mounted | 1783 KiB | 1783 KiB | -5.1% |
 | entities-identity-churn.large/memory/teardown | 0 KiB | 0 KiB | — |
-| entities-identity-churn.large/plain/burst | 3.85 ms | 9.08 ms | -26.2% |
-| entities-identity-churn.large/plain/cold | 1.86 ms | 4.91 ms | -46.1% |
-| entities-identity-churn.large/plain/settle | 0.9 µs | 14.4 µs | -19.0% |
-| entities-identity-churn.large/plain/steady | 9.26 ms | 12.22 ms | -33.4% |
-| entities-identity-churn.large/plain/teardown | 78.6 µs | 196.9 µs | -28.8% |
-| entities-identity-churn.medium/compose/burst | 5.65 ms | 8.26 ms | -33.8% |
-| entities-identity-churn.medium/compose/cold | 3.66 ms | 5.10 ms | -17.0% |
-| entities-identity-churn.medium/compose/counts | 27.67 ms | 27.67 ms | -31.1% |
-| entities-identity-churn.medium/compose/settle | 1.1 µs | 1.7 µs | -50.7% |
-| entities-identity-churn.medium/compose/steady | 9.44 ms | 12.80 ms | -39.3% |
-| entities-identity-churn.medium/compose/teardown | 170.0 µs | 211.5 µs | -32.4% |
-| entities-identity-churn.medium/memory/mounted | 1070 KiB | 1070 KiB | +0.0% |
-| entities-identity-churn.medium/memory/teardown | 0 KiB | 0 KiB | — |
-| entities-identity-churn.medium/plain/burst | 1.86 ms | 3.29 ms | -31.7% |
-| entities-identity-churn.medium/plain/cold | 917.2 µs | 2.10 ms | -31.3% |
-| entities-identity-churn.medium/plain/settle | 0.9 µs | 1.4 µs | -51.3% |
-| entities-identity-churn.medium/plain/steady | 5.36 ms | 7.14 ms | -33.0% |
-| entities-identity-churn.medium/plain/teardown | 56.6 µs | 75.7 µs | -21.0% |
-| entities-integrated.extreme/compose/burst | 11.47 ms | 12.98 ms | -29.9% |
-| entities-integrated.extreme/compose/cold | 75.81 ms | 113.29 ms | -21.9% |
-| entities-integrated.extreme/compose/counts | 266.28 ms | 266.28 ms | -17.0% |
-| entities-integrated.extreme/compose/settle | 1.9 µs | 2.2 µs | -1.6% |
-| entities-integrated.extreme/compose/steady | 64.82 ms | 93.59 ms | -27.7% |
-| entities-integrated.extreme/compose/teardown | 45.38 ms | 54.84 ms | -8.6% |
-| entities-integrated.extreme/memory/mounted | 43826 KiB | 43826 KiB | +2.9% |
-| entities-integrated.extreme/memory/teardown | 8 KiB | 8 KiB | -50.0% |
-| entities-integrated.extreme/plain/burst | 4.29 ms | 5.59 ms | -27.8% |
-| entities-integrated.extreme/plain/cold | 18.15 ms | 46.41 ms | -17.0% |
-| entities-integrated.extreme/plain/settle | 1.9 µs | 2.7 µs | +18.3% |
-| entities-integrated.extreme/plain/steady | 23.13 ms | 32.80 ms | -4.5% |
-| entities-integrated.extreme/plain/teardown | 24.05 ms | 26.40 ms | +2.8% |
-| entities-integrated.large/compose/burst | 5.76 ms | 10.00 ms | -28.8% |
-| entities-integrated.large/compose/cold | 31.21 ms | 37.69 ms | +25.1% |
-| entities-integrated.large/compose/counts | 122.13 ms | 122.13 ms | +8.2% |
-| entities-integrated.large/compose/settle | 1.8 µs | 2.0 µs | +47.0% |
-| entities-integrated.large/compose/steady | 32.08 ms | 39.86 ms | -8.7% |
-| entities-integrated.large/compose/teardown | 14.55 ms | 15.44 ms | +39.9% |
-| entities-integrated.large/memory/mounted | 18077 KiB | 18077 KiB | -0.0% |
-| entities-integrated.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| entities-integrated.large/plain/burst | 2.12 ms | 3.11 ms | +7.6% |
-| entities-integrated.large/plain/cold | 9.25 ms | 18.77 ms | +40.9% |
-| entities-integrated.large/plain/settle | 1.9 µs | 3.2 µs | +57.0% |
-| entities-integrated.large/plain/steady | 11.87 ms | 16.93 ms | +5.2% |
-| entities-integrated.large/plain/teardown | 6.12 ms | 8.19 ms | +41.1% |
-| entities-integrated.medium/compose/burst | 3.85 ms | 5.08 ms | -43.0% |
-| entities-integrated.medium/compose/cold | 15.25 ms | 21.08 ms | -16.4% |
-| entities-integrated.medium/compose/counts | 43.87 ms | 43.87 ms | -47.0% |
-| entities-integrated.medium/compose/settle | 1.0 µs | 1.5 µs | -30.6% |
-| entities-integrated.medium/compose/steady | 18.04 ms | 25.08 ms | -39.4% |
-| entities-integrated.medium/compose/teardown | 3.90 ms | 6.00 ms | -38.9% |
-| entities-integrated.medium/memory/mounted | 9843 KiB | 9843 KiB | +0.0% |
-| entities-integrated.medium/memory/teardown | 1 KiB | 1 KiB | — |
-| entities-integrated.medium/plain/burst | 1.26 ms | 3.48 ms | -40.3% |
-| entities-integrated.medium/plain/cold | 3.96 ms | 8.23 ms | -44.2% |
-| entities-integrated.medium/plain/settle | 0.6 µs | 2.9 µs | -35.6% |
-| entities-integrated.medium/plain/steady | 7.14 ms | 9.59 ms | -20.2% |
-| entities-integrated.medium/plain/teardown | 1.60 ms | 2.23 ms | -24.4% |
-| entities-relevance-saturated.extreme/compose/burst | 51.87 ms | 78.52 ms | -37.2% |
-| entities-relevance-saturated.extreme/compose/cold | 23.22 ms | 35.00 ms | -19.9% |
-| entities-relevance-saturated.extreme/compose/counts | 249.97 ms | 249.97 ms | +8.0% |
-| entities-relevance-saturated.extreme/compose/settle | 1.8 µs | 2.0 µs | -25.7% |
-| entities-relevance-saturated.extreme/compose/steady | 47.47 ms | 63.22 ms | -21.9% |
-| entities-relevance-saturated.extreme/compose/teardown | 10.57 ms | 12.22 ms | -19.5% |
-| entities-relevance-saturated.extreme/memory/mounted | 13191 KiB | 13191 KiB | +0.1% |
-| entities-relevance-saturated.extreme/memory/teardown | 8 KiB | 8 KiB | +700.0% |
-| entities-relevance-saturated.extreme/plain/burst | 17.13 ms | 25.52 ms | -6.5% |
-| entities-relevance-saturated.extreme/plain/cold | 6.70 ms | 20.14 ms | -14.5% |
-| entities-relevance-saturated.extreme/plain/settle | 1.8 µs | 2.6 µs | -25.7% |
-| entities-relevance-saturated.extreme/plain/steady | 85.13 ms | 98.34 ms | -15.8% |
-| entities-relevance-saturated.extreme/plain/teardown | 2.38 ms | 3.00 ms | -17.2% |
-| entities-relevance-saturated.large/compose/burst | 20.30 ms | 25.94 ms | -30.3% |
-| entities-relevance-saturated.large/compose/cold | 7.32 ms | 14.16 ms | -22.6% |
-| entities-relevance-saturated.large/compose/counts | 69.97 ms | 69.97 ms | -21.6% |
-| entities-relevance-saturated.large/compose/settle | 1.3 µs | 2.0 µs | -37.6% |
-| entities-relevance-saturated.large/compose/steady | 14.81 ms | 20.00 ms | -16.3% |
-| entities-relevance-saturated.large/compose/teardown | 2.42 ms | 2.72 ms | -19.8% |
-| entities-relevance-saturated.large/memory/mounted | 5289 KiB | 5289 KiB | +0.0% |
-| entities-relevance-saturated.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| entities-relevance-saturated.large/plain/burst | 4.73 ms | 6.33 ms | -28.0% |
-| entities-relevance-saturated.large/plain/cold | 3.63 ms | 6.57 ms | -2.5% |
-| entities-relevance-saturated.large/plain/settle | 1.3 µs | 1.6 µs | -38.7% |
-| entities-relevance-saturated.large/plain/steady | 24.46 ms | 35.84 ms | -32.9% |
-| entities-relevance-saturated.large/plain/teardown | 705.7 µs | 1.12 ms | -33.0% |
-| entities-relevance-saturated.medium/compose/burst | 10.76 ms | 15.55 ms | +5.4% |
-| entities-relevance-saturated.medium/compose/cold | 5.47 ms | 10.32 ms | +24.1% |
-| entities-relevance-saturated.medium/compose/counts | 32.77 ms | 32.77 ms | -5.0% |
-| entities-relevance-saturated.medium/compose/settle | 1.9 µs | 2.5 µs | +45.8% |
-| entities-relevance-saturated.medium/compose/steady | 6.43 ms | 16.12 ms | -17.6% |
-| entities-relevance-saturated.medium/compose/teardown | 1.34 ms | 1.79 ms | +28.3% |
-| entities-relevance-saturated.medium/memory/mounted | 2644 KiB | 2644 KiB | +0.3% |
-| entities-relevance-saturated.medium/memory/teardown | 9 KiB | 9 KiB | — |
-| entities-relevance-saturated.medium/plain/burst | 2.73 ms | 5.66 ms | +10.1% |
-| entities-relevance-saturated.medium/plain/cold | 2.42 ms | 4.56 ms | +8.7% |
-| entities-relevance-saturated.medium/plain/settle | 1.7 µs | 2.4 µs | +57.1% |
-| entities-relevance-saturated.medium/plain/steady | 14.03 ms | 20.75 ms | -11.2% |
-| entities-relevance-saturated.medium/plain/teardown | 563.7 µs | 716.7 µs | +45.9% |
-| entities-relevance-sweep.extreme/compose/burst | 142.74 ms | 198.26 ms | +24.1% |
-| entities-relevance-sweep.extreme/compose/cold | 43.04 ms | 57.00 ms | +53.1% |
-| entities-relevance-sweep.extreme/compose/counts | 367.41 ms | 367.41 ms | +8.9% |
-| entities-relevance-sweep.extreme/compose/settle | 2.7 µs | 3.3 µs | +26.2% |
-| entities-relevance-sweep.extreme/compose/steady | 114.00 ms | 143.34 ms | -5.1% |
-| entities-relevance-sweep.extreme/compose/teardown | 14.65 ms | 15.51 ms | +21.9% |
-| entities-relevance-sweep.extreme/memory/mounted | 13203 KiB | 13203 KiB | +0.0% |
-| entities-relevance-sweep.extreme/memory/teardown | 16 KiB | 16 KiB | — |
-| entities-relevance-sweep.extreme/plain/burst | 38.80 ms | 56.23 ms | +14.0% |
-| entities-relevance-sweep.extreme/plain/cold | 9.06 ms | 30.03 ms | -5.4% |
-| entities-relevance-sweep.extreme/plain/settle | 2.6 µs | 3.4 µs | +8.9% |
-| entities-relevance-sweep.extreme/plain/steady | 28.27 ms | 51.19 ms | -20.3% |
-| entities-relevance-sweep.extreme/plain/teardown | 4.11 ms | 4.80 ms | +52.7% |
-| entities-relevance-sweep.large/compose/burst | 33.20 ms | 43.45 ms | -27.1% |
-| entities-relevance-sweep.large/compose/cold | 9.19 ms | 19.84 ms | -1.4% |
-| entities-relevance-sweep.large/compose/counts | 96.74 ms | 96.74 ms | -30.7% |
-| entities-relevance-sweep.large/compose/settle | 1.5 µs | 11.3 µs | -29.9% |
-| entities-relevance-sweep.large/compose/steady | 39.52 ms | 45.42 ms | -15.4% |
-| entities-relevance-sweep.large/compose/teardown | 2.63 ms | 3.47 ms | -19.5% |
-| entities-relevance-sweep.large/memory/mounted | 5298 KiB | 5298 KiB | +0.0% |
-| entities-relevance-sweep.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| entities-relevance-sweep.large/plain/burst | 8.73 ms | 12.28 ms | -23.9% |
-| entities-relevance-sweep.large/plain/cold | 2.65 ms | 5.68 ms | -21.5% |
-| entities-relevance-sweep.large/plain/settle | 1.2 µs | 1.4 µs | -44.0% |
-| entities-relevance-sweep.large/plain/steady | 7.96 ms | 13.72 ms | -23.2% |
-| entities-relevance-sweep.large/plain/teardown | 683.2 µs | 1.10 ms | -41.3% |
-| entities-relevance-sweep.medium/compose/burst | 13.68 ms | 19.73 ms | -22.4% |
-| entities-relevance-sweep.medium/compose/cold | 3.74 ms | 8.76 ms | -29.1% |
-| entities-relevance-sweep.medium/compose/counts | 51.56 ms | 51.56 ms | -19.1% |
-| entities-relevance-sweep.medium/compose/settle | 1.9 µs | 18.9 µs | +37.2% |
-| entities-relevance-sweep.medium/compose/steady | 14.69 ms | 19.81 ms | -22.2% |
-| entities-relevance-sweep.medium/compose/teardown | 1.24 ms | 1.77 ms | -0.1% |
-| entities-relevance-sweep.medium/memory/mounted | 2644 KiB | 2644 KiB | -0.0% |
-| entities-relevance-sweep.medium/memory/teardown | 0 KiB | 0 KiB | — |
-| entities-relevance-sweep.medium/plain/burst | 4.55 ms | 7.42 ms | -23.2% |
-| entities-relevance-sweep.medium/plain/cold | 1.23 ms | 5.72 ms | -34.6% |
-| entities-relevance-sweep.medium/plain/settle | 0.8 µs | 1.9 µs | -29.5% |
-| entities-relevance-sweep.medium/plain/steady | 3.24 ms | 4.76 ms | -33.7% |
-| entities-relevance-sweep.medium/plain/teardown | 385.6 µs | 634.0 µs | -32.7% |
-| entity-labels-sparse.extreme/compose/burst | 19.85 ms | 30.58 ms | -6.8% |
-| entity-labels-sparse.extreme/compose/cold | 20.32 ms | 27.21 ms | +44.2% |
-| entity-labels-sparse.extreme/compose/counts | 76.27 ms | 76.27 ms | -2.5% |
-| entity-labels-sparse.extreme/compose/settle | 2.2 µs | 2.7 µs | +54.9% |
-| entity-labels-sparse.extreme/compose/steady | 2.76 ms | 3.92 ms | +11.5% |
-| entity-labels-sparse.extreme/compose/teardown | 10.65 ms | 13.22 ms | +11.9% |
-| entity-labels-sparse.extreme/memory/mounted | 12973 KiB | 12973 KiB | +0.0% |
-| entity-labels-sparse.extreme/memory/teardown | 1 KiB | 1 KiB | — |
-| entity-labels-sparse.extreme/plain/burst | 6.69 ms | 9.30 ms | -8.5% |
-| entity-labels-sparse.extreme/plain/cold | 7.30 ms | 12.39 ms | +78.8% |
-| entity-labels-sparse.extreme/plain/settle | 1.2 µs | 2.3 µs | -1.8% |
-| entity-labels-sparse.extreme/plain/steady | 666.8 µs | 882.3 µs | -11.3% |
-| entity-labels-sparse.extreme/plain/teardown | 4.80 ms | 5.79 ms | -6.7% |
-| entity-labels-sparse.large/compose/burst | 9.75 ms | 12.46 ms | +7.0% |
-| entity-labels-sparse.large/compose/cold | 10.09 ms | 12.80 ms | +49.9% |
-| entity-labels-sparse.large/compose/counts | 32.89 ms | 32.89 ms | +9.7% |
-| entity-labels-sparse.large/compose/settle | 1.7 µs | 2.7 µs | +40.0% |
-| entity-labels-sparse.large/compose/steady | 1.53 ms | 2.17 ms | +14.7% |
-| entity-labels-sparse.large/compose/teardown | 3.81 ms | 4.56 ms | +16.2% |
-| entity-labels-sparse.large/memory/mounted | 6744 KiB | 6744 KiB | +0.0% |
-| entity-labels-sparse.large/memory/teardown | 1 KiB | 1 KiB | -88.9% |
-| entity-labels-sparse.large/plain/burst | 3.56 ms | 5.77 ms | +34.4% |
-| entity-labels-sparse.large/plain/cold | 3.23 ms | 6.22 ms | +16.1% |
-| entity-labels-sparse.large/plain/settle | 1.2 µs | 1.8 µs | +8.5% |
-| entity-labels-sparse.large/plain/steady | 330.1 µs | 462.0 µs | -1.4% |
-| entity-labels-sparse.large/plain/teardown | 1.90 ms | 2.40 ms | +14.1% |
-| entity-labels-sparse.medium/compose/burst | 5.54 ms | 6.49 ms | +2.4% |
-| entity-labels-sparse.medium/compose/cold | 3.86 ms | 6.63 ms | -27.3% |
-| entity-labels-sparse.medium/compose/counts | 16.02 ms | 16.02 ms | -38.1% |
-| entity-labels-sparse.medium/compose/settle | 0.8 µs | 1.0 µs | -47.8% |
-| entity-labels-sparse.medium/compose/steady | 897.9 µs | 975.8 µs | -3.5% |
-| entity-labels-sparse.medium/compose/teardown | 1.32 ms | 1.45 ms | -17.3% |
-| entity-labels-sparse.medium/memory/mounted | 2979 KiB | 2979 KiB | -0.2% |
-| entity-labels-sparse.medium/memory/teardown | 1 KiB | 1 KiB | — |
-| entity-labels-sparse.medium/plain/burst | 1.36 ms | 2.39 ms | -14.2% |
-| entity-labels-sparse.medium/plain/cold | 1.47 ms | 2.74 ms | -32.3% |
-| entity-labels-sparse.medium/plain/settle | 0.6 µs | 0.8 µs | -24.4% |
-| entity-labels-sparse.medium/plain/steady | 227.6 µs | 262.0 µs | -1.9% |
-| entity-labels-sparse.medium/plain/teardown | 492.8 µs | 767.2 µs | -13.9% |
-| entity-labels.extreme/compose/burst | 20.89 ms | 31.00 ms | -34.8% |
-| entity-labels.extreme/compose/cold | 17.34 ms | 28.25 ms | -32.4% |
-| entity-labels.extreme/compose/counts | 92.11 ms | 92.11 ms | -29.6% |
-| entity-labels.extreme/compose/settle | 1.8 µs | 2.4 µs | +8.3% |
-| entity-labels.extreme/compose/steady | 16.58 ms | 19.40 ms | -48.7% |
-| entity-labels.extreme/compose/teardown | 9.88 ms | 11.80 ms | -22.8% |
-| entity-labels.extreme/memory/mounted | 13484 KiB | 13484 KiB | +0.0% |
-| entity-labels.extreme/memory/teardown | 9 KiB | 9 KiB | +12.5% |
-| entity-labels.extreme/plain/burst | 6.61 ms | 8.59 ms | -32.6% |
-| entity-labels.extreme/plain/cold | 6.86 ms | 12.08 ms | -15.5% |
-| entity-labels.extreme/plain/settle | 1.1 µs | 1.7 µs | +14.3% |
-| entity-labels.extreme/plain/steady | 665.2 µs | 1.02 ms | -24.8% |
-| entity-labels.extreme/plain/teardown | 4.93 ms | 5.32 ms | -16.5% |
-| entity-labels.large/compose/burst | 9.08 ms | 10.96 ms | -9.7% |
-| entity-labels.large/compose/cold | 10.41 ms | 12.63 ms | +33.3% |
-| entity-labels.large/compose/counts | 42.66 ms | 42.66 ms | -1.1% |
-| entity-labels.large/compose/settle | 1.6 µs | 3.0 µs | +20.5% |
-| entity-labels.large/compose/steady | 7.23 ms | 8.47 ms | -4.9% |
-| entity-labels.large/compose/teardown | 3.63 ms | 4.24 ms | +2.1% |
-| entity-labels.large/memory/mounted | 7022 KiB | 7022 KiB | +0.0% |
-| entity-labels.large/memory/teardown | 1 KiB | 1 KiB | — |
-| entity-labels.large/plain/burst | 4.38 ms | 6.11 ms | +56.5% |
-| entity-labels.large/plain/cold | 2.58 ms | 5.21 ms | -9.5% |
-| entity-labels.large/plain/settle | 1.0 µs | 1.6 µs | -12.2% |
-| entity-labels.large/plain/steady | 293.9 µs | 353.6 µs | -16.5% |
-| entity-labels.large/plain/teardown | 1.69 ms | 2.01 ms | +2.9% |
-| entity-labels.medium/compose/burst | 3.54 ms | 4.62 ms | -38.5% |
-| entity-labels.medium/compose/cold | 3.53 ms | 6.45 ms | -28.7% |
-| entity-labels.medium/compose/counts | 20.88 ms | 20.88 ms | -18.5% |
-| entity-labels.medium/compose/settle | 0.8 µs | 1.8 µs | -25.0% |
-| entity-labels.medium/compose/steady | 3.44 ms | 5.26 ms | -50.0% |
-| entity-labels.medium/compose/teardown | 1.09 ms | 1.28 ms | -28.8% |
-| entity-labels.medium/memory/mounted | 3108 KiB | 3108 KiB | -0.2% |
-| entity-labels.medium/memory/teardown | 1 KiB | 1 KiB | — |
-| entity-labels.medium/plain/burst | 1.33 ms | 2.34 ms | -26.2% |
-| entity-labels.medium/plain/cold | 1.67 ms | 3.82 ms | -21.1% |
-| entity-labels.medium/plain/settle | 0.8 µs | 1.5 µs | +26.2% |
-| entity-labels.medium/plain/steady | 160.9 µs | 190.2 µs | -27.4% |
-| entity-labels.medium/plain/teardown | 538.0 µs | 934.6 µs | +0.3% |
-| events/compose | 9.48 ms | 9.80 ms | -22.4% |
-| events/memory/mounted | 2 KiB | 2 KiB | +100.0% |
-| events/memory/teardown | 1 KiB | 1 KiB | — |
-| events/plain | 8.46 ms | 11.47 ms | -29.4% |
-| inspector.extreme/compose/burst | 6.31 ms | 7.44 ms | -28.0% |
-| inspector.extreme/compose/cold | 16.77 ms | 17.53 ms | -17.4% |
-| inspector.extreme/compose/counts | 26.48 ms | 26.48 ms | -27.4% |
-| inspector.extreme/compose/settle | 1.3 µs | 1.7 µs | -48.5% |
-| inspector.extreme/compose/steady | 168.0 µs | 187.6 µs | -35.4% |
-| inspector.extreme/compose/teardown | 2.05 ms | 2.30 ms | -28.2% |
-| inspector.extreme/memory/mounted | 18497 KiB | 18497 KiB | +0.0% |
+| entities-identity-churn.large/plain/burst | 4.07 ms | 5.95 ms | +5.5% |
+| entities-identity-churn.large/plain/cold | 2.61 ms | 7.35 ms | +39.8% |
+| entities-identity-churn.large/plain/settle | 0.9 µs | 1.4 µs | -0.1% |
+| entities-identity-churn.large/plain/steady | 11.28 ms | 14.70 ms | +21.8% |
+| entities-identity-churn.large/plain/teardown | 88.8 µs | 140.3 µs | +12.9% |
+| entities-identity-churn.medium/compose/burst | 9.22 ms | 12.68 ms | +63.2% |
+| entities-identity-churn.medium/compose/cold | 4.87 ms | 7.16 ms | +33.0% |
+| entities-identity-churn.medium/compose/counts | 41.40 ms | 41.40 ms | +49.6% |
+| entities-identity-churn.medium/compose/settle | 2.0 µs | 2.8 µs | +88.4% |
+| entities-identity-churn.medium/compose/steady | 13.96 ms | 20.63 ms | +47.9% |
+| entities-identity-churn.medium/compose/teardown | 299.4 µs | 354.7 µs | +76.1% |
+| entities-identity-churn.medium/memory/mounted | 1032 KiB | 1032 KiB | -3.6% |
+| entities-identity-churn.medium/memory/teardown | 1 KiB | 1 KiB | — |
+| entities-identity-churn.medium/plain/burst | 2.54 ms | 3.67 ms | +36.4% |
+| entities-identity-churn.medium/plain/cold | 1.52 ms | 4.24 ms | +65.6% |
+| entities-identity-churn.medium/plain/settle | 1.5 µs | 1.8 µs | +61.1% |
+| entities-identity-churn.medium/plain/steady | 6.70 ms | 9.19 ms | +25.0% |
+| entities-identity-churn.medium/plain/teardown | 75.5 µs | 96.0 µs | +33.5% |
+| entities-integrated.extreme/compose/burst | 16.16 ms | 17.95 ms | +40.9% |
+| entities-integrated.extreme/compose/cold | 115.76 ms | 141.46 ms | +52.7% |
+| entities-integrated.extreme/compose/counts | 353.36 ms | 353.36 ms | +32.7% |
+| entities-integrated.extreme/compose/settle | 1.7 µs | 2.0 µs | -8.1% |
+| entities-integrated.extreme/compose/steady | 91.82 ms | 121.67 ms | +41.6% |
+| entities-integrated.extreme/compose/teardown | 52.01 ms | 56.92 ms | +14.6% |
+| entities-integrated.extreme/memory/mounted | 43804 KiB | 43804 KiB | -0.1% |
+| entities-integrated.extreme/memory/teardown | 9 KiB | 9 KiB | +12.5% |
+| entities-integrated.extreme/plain/burst | 5.91 ms | 9.50 ms | +37.9% |
+| entities-integrated.extreme/plain/cold | 27.61 ms | 42.70 ms | +52.1% |
+| entities-integrated.extreme/plain/settle | 1.5 µs | 1.9 µs | -21.9% |
+| entities-integrated.extreme/plain/steady | 21.70 ms | 42.30 ms | -6.2% |
+| entities-integrated.extreme/plain/teardown | 23.23 ms | 28.94 ms | -3.4% |
+| entities-integrated.large/compose/burst | 9.96 ms | 16.02 ms | +72.9% |
+| entities-integrated.large/compose/cold | 46.00 ms | 68.60 ms | +47.4% |
+| entities-integrated.large/compose/counts | 188.64 ms | 188.64 ms | +54.5% |
+| entities-integrated.large/compose/settle | 1.9 µs | 2.7 µs | +6.7% |
+| entities-integrated.large/compose/steady | 58.87 ms | 72.44 ms | +83.5% |
+| entities-integrated.large/compose/teardown | 19.59 ms | 24.71 ms | +34.6% |
+| entities-integrated.large/memory/mounted | 18373 KiB | 18373 KiB | +1.6% |
+| entities-integrated.large/memory/teardown | 1 KiB | 1 KiB | — |
+| entities-integrated.large/plain/burst | 3.30 ms | 6.88 ms | +55.7% |
+| entities-integrated.large/plain/cold | 12.88 ms | 26.57 ms | +39.3% |
+| entities-integrated.large/plain/settle | 1.6 µs | 2.2 µs | -17.3% |
+| entities-integrated.large/plain/steady | 14.55 ms | 21.76 ms | +22.6% |
+| entities-integrated.large/plain/teardown | 6.56 ms | 9.01 ms | +7.2% |
+| entities-integrated.medium/compose/burst | 5.65 ms | 9.82 ms | +47.1% |
+| entities-integrated.medium/compose/cold | 14.93 ms | 28.03 ms | -2.1% |
+| entities-integrated.medium/compose/counts | 74.11 ms | 74.11 ms | +68.9% |
+| entities-integrated.medium/compose/settle | 1.2 µs | 1.5 µs | +27.3% |
+| entities-integrated.medium/compose/steady | 26.79 ms | 36.27 ms | +48.5% |
+| entities-integrated.medium/compose/teardown | 5.78 ms | 7.96 ms | +48.3% |
+| entities-integrated.medium/memory/mounted | 9979 KiB | 9979 KiB | +1.4% |
+| entities-integrated.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entities-integrated.medium/plain/burst | 1.70 ms | 2.28 ms | +35.0% |
+| entities-integrated.medium/plain/cold | 6.29 ms | 12.47 ms | +58.8% |
+| entities-integrated.medium/plain/settle | 0.9 µs | 1.3 µs | +53.5% |
+| entities-integrated.medium/plain/steady | 7.69 ms | 13.18 ms | +7.7% |
+| entities-integrated.medium/plain/teardown | 1.78 ms | 2.12 ms | +10.9% |
+| entities-relevance-saturated.extreme/compose/burst | 90.41 ms | 97.84 ms | +74.3% |
+| entities-relevance-saturated.extreme/compose/cold | 29.65 ms | 47.81 ms | +27.7% |
+| entities-relevance-saturated.extreme/compose/counts | 240.45 ms | 240.45 ms | -3.8% |
+| entities-relevance-saturated.extreme/compose/settle | 2.7 µs | 3.4 µs | +52.8% |
+| entities-relevance-saturated.extreme/compose/steady | 53.10 ms | 77.10 ms | +11.9% |
+| entities-relevance-saturated.extreme/compose/teardown | 15.04 ms | 16.70 ms | +42.3% |
+| entities-relevance-saturated.extreme/memory/mounted | 13342 KiB | 13342 KiB | +1.1% |
+| entities-relevance-saturated.extreme/memory/teardown | 1 KiB | 1 KiB | -87.5% |
+| entities-relevance-saturated.extreme/plain/burst | 19.02 ms | 27.74 ms | +11.0% |
+| entities-relevance-saturated.extreme/plain/cold | 9.07 ms | 22.89 ms | +35.3% |
+| entities-relevance-saturated.extreme/plain/settle | 2.7 µs | 3.6 µs | +52.7% |
+| entities-relevance-saturated.extreme/plain/steady | 103.54 ms | 117.09 ms | +21.6% |
+| entities-relevance-saturated.extreme/plain/teardown | 3.17 ms | 3.86 ms | +33.5% |
+| entities-relevance-saturated.large/compose/burst | 30.54 ms | 33.06 ms | +50.4% |
+| entities-relevance-saturated.large/compose/cold | 11.92 ms | 20.40 ms | +62.9% |
+| entities-relevance-saturated.large/compose/counts | 90.80 ms | 90.80 ms | +29.8% |
+| entities-relevance-saturated.large/compose/settle | 2.5 µs | 2.7 µs | +89.7% |
+| entities-relevance-saturated.large/compose/steady | 17.44 ms | 24.73 ms | +17.7% |
+| entities-relevance-saturated.large/compose/teardown | 3.41 ms | 3.87 ms | +41.0% |
+| entities-relevance-saturated.large/memory/mounted | 5341 KiB | 5341 KiB | +1.0% |
+| entities-relevance-saturated.large/memory/teardown | 0 KiB | 0 KiB | — |
+| entities-relevance-saturated.large/plain/burst | 6.84 ms | 10.10 ms | +44.8% |
+| entities-relevance-saturated.large/plain/cold | 4.55 ms | 9.97 ms | +25.3% |
+| entities-relevance-saturated.large/plain/settle | 2.7 µs | 3.2 µs | +104.0% |
+| entities-relevance-saturated.large/plain/steady | 29.71 ms | 37.26 ms | +21.5% |
+| entities-relevance-saturated.large/plain/teardown | 1.31 ms | 1.61 ms | +85.4% |
+| entities-relevance-saturated.medium/compose/burst | 10.65 ms | 14.80 ms | -1.0% |
+| entities-relevance-saturated.medium/compose/cold | 5.44 ms | 8.68 ms | -0.6% |
+| entities-relevance-saturated.medium/compose/counts | 31.90 ms | 31.90 ms | -2.6% |
+| entities-relevance-saturated.medium/compose/settle | 1.3 µs | 1.8 µs | -32.5% |
+| entities-relevance-saturated.medium/compose/steady | 7.39 ms | 12.09 ms | +15.0% |
+| entities-relevance-saturated.medium/compose/teardown | 1.08 ms | 1.20 ms | -19.2% |
+| entities-relevance-saturated.medium/memory/mounted | 2674 KiB | 2674 KiB | +1.1% |
+| entities-relevance-saturated.medium/memory/teardown | 1 KiB | 1 KiB | -88.9% |
+| entities-relevance-saturated.medium/plain/burst | 2.22 ms | 3.28 ms | -18.6% |
+| entities-relevance-saturated.medium/plain/cold | 1.48 ms | 3.40 ms | -38.8% |
+| entities-relevance-saturated.medium/plain/settle | 1.2 µs | 1.5 µs | -28.5% |
+| entities-relevance-saturated.medium/plain/steady | 14.03 ms | 19.92 ms | +0.0% |
+| entities-relevance-saturated.medium/plain/teardown | 352.2 µs | 484.9 µs | -37.5% |
+| entities-relevance-sweep.extreme/compose/burst | 107.48 ms | 122.77 ms | -24.7% |
+| entities-relevance-sweep.extreme/compose/cold | 28.03 ms | 37.63 ms | -34.9% |
+| entities-relevance-sweep.extreme/compose/counts | 344.52 ms | 344.52 ms | -6.2% |
+| entities-relevance-sweep.extreme/compose/settle | 2.7 µs | 4.0 µs | +1.1% |
+| entities-relevance-sweep.extreme/compose/steady | 138.45 ms | 144.97 ms | +21.4% |
+| entities-relevance-sweep.extreme/compose/teardown | 13.24 ms | 14.00 ms | -9.6% |
+| entities-relevance-sweep.extreme/memory/mounted | 13643 KiB | 13643 KiB | +3.3% |
+| entities-relevance-sweep.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entities-relevance-sweep.extreme/plain/burst | 29.73 ms | 43.80 ms | -23.4% |
+| entities-relevance-sweep.extreme/plain/cold | 8.02 ms | 22.66 ms | -11.5% |
+| entities-relevance-sweep.extreme/plain/settle | 1.9 µs | 2.1 µs | -27.5% |
+| entities-relevance-sweep.extreme/plain/steady | 26.91 ms | 44.92 ms | -4.8% |
+| entities-relevance-sweep.extreme/plain/teardown | 3.05 ms | 3.92 ms | -25.8% |
+| entities-relevance-sweep.large/compose/burst | 43.82 ms | 57.78 ms | +32.0% |
+| entities-relevance-sweep.large/compose/cold | 10.90 ms | 20.08 ms | +18.6% |
+| entities-relevance-sweep.large/compose/counts | 146.06 ms | 146.06 ms | +51.0% |
+| entities-relevance-sweep.large/compose/settle | 2.5 µs | 4.1 µs | +65.1% |
+| entities-relevance-sweep.large/compose/steady | 50.56 ms | 55.81 ms | +27.9% |
+| entities-relevance-sweep.large/compose/teardown | 3.80 ms | 4.16 ms | +44.4% |
+| entities-relevance-sweep.large/memory/mounted | 5454 KiB | 5454 KiB | +2.9% |
+| entities-relevance-sweep.large/memory/teardown | 0 KiB | 0 KiB | — |
+| entities-relevance-sweep.large/plain/burst | 10.49 ms | 18.55 ms | +20.1% |
+| entities-relevance-sweep.large/plain/cold | 3.81 ms | 11.97 ms | +44.0% |
+| entities-relevance-sweep.large/plain/settle | 2.2 µs | 2.8 µs | +77.2% |
+| entities-relevance-sweep.large/plain/steady | 10.78 ms | 17.65 ms | +35.5% |
+| entities-relevance-sweep.large/plain/teardown | 1.19 ms | 1.81 ms | +73.5% |
+| entities-relevance-sweep.medium/compose/burst | 21.46 ms | 24.39 ms | +56.9% |
+| entities-relevance-sweep.medium/compose/cold | 5.33 ms | 8.49 ms | +42.5% |
+| entities-relevance-sweep.medium/compose/counts | 72.72 ms | 72.72 ms | +41.0% |
+| entities-relevance-sweep.medium/compose/settle | 1.2 µs | 1.5 µs | -36.1% |
+| entities-relevance-sweep.medium/compose/steady | 20.18 ms | 30.67 ms | +37.4% |
+| entities-relevance-sweep.medium/compose/teardown | 1.16 ms | 1.31 ms | -6.3% |
+| entities-relevance-sweep.medium/memory/mounted | 2730 KiB | 2730 KiB | +3.3% |
+| entities-relevance-sweep.medium/memory/teardown | 8 KiB | 8 KiB | — |
+| entities-relevance-sweep.medium/plain/burst | 5.53 ms | 7.06 ms | +21.6% |
+| entities-relevance-sweep.medium/plain/cold | 1.69 ms | 4.45 ms | +37.4% |
+| entities-relevance-sweep.medium/plain/settle | 0.9 µs | 1.2 µs | +11.9% |
+| entities-relevance-sweep.medium/plain/steady | 4.58 ms | 9.40 ms | +41.4% |
+| entities-relevance-sweep.medium/plain/teardown | 412.3 µs | 581.8 µs | +6.9% |
+| entity-labels-sparse.extreme/compose/burst | 27.50 ms | 34.11 ms | +38.6% |
+| entity-labels-sparse.extreme/compose/cold | 30.57 ms | 36.26 ms | +50.4% |
+| entity-labels-sparse.extreme/compose/counts | 101.70 ms | 101.70 ms | +33.3% |
+| entity-labels-sparse.extreme/compose/settle | 2.1 µs | 2.4 µs | -5.5% |
+| entity-labels-sparse.extreme/compose/steady | 4.13 ms | 4.47 ms | +49.9% |
+| entity-labels-sparse.extreme/compose/teardown | 13.28 ms | 15.15 ms | +24.6% |
+| entity-labels-sparse.extreme/memory/mounted | 12514 KiB | 12514 KiB | -3.5% |
+| entity-labels-sparse.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entity-labels-sparse.extreme/plain/burst | 9.34 ms | 13.01 ms | +39.5% |
+| entity-labels-sparse.extreme/plain/cold | 10.58 ms | 14.46 ms | +44.9% |
+| entity-labels-sparse.extreme/plain/settle | 1.1 µs | 2.1 µs | -12.3% |
+| entity-labels-sparse.extreme/plain/steady | 959.8 µs | 1.10 ms | +43.9% |
+| entity-labels-sparse.extreme/plain/teardown | 6.04 ms | 6.65 ms | +25.8% |
+| entity-labels-sparse.large/compose/burst | 16.28 ms | 19.52 ms | +67.0% |
+| entity-labels-sparse.large/compose/cold | 14.43 ms | 19.72 ms | +43.0% |
+| entity-labels-sparse.large/compose/counts | 45.54 ms | 45.54 ms | +38.5% |
+| entity-labels-sparse.large/compose/settle | 1.8 µs | 2.5 µs | +4.1% |
+| entity-labels-sparse.large/compose/steady | 2.44 ms | 3.61 ms | +59.8% |
+| entity-labels-sparse.large/compose/teardown | 4.98 ms | 5.40 ms | +30.5% |
+| entity-labels-sparse.large/memory/mounted | 6502 KiB | 6502 KiB | -3.6% |
+| entity-labels-sparse.large/memory/teardown | 17 KiB | 17 KiB | +1600.0% |
+| entity-labels-sparse.large/plain/burst | 5.00 ms | 7.41 ms | +40.4% |
+| entity-labels-sparse.large/plain/cold | 3.73 ms | 7.54 ms | +15.7% |
+| entity-labels-sparse.large/plain/settle | 0.9 µs | 1.0 µs | -27.3% |
+| entity-labels-sparse.large/plain/steady | 468.4 µs | 494.6 µs | +41.9% |
+| entity-labels-sparse.large/plain/teardown | 1.96 ms | 2.19 ms | +3.4% |
+| entity-labels-sparse.medium/compose/burst | 3.39 ms | 4.72 ms | -38.8% |
+| entity-labels-sparse.medium/compose/cold | 3.14 ms | 4.61 ms | -18.5% |
+| entity-labels-sparse.medium/compose/counts | 11.35 ms | 11.35 ms | -29.2% |
+| entity-labels-sparse.medium/compose/settle | 1.0 µs | 1.2 µs | +23.3% |
+| entity-labels-sparse.medium/compose/steady | 621.4 µs | 846.1 µs | -30.8% |
+| entity-labels-sparse.medium/compose/teardown | 1.04 ms | 1.16 ms | -21.8% |
+| entity-labels-sparse.medium/memory/mounted | 2868 KiB | 2868 KiB | -3.7% |
+| entity-labels-sparse.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entity-labels-sparse.medium/plain/burst | 1.11 ms | 2.01 ms | -18.5% |
+| entity-labels-sparse.medium/plain/cold | 1.01 ms | 1.70 ms | -31.3% |
+| entity-labels-sparse.medium/plain/settle | 1.1 µs | 1.3 µs | +70.5% |
+| entity-labels-sparse.medium/plain/steady | 151.5 µs | 204.7 µs | -33.5% |
+| entity-labels-sparse.medium/plain/teardown | 437.4 µs | 664.7 µs | -11.2% |
+| entity-labels.extreme/compose/burst | 30.87 ms | 49.63 ms | +47.8% |
+| entity-labels.extreme/compose/cold | 24.44 ms | 33.99 ms | +41.0% |
+| entity-labels.extreme/compose/counts | 135.24 ms | 135.24 ms | +46.8% |
+| entity-labels.extreme/compose/settle | 1.8 µs | 2.2 µs | -1.1% |
+| entity-labels.extreme/compose/steady | 34.08 ms | 42.38 ms | +105.5% |
+| entity-labels.extreme/compose/teardown | 14.06 ms | 15.88 ms | +42.2% |
+| entity-labels.extreme/memory/mounted | 13220 KiB | 13220 KiB | -2.0% |
+| entity-labels.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entity-labels.extreme/plain/burst | 7.84 ms | 13.39 ms | +18.5% |
+| entity-labels.extreme/plain/cold | 8.97 ms | 12.24 ms | +30.8% |
+| entity-labels.extreme/plain/settle | 0.9 µs | 1.1 µs | -24.1% |
+| entity-labels.extreme/plain/steady | 883.4 µs | 939.1 µs | +32.8% |
+| entity-labels.extreme/plain/teardown | 5.71 ms | 6.10 ms | +15.8% |
+| entity-labels.large/compose/burst | 15.33 ms | 18.18 ms | +68.9% |
+| entity-labels.large/compose/cold | 12.43 ms | 20.74 ms | +19.4% |
+| entity-labels.large/compose/counts | 70.17 ms | 70.17 ms | +64.5% |
+| entity-labels.large/compose/settle | 1.5 µs | 2.0 µs | -7.9% |
+| entity-labels.large/compose/steady | 16.79 ms | 20.99 ms | +132.3% |
+| entity-labels.large/compose/teardown | 5.23 ms | 6.94 ms | +44.1% |
+| entity-labels.large/memory/mounted | 6870 KiB | 6870 KiB | -2.2% |
+| entity-labels.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entity-labels.large/plain/burst | 4.03 ms | 6.81 ms | -8.0% |
+| entity-labels.large/plain/cold | 5.37 ms | 7.37 ms | +108.3% |
+| entity-labels.large/plain/settle | 0.8 µs | 1.0 µs | -22.2% |
+| entity-labels.large/plain/steady | 475.9 µs | 605.4 µs | +61.9% |
+| entity-labels.large/plain/teardown | 1.80 ms | 2.63 ms | +6.7% |
+| entity-labels.medium/compose/burst | 5.42 ms | 6.52 ms | +53.0% |
+| entity-labels.medium/compose/cold | 4.69 ms | 6.98 ms | +32.9% |
+| entity-labels.medium/compose/counts | 25.45 ms | 25.45 ms | +21.9% |
+| entity-labels.medium/compose/settle | 0.7 µs | 0.9 µs | -7.7% |
+| entity-labels.medium/compose/steady | 7.09 ms | 8.11 ms | +106.0% |
+| entity-labels.medium/compose/teardown | 1.47 ms | 1.62 ms | +35.6% |
+| entity-labels.medium/memory/mounted | 3057 KiB | 3057 KiB | -1.6% |
+| entity-labels.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| entity-labels.medium/plain/burst | 1.65 ms | 2.93 ms | +24.3% |
+| entity-labels.medium/plain/cold | 1.65 ms | 3.06 ms | -1.1% |
+| entity-labels.medium/plain/settle | 0.6 µs | 1.7 µs | -18.2% |
+| entity-labels.medium/plain/steady | 211.9 µs | 234.2 µs | +31.7% |
+| entity-labels.medium/plain/teardown | 480.9 µs | 749.8 µs | -10.6% |
+| events/compose | 12.91 ms | 16.17 ms | +36.1% |
+| events/memory/mounted | 2 KiB | 2 KiB | +0.0% |
+| events/memory/teardown | 1 KiB | 1 KiB | +0.0% |
+| events/plain | 12.87 ms | 15.82 ms | +52.0% |
+| inspector.extreme/compose/burst | 7.83 ms | 9.55 ms | +23.9% |
+| inspector.extreme/compose/cold | 20.50 ms | 22.09 ms | +22.2% |
+| inspector.extreme/compose/counts | 35.57 ms | 35.57 ms | +34.4% |
+| inspector.extreme/compose/settle | 2.2 µs | 3.1 µs | +67.9% |
+| inspector.extreme/compose/steady | 248.6 µs | 287.9 µs | +48.0% |
+| inspector.extreme/compose/teardown | 3.05 ms | 4.18 ms | +49.0% |
+| inspector.extreme/memory/mounted | 18523 KiB | 18523 KiB | +0.1% |
 | inspector.extreme/memory/teardown | 0 KiB | 0 KiB | — |
-| inspector.extreme/plain/burst | 1.13 ms | 1.31 ms | -34.8% |
-| inspector.extreme/plain/cold | 5.21 ms | 8.61 ms | -36.1% |
-| inspector.extreme/plain/settle | 0.7 µs | 0.9 µs | -36.9% |
-| inspector.extreme/plain/steady | 64.3 µs | 77.7 µs | -27.9% |
-| inspector.extreme/plain/teardown | 4.89 ms | 5.20 ms | -9.6% |
-| inspector.large/compose/burst | 3.60 ms | 4.27 ms | -2.8% |
-| inspector.large/compose/cold | 6.79 ms | 11.14 ms | +7.7% |
-| inspector.large/compose/counts | 14.56 ms | 14.56 ms | -4.5% |
-| inspector.large/compose/settle | 0.9 µs | 1.2 µs | -21.7% |
-| inspector.large/compose/steady | 187.0 µs | 262.7 µs | +2.7% |
-| inspector.large/compose/teardown | 1.15 ms | 2.00 ms | -0.4% |
-| inspector.large/memory/mounted | 6582 KiB | 6582 KiB | +0.0% |
-| inspector.large/memory/teardown | 0 KiB | 0 KiB | — |
-| inspector.large/plain/burst | 571.1 µs | 680.0 µs | -10.8% |
-| inspector.large/plain/cold | 4.09 ms | 7.11 ms | +19.9% |
-| inspector.large/plain/settle | 0.6 µs | 0.8 µs | -11.7% |
-| inspector.large/plain/steady | 56.8 µs | 93.1 µs | -12.8% |
-| inspector.large/plain/teardown | 1.47 ms | 1.66 ms | -6.7% |
-| inspector.medium/compose/burst | 1.45 ms | 1.64 ms | -11.4% |
-| inspector.medium/compose/cold | 1.99 ms | 2.99 ms | -20.5% |
-| inspector.medium/compose/counts | 5.15 ms | 5.15 ms | -24.0% |
-| inspector.medium/compose/settle | 0.6 µs | 0.7 µs | -21.9% |
-| inspector.medium/compose/steady | 186.1 µs | 224.1 µs | -10.5% |
-| inspector.medium/compose/teardown | 396.4 µs | 502.4 µs | -19.1% |
-| inspector.medium/memory/mounted | 1873 KiB | 1873 KiB | -0.4% |
-| inspector.medium/memory/teardown | 0 KiB | 0 KiB | — |
-| inspector.medium/plain/burst | 245.5 µs | 290.2 µs | -5.9% |
-| inspector.medium/plain/cold | 956.6 µs | 1.91 ms | -15.0% |
-| inspector.medium/plain/settle | 0.5 µs | 0.6 µs | -13.8% |
-| inspector.medium/plain/steady | 61.3 µs | 68.3 µs | -15.7% |
-| inspector.medium/plain/teardown | 348.7 µs | 472.2 µs | -19.8% |
-| keyed-append/compose | 622.5 µs | 1.41 ms | -15.2% |
-| keyed-append/memory/mounted | 2438 KiB | 2438 KiB | +0.3% |
-| keyed-append/memory/teardown | 1 KiB | 1 KiB | +0.0% |
-| keyed-append/plain | 1.05 ms | 1.23 ms | -2.1% |
-| keyed-insert/compose | 1.23 ms | 1.37 ms | -53.0% |
-| keyed-insert/memory/mounted | 2434 KiB | 2434 KiB | +0.0% |
-| keyed-insert/memory/teardown | 1 KiB | 1 KiB | +0.0% |
-| keyed-insert/plain | 939.9 µs | 1.12 ms | -49.7% |
-| keyed-prepend/compose | 2.70 ms | 3.41 ms | -25.9% |
-| keyed-prepend/memory/mounted | 2438 KiB | 2438 KiB | +0.0% |
-| keyed-prepend/memory/teardown | 1 KiB | 1 KiB | -88.9% |
-| keyed-prepend/plain | 1.46 ms | 1.59 ms | -25.0% |
-| keyed-remove/compose | 2.30 ms | 2.77 ms | +3.7% |
-| keyed-remove/memory/mounted | 2437 KiB | 2437 KiB | -0.3% |
-| keyed-remove/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| keyed-remove/plain | 1.26 ms | 1.81 ms | -10.5% |
-| keyed-replace/compose | 40.67 ms | 44.46 ms | +20.4% |
-| keyed-replace/memory/mounted | 2481 KiB | 2481 KiB | +0.0% |
-| keyed-replace/memory/teardown | 9 KiB | 9 KiB | — |
-| keyed-replace/plain | 25.43 ms | 42.12 ms | +41.2% |
-| keyed-reverse/compose | 1.33 ms | 1.48 ms | -54.8% |
-| keyed-reverse/memory/mounted | 2426 KiB | 2426 KiB | -0.7% |
-| keyed-reverse/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| keyed-reverse/plain | 805.6 µs | 834.0 µs | -42.9% |
-| keyed-rotate/compose | 1.48 ms | 1.56 ms | -2.8% |
-| keyed-rotate/memory/mounted | 2426 KiB | 2426 KiB | +0.0% |
-| keyed-rotate/memory/teardown | 0 KiB | 0 KiB | — |
-| keyed-rotate/plain | 849.9 µs | 974.6 µs | -12.1% |
-| keyed-shuffle/compose | 3.19 ms | 3.32 ms | -0.4% |
-| keyed-shuffle/memory/mounted | 2425 KiB | 2425 KiB | +0.0% |
-| keyed-shuffle/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| keyed-shuffle/plain | 1.54 ms | 1.60 ms | +0.5% |
-| mount-cycles/compose | 15.81 ms | 24.33 ms | +11.0% |
-| mount-cycles/memory/mounted | 0 KiB | 0 KiB | -100.0% |
-| mount-cycles/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| mount-cycles/plain | 15.06 ms | 17.64 ms | +26.1% |
-| mount-dispose/compose | 7.80 ms | 12.38 ms | -13.3% |
-| mount-dispose/memory/mounted | 2 KiB | 2 KiB | +100.0% |
-| mount-dispose/memory/teardown | 1 KiB | 1 KiB | — |
-| mount-dispose/plain | 7.46 ms | 9.77 ms | -9.2% |
-| ordered-window-scroll/compose | 204.0 µs | 214.7 µs | -5.9% |
-| ordered-window-scroll/memory/mounted | 1199 KiB | 1199 KiB | +0.0% |
-| ordered-window-scroll/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| projection-keyed-append-500/compose | 13.62 ms | 14.75 ms | -0.1% |
-| projection-keyed-append-500/memory/mounted | 3418 KiB | 3418 KiB | +0.0% |
-| projection-keyed-append-500/memory/teardown | 1 KiB | 1 KiB | -88.9% |
-| projection-keyed-append-500/plain | 2.26 ms | 2.70 ms | -6.0% |
-| projection-observe-100/compose | 1.10 ms | 1.87 ms | -4.3% |
+| inspector.extreme/plain/burst | 1.46 ms | 1.76 ms | +30.0% |
+| inspector.extreme/plain/cold | 8.35 ms | 10.95 ms | +60.4% |
+| inspector.extreme/plain/settle | 1.1 µs | 1.8 µs | +45.0% |
+| inspector.extreme/plain/steady | 99.2 µs | 120.7 µs | +54.3% |
+| inspector.extreme/plain/teardown | 6.20 ms | 6.66 ms | +26.6% |
+| inspector.large/compose/burst | 2.92 ms | 3.33 ms | -19.0% |
+| inspector.large/compose/cold | 7.03 ms | 9.83 ms | +3.6% |
+| inspector.large/compose/counts | 14.14 ms | 14.14 ms | -2.9% |
+| inspector.large/compose/settle | 1.0 µs | 1.2 µs | +19.3% |
+| inspector.large/compose/steady | 186.0 µs | 208.1 µs | -0.6% |
+| inspector.large/compose/teardown | 1.01 ms | 1.57 ms | -11.9% |
+| inspector.large/memory/mounted | 6583 KiB | 6583 KiB | +0.0% |
+| inspector.large/memory/teardown | 1 KiB | 1 KiB | — |
+| inspector.large/plain/burst | 591.3 µs | 736.5 µs | +3.5% |
+| inspector.large/plain/cold | 3.10 ms | 3.87 ms | -24.2% |
+| inspector.large/plain/settle | 0.6 µs | 0.7 µs | +0.9% |
+| inspector.large/plain/steady | 66.1 µs | 79.7 µs | +16.2% |
+| inspector.large/plain/teardown | 1.63 ms | 1.79 ms | +10.4% |
+| inspector.medium/compose/burst | 791.0 µs | 861.2 µs | -45.4% |
+| inspector.medium/compose/cold | 1.71 ms | 2.49 ms | -14.1% |
+| inspector.medium/compose/counts | 3.79 ms | 3.79 ms | -26.3% |
+| inspector.medium/compose/settle | 0.5 µs | 0.8 µs | -10.6% |
+| inspector.medium/compose/steady | 135.7 µs | 183.4 µs | -27.1% |
+| inspector.medium/compose/teardown | 279.2 µs | 456.6 µs | -29.6% |
+| inspector.medium/memory/mounted | 1890 KiB | 1890 KiB | +0.9% |
+| inspector.medium/memory/teardown | 8 KiB | 8 KiB | — |
+| inspector.medium/plain/burst | 167.1 µs | 187.8 µs | -32.0% |
+| inspector.medium/plain/cold | 684.0 µs | 1.61 ms | -28.5% |
+| inspector.medium/plain/settle | 0.4 µs | 0.5 µs | -13.8% |
+| inspector.medium/plain/steady | 44.8 µs | 62.5 µs | -26.9% |
+| inspector.medium/plain/teardown | 251.3 µs | 438.2 µs | -27.9% |
+| keyed-append/compose | 1.25 ms | 1.89 ms | +100.6% |
+| keyed-append/memory/mounted | 2249 KiB | 2249 KiB | -7.8% |
+| keyed-append/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| keyed-append/plain | 1.59 ms | 2.11 ms | +51.6% |
+| keyed-insert/compose | 2.05 ms | 2.38 ms | +67.2% |
+| keyed-insert/memory/mounted | 2250 KiB | 2250 KiB | -7.6% |
+| keyed-insert/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| keyed-insert/plain | 1.28 ms | 1.48 ms | +36.3% |
+| keyed-prepend/compose | 3.35 ms | 3.66 ms | +24.2% |
+| keyed-prepend/memory/mounted | 2250 KiB | 2250 KiB | -7.7% |
+| keyed-prepend/memory/teardown | 1 KiB | 1 KiB | +0.0% |
+| keyed-prepend/plain | 2.01 ms | 2.32 ms | +37.8% |
+| keyed-remove/compose | 1.90 ms | 2.49 ms | -17.2% |
+| keyed-remove/memory/mounted | 2253 KiB | 2253 KiB | -7.6% |
+| keyed-remove/memory/teardown | 1 KiB | 1 KiB | — |
+| keyed-remove/plain | 1.47 ms | 1.79 ms | +16.4% |
+| keyed-replace/compose | 53.72 ms | 58.92 ms | +32.1% |
+| keyed-replace/memory/mounted | 2301 KiB | 2301 KiB | -7.3% |
+| keyed-replace/memory/teardown | 1 KiB | 1 KiB | -88.9% |
+| keyed-replace/plain | 32.96 ms | 38.58 ms | +29.6% |
+| keyed-reverse/compose | 2.50 ms | 2.65 ms | +88.5% |
+| keyed-reverse/memory/mounted | 2253 KiB | 2253 KiB | -7.1% |
+| keyed-reverse/memory/teardown | 1 KiB | 1 KiB | — |
+| keyed-reverse/plain | 1.08 ms | 1.15 ms | +33.6% |
+| keyed-rotate/compose | 3.24 ms | 3.37 ms | +118.3% |
+| keyed-rotate/memory/mounted | 2253 KiB | 2253 KiB | -7.1% |
+| keyed-rotate/memory/teardown | 1 KiB | 1 KiB | — |
+| keyed-rotate/plain | 1.44 ms | 1.51 ms | +69.1% |
+| keyed-shuffle/compose | 1.76 ms | 1.84 ms | -44.9% |
+| keyed-shuffle/memory/mounted | 2253 KiB | 2253 KiB | -7.1% |
+| keyed-shuffle/memory/teardown | 1 KiB | 1 KiB | — |
+| keyed-shuffle/plain | 1.03 ms | 1.10 ms | -33.3% |
+| mount-cycles/compose | 25.00 ms | 28.28 ms | +58.1% |
+| mount-cycles/memory/mounted | 1 KiB | 1 KiB | — |
+| mount-cycles/memory/teardown | 0 KiB | 0 KiB | — |
+| mount-cycles/plain | 19.85 ms | 23.96 ms | +31.8% |
+| mount-dispose/compose | 8.08 ms | 13.72 ms | +3.6% |
+| mount-dispose/memory/mounted | 2 KiB | 2 KiB | +0.0% |
+| mount-dispose/memory/teardown | 1 KiB | 1 KiB | +0.0% |
+| mount-dispose/plain | 7.22 ms | 8.57 ms | -3.2% |
+| ordered-window-scroll/compose | 205.8 µs | 234.9 µs | +0.9% |
+| ordered-window-scroll/memory/mounted | 1179 KiB | 1179 KiB | -1.7% |
+| ordered-window-scroll/memory/teardown | 0 KiB | 0 KiB | — |
+| projection-keyed-append-500/compose | 6.60 ms | 7.47 ms | -51.5% |
+| projection-keyed-append-500/memory/mounted | 3354 KiB | 3354 KiB | -1.9% |
+| projection-keyed-append-500/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| projection-keyed-append-500/plain | 1.77 ms | 2.66 ms | -21.6% |
+| projection-observe-100/compose | 1.09 ms | 1.77 ms | -0.4% |
 | projection-observe-100/memory/mounted | 74 KiB | 74 KiB | +0.0% |
-| projection-observe-100/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| projection-selection-500/compose | 820.1 µs | 852.5 µs | -39.5% |
-| projection-selection-500/memory/mounted | 4341 KiB | 4341 KiB | -0.0% |
-| projection-selection-500/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| projection-selection-500/plain | 126.5 µs | 138.7 µs | -28.1% |
-| scene-2d.extreme/compose/burst | 19.82 ms | 28.89 ms | -26.0% |
-| scene-2d.extreme/compose/cold | 7.91 ms | 15.94 ms | -29.0% |
-| scene-2d.extreme/compose/counts | 137.43 ms | 137.43 ms | -37.0% |
-| scene-2d.extreme/compose/settle | 1.9 µs | 2.9 µs | +9.0% |
-| scene-2d.extreme/compose/steady | 56.96 ms | 70.95 ms | -36.1% |
-| scene-2d.extreme/compose/teardown | 925.9 µs | 1.09 ms | -27.5% |
-| scene-2d.extreme/memory/mounted | 10307 KiB | 10307 KiB | -0.1% |
+| projection-observe-100/memory/teardown | 0 KiB | 0 KiB | — |
+| projection-selection-500/compose | 1.32 ms | 1.50 ms | +60.8% |
+| projection-selection-500/memory/mounted | 4341 KiB | 4341 KiB | +0.0% |
+| projection-selection-500/memory/teardown | 0 KiB | 0 KiB | — |
+| projection-selection-500/plain | 179.1 µs | 186.2 µs | +41.6% |
+| scene-2d.extreme/compose/burst | 26.57 ms | 30.83 ms | +34.1% |
+| scene-2d.extreme/compose/cold | 13.14 ms | 22.39 ms | +66.0% |
+| scene-2d.extreme/compose/counts | 217.83 ms | 217.83 ms | +58.5% |
+| scene-2d.extreme/compose/settle | 1.6 µs | 2.2 µs | -18.7% |
+| scene-2d.extreme/compose/steady | 89.99 ms | 101.81 ms | +58.0% |
+| scene-2d.extreme/compose/teardown | 1.16 ms | 1.38 ms | +25.7% |
+| scene-2d.extreme/memory/mounted | 10169 KiB | 10169 KiB | -1.3% |
 | scene-2d.extreme/memory/teardown | 0 KiB | 0 KiB | — |
-| scene-2d.extreme/plain/burst | 7.32 ms | 15.16 ms | -12.0% |
-| scene-2d.extreme/plain/cold | 1.31 ms | 2.82 ms | -13.7% |
-| scene-2d.extreme/plain/settle | 2.1 µs | 3.3 µs | +14.0% |
-| scene-2d.extreme/plain/steady | 36.18 ms | 44.60 ms | -29.6% |
-| scene-2d.extreme/plain/teardown | 579.2 µs | 736.2 µs | -2.5% |
-| scene-2d.large/compose/burst | 26.38 ms | 32.88 ms | -2.8% |
-| scene-2d.large/compose/cold | 5.10 ms | 8.48 ms | +7.9% |
-| scene-2d.large/compose/counts | 164.70 ms | 164.70 ms | -10.4% |
-| scene-2d.large/compose/settle | 2.3 µs | 2.4 µs | +31.9% |
-| scene-2d.large/compose/steady | 74.12 ms | 79.12 ms | -16.1% |
-| scene-2d.large/compose/teardown | 1.37 ms | 2.16 ms | +27.6% |
-| scene-2d.large/memory/mounted | 4330 KiB | 4330 KiB | +0.0% |
-| scene-2d.large/memory/teardown | 1 KiB | 1 KiB | +0.0% |
-| scene-2d.large/plain/burst | 9.93 ms | 12.52 ms | -0.4% |
-| scene-2d.large/plain/cold | 1.47 ms | 6.08 ms | -29.2% |
-| scene-2d.large/plain/settle | 2.3 µs | 3.3 µs | +35.7% |
-| scene-2d.large/plain/steady | 44.53 ms | 46.81 ms | -5.6% |
-| scene-2d.large/plain/teardown | 585.3 µs | 743.6 µs | +19.9% |
-| scene-2d.medium/compose/burst | 14.16 ms | 17.00 ms | -33.3% |
-| scene-2d.medium/compose/cold | 2.65 ms | 4.11 ms | -25.7% |
-| scene-2d.medium/compose/counts | 96.33 ms | 96.33 ms | -35.8% |
-| scene-2d.medium/compose/settle | 1.2 µs | 1.8 µs | +0.8% |
-| scene-2d.medium/compose/steady | 43.70 ms | 45.33 ms | -34.6% |
-| scene-2d.medium/compose/teardown | 635.0 µs | 765.7 µs | -30.8% |
-| scene-2d.medium/memory/mounted | 2407 KiB | 2407 KiB | -0.3% |
-| scene-2d.medium/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| scene-2d.medium/plain/burst | 4.74 ms | 8.61 ms | -17.8% |
-| scene-2d.medium/plain/cold | 1.02 ms | 1.75 ms | -31.7% |
-| scene-2d.medium/plain/settle | 1.0 µs | 1.6 µs | -4.8% |
-| scene-2d.medium/plain/steady | 28.18 ms | 29.39 ms | -27.6% |
-| scene-2d.medium/plain/teardown | 303.9 µs | 478.0 µs | -33.2% |
-| scene-3d/compose | 5.40 ms | 6.37 ms | -33.6% |
-| scene-3d/memory/mounted | 1382 KiB | 1382 KiB | +0.0% |
-| scene-3d/memory/teardown | 9 KiB | 9 KiB | — |
-| scene-3d/plain | 2.34 ms | 3.03 ms | -35.8% |
-| session-cycle.extreme/compose/burst | 103.91 ms | 182.79 ms | -10.3% |
-| session-cycle.extreme/compose/cold | 4.9 µs | 7.4 µs | +13.6% |
-| session-cycle.extreme/compose/counts | 350.00 ms | 350.00 ms | +13.9% |
-| session-cycle.extreme/compose/settle | 2.7 µs | 3.7 µs | +27.7% |
-| session-cycle.extreme/compose/steady | 176.78 ms | 240.13 ms | -4.6% |
-| session-cycle.extreme/compose/teardown | 2.9 µs | 3.2 µs | +26.4% |
-| session-cycle.extreme/memory/mounted | 2059 KiB | 2059 KiB | +20490.0% |
-| session-cycle.extreme/memory/teardown | 2057 KiB | 2057 KiB | +22755.6% |
-| session-cycle.extreme/plain/burst | 113.59 ms | 179.16 ms | -15.6% |
-| session-cycle.extreme/plain/cold | 4.7 µs | 7.9 µs | +6.7% |
-| session-cycle.extreme/plain/settle | 3.3 µs | 3.7 µs | +43.8% |
-| session-cycle.extreme/plain/steady | 185.06 ms | 288.62 ms | -1.0% |
-| session-cycle.extreme/plain/teardown | 3.0 µs | 3.7 µs | +41.2% |
-| session-cycle.large/compose/burst | 32.24 ms | 65.38 ms | -37.3% |
-| session-cycle.large/compose/cold | 4.2 µs | 6.0 µs | +6.6% |
-| session-cycle.large/compose/counts | 125.64 ms | 125.64 ms | -6.0% |
-| session-cycle.large/compose/settle | 2.0 µs | 2.6 µs | +13.4% |
-| session-cycle.large/compose/steady | 64.08 ms | 82.15 ms | -4.5% |
-| session-cycle.large/compose/teardown | 2.0 µs | 5.1 µs | -1.5% |
-| session-cycle.large/memory/mounted | 2 KiB | 2 KiB | +0.0% |
+| scene-2d.extreme/plain/burst | 9.50 ms | 13.28 ms | +29.9% |
+| scene-2d.extreme/plain/cold | 1.86 ms | 7.77 ms | +42.1% |
+| scene-2d.extreme/plain/settle | 1.6 µs | 2.4 µs | -26.4% |
+| scene-2d.extreme/plain/steady | 53.24 ms | 57.79 ms | +47.2% |
+| scene-2d.extreme/plain/teardown | 586.7 µs | 762.7 µs | +1.3% |
+| scene-2d.large/compose/burst | 25.17 ms | 34.70 ms | -4.6% |
+| scene-2d.large/compose/cold | 4.87 ms | 11.31 ms | -4.5% |
+| scene-2d.large/compose/counts | 166.42 ms | 166.42 ms | +1.0% |
+| scene-2d.large/compose/settle | 1.9 µs | 2.5 µs | -16.0% |
+| scene-2d.large/compose/steady | 74.00 ms | 82.92 ms | -0.2% |
+| scene-2d.large/compose/teardown | 1.07 ms | 1.58 ms | -21.6% |
+| scene-2d.large/memory/mounted | 4208 KiB | 4208 KiB | -2.8% |
+| scene-2d.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| scene-2d.large/plain/burst | 9.05 ms | 11.23 ms | -8.8% |
+| scene-2d.large/plain/cold | 1.35 ms | 3.88 ms | -8.0% |
+| scene-2d.large/plain/settle | 1.3 µs | 2.0 µs | -41.7% |
+| scene-2d.large/plain/steady | 44.84 ms | 47.45 ms | +0.7% |
+| scene-2d.large/plain/teardown | 483.1 µs | 623.7 µs | -17.5% |
+| scene-2d.medium/compose/burst | 21.61 ms | 25.04 ms | +52.6% |
+| scene-2d.medium/compose/cold | 3.78 ms | 6.73 ms | +42.7% |
+| scene-2d.medium/compose/counts | 149.56 ms | 149.56 ms | +55.3% |
+| scene-2d.medium/compose/settle | 1.1 µs | 2.2 µs | -7.3% |
+| scene-2d.medium/compose/steady | 67.38 ms | 72.19 ms | +54.2% |
+| scene-2d.medium/compose/teardown | 931.6 µs | 1.38 ms | +46.7% |
+| scene-2d.medium/memory/mounted | 2319 KiB | 2319 KiB | -3.7% |
+| scene-2d.medium/memory/teardown | 0 KiB | 0 KiB | — |
+| scene-2d.medium/plain/burst | 7.84 ms | 9.06 ms | +65.4% |
+| scene-2d.medium/plain/cold | 1.28 ms | 2.39 ms | +25.4% |
+| scene-2d.medium/plain/settle | 1.0 µs | 1.2 µs | -4.9% |
+| scene-2d.medium/plain/steady | 39.87 ms | 41.86 ms | +41.5% |
+| scene-2d.medium/plain/teardown | 383.8 µs | 604.7 µs | +26.3% |
+| scene-3d/compose | 8.35 ms | 9.60 ms | +54.6% |
+| scene-3d/memory/mounted | 1351 KiB | 1351 KiB | -2.2% |
+| scene-3d/memory/teardown | 1 KiB | 1 KiB | -88.9% |
+| scene-3d/plain | 3.47 ms | 4.38 ms | +48.5% |
+| session-cycle.extreme/compose/burst | 132.79 ms | 165.72 ms | +27.8% |
+| session-cycle.extreme/compose/cold | 4.2 µs | 16.7 µs | -14.8% |
+| session-cycle.extreme/compose/counts | 310.67 ms | 310.67 ms | -11.2% |
+| session-cycle.extreme/compose/settle | 2.2 µs | 2.5 µs | -18.0% |
+| session-cycle.extreme/compose/steady | 185.92 ms | 228.48 ms | +5.2% |
+| session-cycle.extreme/compose/teardown | 2.1 µs | 2.5 µs | -27.4% |
+| session-cycle.extreme/memory/mounted | 2 KiB | 2 KiB | -99.9% |
+| session-cycle.extreme/memory/teardown | 8 KiB | 8 KiB | -99.6% |
+| session-cycle.extreme/plain/burst | 137.00 ms | 203.65 ms | +20.6% |
+| session-cycle.extreme/plain/cold | 4.4 µs | 8.2 µs | -8.0% |
+| session-cycle.extreme/plain/settle | 2.3 µs | 2.7 µs | -30.8% |
+| session-cycle.extreme/plain/steady | 181.58 ms | 256.68 ms | -1.9% |
+| session-cycle.extreme/plain/teardown | 2.2 µs | 2.7 µs | -26.8% |
+| session-cycle.large/compose/burst | 51.05 ms | 66.17 ms | +58.3% |
+| session-cycle.large/compose/cold | 4.2 µs | 6.5 µs | +0.3% |
+| session-cycle.large/compose/counts | 141.73 ms | 141.73 ms | +12.8% |
+| session-cycle.large/compose/settle | 1.7 µs | 2.1 µs | -15.7% |
+| session-cycle.large/compose/steady | 67.82 ms | 90.13 ms | +5.8% |
+| session-cycle.large/compose/teardown | 1.8 µs | 2.6 µs | -11.4% |
+| session-cycle.large/memory/mounted | 1 KiB | 1 KiB | -50.0% |
 | session-cycle.large/memory/teardown | 0 KiB | 0 KiB | — |
-| session-cycle.large/plain/burst | 48.96 ms | 57.93 ms | +42.1% |
-| session-cycle.large/plain/cold | 4.8 µs | 7.7 µs | +11.0% |
-| session-cycle.large/plain/settle | 2.1 µs | 2.8 µs | +7.5% |
-| session-cycle.large/plain/steady | 56.59 ms | 101.35 ms | -25.2% |
-| session-cycle.large/plain/teardown | 2.3 µs | 3.2 µs | +18.7% |
-| session-cycle.medium/compose/burst | 15.07 ms | 22.80 ms | +16.0% |
-| session-cycle.medium/compose/cold | 4.1 µs | 5.7 µs | +57.0% |
-| session-cycle.medium/compose/counts | 36.34 ms | 36.34 ms | -4.4% |
-| session-cycle.medium/compose/settle | 1.4 µs | 1.8 µs | -1.3% |
-| session-cycle.medium/compose/steady | 17.53 ms | 27.24 ms | -12.0% |
-| session-cycle.medium/compose/teardown | 1.4 µs | 1.8 µs | +9.3% |
-| session-cycle.medium/memory/mounted | 2 KiB | 2 KiB | — |
+| session-cycle.large/plain/burst | 35.11 ms | 65.43 ms | -28.3% |
+| session-cycle.large/plain/cold | 4.1 µs | 6.5 µs | -15.5% |
+| session-cycle.large/plain/settle | 2.0 µs | 2.3 µs | -7.0% |
+| session-cycle.large/plain/steady | 73.83 ms | 84.95 ms | +30.5% |
+| session-cycle.large/plain/teardown | 1.8 µs | 2.6 µs | -20.5% |
+| session-cycle.medium/compose/burst | 12.17 ms | 17.67 ms | -19.3% |
+| session-cycle.medium/compose/cold | 2.9 µs | 3.9 µs | -30.0% |
+| session-cycle.medium/compose/counts | 36.91 ms | 36.91 ms | +1.5% |
+| session-cycle.medium/compose/settle | 1.1 µs | 1.4 µs | -16.9% |
+| session-cycle.medium/compose/steady | 17.98 ms | 25.98 ms | +2.5% |
+| session-cycle.medium/compose/teardown | 1.3 µs | 14.7 µs | -10.5% |
+| session-cycle.medium/memory/mounted | 0 KiB | 0 KiB | -100.0% |
 | session-cycle.medium/memory/teardown | 0 KiB | 0 KiB | — |
-| session-cycle.medium/plain/burst | 11.38 ms | 17.62 ms | +1.5% |
-| session-cycle.medium/plain/cold | 3.4 µs | 5.8 µs | +22.3% |
-| session-cycle.medium/plain/settle | 1.4 µs | 1.6 µs | +8.8% |
-| session-cycle.medium/plain/steady | 15.09 ms | 22.05 ms | -1.1% |
-| session-cycle.medium/plain/teardown | 1.4 µs | 1.9 µs | +12.1% |
-| spatial-scene.extreme/compose/burst | 93.05 ms | 101.41 ms | +9.2% |
-| spatial-scene.extreme/compose/cold | 8.68 ms | 11.55 ms | +31.4% |
-| spatial-scene.extreme/compose/counts | 166.72 ms | 166.72 ms | +9.5% |
-| spatial-scene.extreme/compose/settle | 2.5 µs | 9.7 µs | +44.2% |
-| spatial-scene.extreme/compose/steady | 37.69 ms | 40.80 ms | +3.6% |
-| spatial-scene.extreme/compose/teardown | 3.15 ms | 4.66 ms | +12.1% |
-| spatial-scene.extreme/memory/mounted | 8253 KiB | 8253 KiB | -0.7% |
-| spatial-scene.extreme/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| spatial-scene.extreme/plain/burst | 41.64 ms | 53.79 ms | +9.1% |
-| spatial-scene.extreme/plain/cold | 2.38 ms | 7.70 ms | -29.3% |
-| spatial-scene.extreme/plain/settle | 2.1 µs | 3.1 µs | +35.9% |
-| spatial-scene.extreme/plain/steady | 52.18 ms | 57.52 ms | -10.8% |
-| spatial-scene.extreme/plain/teardown | 1.04 ms | 1.83 ms | -34.9% |
-| spatial-scene.large/compose/burst | 33.24 ms | 36.48 ms | +2.7% |
-| spatial-scene.large/compose/cold | 3.08 ms | 4.86 ms | -23.9% |
-| spatial-scene.large/compose/counts | 62.57 ms | 62.57 ms | -3.1% |
-| spatial-scene.large/compose/settle | 1.9 µs | 2.9 µs | +10.9% |
-| spatial-scene.large/compose/steady | 14.60 ms | 16.12 ms | -13.5% |
-| spatial-scene.large/compose/teardown | 791.5 µs | 1.34 ms | -8.0% |
-| spatial-scene.large/memory/mounted | 1905 KiB | 1905 KiB | +0.4% |
-| spatial-scene.large/memory/teardown | 9 KiB | 9 KiB | — |
-| spatial-scene.large/plain/burst | 12.34 ms | 16.63 ms | -12.0% |
-| spatial-scene.large/plain/cold | 996.0 µs | 2.28 ms | +0.3% |
-| spatial-scene.large/plain/settle | 1.8 µs | 2.3 µs | +16.3% |
-| spatial-scene.large/plain/steady | 18.65 ms | 20.53 ms | -14.3% |
-| spatial-scene.large/plain/teardown | 252.5 µs | 520.2 µs | -14.3% |
-| spatial-scene.medium/compose/burst | 5.89 ms | 8.86 ms | -46.4% |
-| spatial-scene.medium/compose/cold | 629.0 µs | 1.06 ms | -42.7% |
-| spatial-scene.medium/compose/counts | 16.96 ms | 16.96 ms | -44.6% |
-| spatial-scene.medium/compose/settle | 0.7 µs | 1.1 µs | -39.5% |
-| spatial-scene.medium/compose/steady | 5.18 ms | 5.57 ms | -42.1% |
-| spatial-scene.medium/compose/teardown | 153.3 µs | 189.7 µs | -48.9% |
-| spatial-scene.medium/memory/mounted | 756 KiB | 756 KiB | +1.1% |
-| spatial-scene.medium/memory/teardown | 1 KiB | 1 KiB | -87.5% |
-| spatial-scene.medium/plain/burst | 2.41 ms | 3.50 ms | -46.7% |
-| spatial-scene.medium/plain/cold | 226.4 µs | 722.6 µs | -44.6% |
-| spatial-scene.medium/plain/settle | 0.5 µs | 0.7 µs | -56.2% |
-| spatial-scene.medium/plain/steady | 5.71 ms | 6.08 ms | -38.0% |
-| spatial-scene.medium/plain/teardown | 65.0 µs | 119.0 µs | -35.5% |
-| status-panel/compose | 303.3 µs | 312.6 µs | +3.2% |
-| status-panel/memory/mounted | 53 KiB | 53 KiB | +1.9% |
-| status-panel/memory/teardown | 0 KiB | 0 KiB | — |
-| status-panel/plain | 150.3 µs | 270.7 µs | -2.2% |
-| unwind/compose | 3.25 ms | 4.65 ms | -28.3% |
-| unwind/memory/mounted | 2 KiB | 2 KiB | +0.0% |
-| unwind/memory/teardown | 1 KiB | 1 KiB | +0.0% |
-| unwind/plain | 3.06 ms | 4.71 ms | -4.6% |
-| update-batched/compose | 1.53 ms | 1.60 ms | -47.6% |
-| update-batched/memory/mounted | 1991 KiB | 1991 KiB | +0.4% |
-| update-batched/memory/teardown | 1 KiB | 1 KiB | — |
-| update-batched/plain | 569.3 µs | 628.2 µs | -44.7% |
-| update-fanout/compose | 1.62 ms | 1.66 ms | -1.9% |
-| update-fanout/memory/mounted | 1927 KiB | 1927 KiB | +0.1% |
+| session-cycle.medium/plain/burst | 10.83 ms | 15.00 ms | -4.8% |
+| session-cycle.medium/plain/cold | 2.6 µs | 3.9 µs | -23.5% |
+| session-cycle.medium/plain/settle | 1.0 µs | 1.6 µs | -27.9% |
+| session-cycle.medium/plain/steady | 12.24 ms | 20.71 ms | -18.9% |
+| session-cycle.medium/plain/teardown | 1.1 µs | 1.4 µs | -25.7% |
+| spatial-scene.extreme/compose/burst | 145.53 ms | 171.07 ms | +56.4% |
+| spatial-scene.extreme/compose/cold | 13.60 ms | 22.74 ms | +56.6% |
+| spatial-scene.extreme/compose/counts | 257.58 ms | 257.58 ms | +54.5% |
+| spatial-scene.extreme/compose/settle | 2.1 µs | 2.5 µs | -17.1% |
+| spatial-scene.extreme/compose/steady | 61.53 ms | 69.92 ms | +63.2% |
+| spatial-scene.extreme/compose/teardown | 4.76 ms | 5.98 ms | +51.0% |
+| spatial-scene.extreme/memory/mounted | 6938 KiB | 6938 KiB | -15.9% |
+| spatial-scene.extreme/memory/teardown | 1 KiB | 1 KiB | — |
+| spatial-scene.extreme/plain/burst | 56.17 ms | 65.65 ms | +34.9% |
+| spatial-scene.extreme/plain/cold | 3.49 ms | 7.07 ms | +46.2% |
+| spatial-scene.extreme/plain/settle | 1.9 µs | 6.2 µs | -10.4% |
+| spatial-scene.extreme/plain/steady | 80.89 ms | 91.05 ms | +55.0% |
+| spatial-scene.extreme/plain/teardown | 1.34 ms | 2.01 ms | +28.9% |
+| spatial-scene.large/compose/burst | 29.10 ms | 36.99 ms | -12.5% |
+| spatial-scene.large/compose/cold | 3.05 ms | 4.45 ms | -1.1% |
+| spatial-scene.large/compose/counts | 60.37 ms | 60.37 ms | -3.5% |
+| spatial-scene.large/compose/settle | 1.2 µs | 1.4 µs | -36.4% |
+| spatial-scene.large/compose/steady | 17.70 ms | 18.41 ms | +21.2% |
+| spatial-scene.large/compose/teardown | 798.4 µs | 1.41 ms | +0.9% |
+| spatial-scene.large/memory/mounted | 1861 KiB | 1861 KiB | -2.3% |
+| spatial-scene.large/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| spatial-scene.large/plain/burst | 11.91 ms | 14.63 ms | -3.5% |
+| spatial-scene.large/plain/cold | 1.01 ms | 1.77 ms | +1.0% |
+| spatial-scene.large/plain/settle | 1.3 µs | 1.4 µs | -27.8% |
+| spatial-scene.large/plain/steady | 21.98 ms | 27.53 ms | +17.9% |
+| spatial-scene.large/plain/teardown | 269.5 µs | 374.0 µs | +6.8% |
+| spatial-scene.medium/compose/burst | 8.66 ms | 10.86 ms | +46.9% |
+| spatial-scene.medium/compose/cold | 899.1 µs | 1.55 ms | +43.0% |
+| spatial-scene.medium/compose/counts | 22.64 ms | 22.64 ms | +33.5% |
+| spatial-scene.medium/compose/settle | 0.7 µs | 1.1 µs | -2.9% |
+| spatial-scene.medium/compose/steady | 7.07 ms | 8.24 ms | +36.5% |
+| spatial-scene.medium/compose/teardown | 231.9 µs | 253.3 µs | +51.3% |
+| spatial-scene.medium/memory/mounted | 738 KiB | 738 KiB | -2.4% |
+| spatial-scene.medium/memory/teardown | 8 KiB | 8 KiB | +700.0% |
+| spatial-scene.medium/plain/burst | 3.76 ms | 5.50 ms | +55.7% |
+| spatial-scene.medium/plain/cold | 322.7 µs | 948.8 µs | +42.5% |
+| spatial-scene.medium/plain/settle | 0.7 µs | 1.0 µs | +40.7% |
+| spatial-scene.medium/plain/steady | 7.10 ms | 7.70 ms | +24.3% |
+| spatial-scene.medium/plain/teardown | 87.1 µs | 188.6 µs | +34.0% |
+| status-panel/compose | 562.7 µs | 652.6 µs | +85.5% |
+| status-panel/memory/mounted | 51 KiB | 51 KiB | -3.8% |
+| status-panel/memory/teardown | 1 KiB | 1 KiB | — |
+| status-panel/plain | 241.4 µs | 363.8 µs | +60.5% |
+| unwind/compose | 4.40 ms | 5.80 ms | +35.4% |
+| unwind/memory/mounted | 0 KiB | 0 KiB | -100.0% |
+| unwind/memory/teardown | 0 KiB | 0 KiB | -100.0% |
+| unwind/plain | 3.19 ms | 4.08 ms | +4.5% |
+| update-batched/compose | 2.95 ms | 3.06 ms | +92.5% |
+| update-batched/memory/mounted | 1991 KiB | 1991 KiB | +0.0% |
+| update-batched/memory/teardown | 1 KiB | 1 KiB | +0.0% |
+| update-batched/plain | 1.02 ms | 1.05 ms | +80.0% |
+| update-fanout/compose | 1.03 ms | 1.06 ms | -36.2% |
+| update-fanout/memory/mounted | 1903 KiB | 1903 KiB | -1.2% |
 | update-fanout/memory/teardown | 0 KiB | 0 KiB | — |
-| update-fanout/plain | 1.03 ms | 1.10 ms | +0.3% |
-| update-leaf/compose | 31.0 µs | 43.4 µs | -24.6% |
-| update-leaf/memory/mounted | 2963 KiB | 2963 KiB | +0.3% |
-| update-leaf/memory/teardown | 8 KiB | 8 KiB | — |
-| update-leaf/plain | 16.0 µs | 24.7 µs | -11.8% |
-| update-repeated/compose | 167.3 µs | 178.5 µs | -35.7% |
-| update-repeated/memory/mounted | 17 KiB | 17 KiB | -5.6% |
-| update-repeated/memory/teardown | 0 KiB | 0 KiB | -100.0% |
-| update-repeated/plain | 22.2 µs | 22.5 µs | -52.0% |
-| virtual-filtered-list.extreme/compose/burst | 746.25 ms | 794.76 ms | -20.5% |
-| virtual-filtered-list.extreme/compose/cold | 462.42 ms | 509.12 ms | -17.9% |
-| virtual-filtered-list.extreme/compose/counts | 1206.52 ms | 1206.52 ms | -25.2% |
-| virtual-filtered-list.extreme/compose/settle | 2.2 µs | 5.2 µs | -11.8% |
-| virtual-filtered-list.extreme/compose/steady | 11.59 ms | 15.53 ms | -25.4% |
-| virtual-filtered-list.extreme/compose/teardown | 563.1 µs | 830.8 µs | -9.3% |
-| virtual-filtered-list.extreme/memory/mounted | 29215 KiB | 29215 KiB | -0.0% |
-| virtual-filtered-list.extreme/memory/teardown | 9 KiB | 9 KiB | -47.1% |
-| virtual-filtered-list.extreme/plain/burst | 695.78 ms | 786.74 ms | -21.6% |
-| virtual-filtered-list.extreme/plain/cold | 440.68 ms | 504.80 ms | -21.2% |
-| virtual-filtered-list.extreme/plain/settle | 2.4 µs | 3.0 µs | -16.2% |
-| virtual-filtered-list.extreme/plain/steady | 12.19 ms | 17.97 ms | +8.7% |
-| virtual-filtered-list.extreme/plain/teardown | 179.6 µs | 247.6 µs | -8.3% |
-| virtual-filtered-list.large/compose/burst | 94.65 ms | 105.77 ms | -28.1% |
-| virtual-filtered-list.large/compose/cold | 55.75 ms | 58.28 ms | -27.3% |
-| virtual-filtered-list.large/compose/counts | 166.22 ms | 166.22 ms | -26.6% |
-| virtual-filtered-list.large/compose/settle | 1.8 µs | 3.2 µs | -18.3% |
-| virtual-filtered-list.large/compose/steady | 8.69 ms | 12.07 ms | -11.2% |
-| virtual-filtered-list.large/compose/teardown | 271.2 µs | 494.9 µs | -12.6% |
-| virtual-filtered-list.large/memory/mounted | 6598 KiB | 6598 KiB | +0.2% |
-| virtual-filtered-list.large/memory/teardown | 8 KiB | 8 KiB | — |
-| virtual-filtered-list.large/plain/burst | 83.61 ms | 85.39 ms | -29.0% |
-| virtual-filtered-list.large/plain/cold | 52.03 ms | 55.33 ms | -29.8% |
-| virtual-filtered-list.large/plain/settle | 2.1 µs | 3.1 µs | -14.6% |
-| virtual-filtered-list.large/plain/steady | 6.26 ms | 7.45 ms | -7.1% |
-| virtual-filtered-list.large/plain/teardown | 95.9 µs | 245.7 µs | -15.3% |
-| virtual-filtered-list.medium/compose/burst | 21.63 ms | 22.82 ms | -10.8% |
-| virtual-filtered-list.medium/compose/cold | 9.96 ms | 13.35 ms | -16.3% |
-| virtual-filtered-list.medium/compose/counts | 47.84 ms | 47.84 ms | -7.0% |
-| virtual-filtered-list.medium/compose/settle | 1.5 µs | 2.0 µs | +5.5% |
-| virtual-filtered-list.medium/compose/steady | 8.48 ms | 11.56 ms | -8.9% |
-| virtual-filtered-list.medium/compose/teardown | 168.5 µs | 308.8 µs | -5.0% |
-| virtual-filtered-list.medium/memory/mounted | 1697 KiB | 1697 KiB | +0.5% |
-| virtual-filtered-list.medium/memory/teardown | 0 KiB | 0 KiB | — |
-| virtual-filtered-list.medium/plain/burst | 15.07 ms | 17.97 ms | -21.5% |
-| virtual-filtered-list.medium/plain/cold | 8.81 ms | 9.66 ms | -16.8% |
-| virtual-filtered-list.medium/plain/settle | 1.3 µs | 9.4 µs | +3.6% |
-| virtual-filtered-list.medium/plain/steady | 5.21 ms | 7.51 ms | +3.8% |
-| virtual-filtered-list.medium/plain/teardown | 55.5 µs | 142.8 µs | -5.4% |
+| update-fanout/plain | 583.3 µs | 608.6 µs | -43.4% |
+| update-leaf/compose | 42.7 µs | 49.5 µs | +38.0% |
+| update-leaf/memory/mounted | 2955 KiB | 2955 KiB | -0.3% |
+| update-leaf/memory/teardown | 1 KiB | 1 KiB | -87.5% |
+| update-leaf/plain | 19.2 µs | 37.4 µs | +19.7% |
+| update-repeated/compose | 261.5 µs | 287.3 µs | +56.3% |
+| update-repeated/memory/mounted | 17 KiB | 17 KiB | +0.0% |
+| update-repeated/memory/teardown | 0 KiB | 0 KiB | — |
+| update-repeated/plain | 56.3 µs | 67.4 µs | +153.2% |
+| virtual-filtered-list.extreme/compose/burst | 530.87 ms | 536.88 ms | -28.9% |
+| virtual-filtered-list.extreme/compose/cold | 318.61 ms | 334.01 ms | -31.1% |
+| virtual-filtered-list.extreme/compose/counts | 859.51 ms | 859.51 ms | -28.8% |
+| virtual-filtered-list.extreme/compose/settle | 2.1 µs | 2.4 µs | -7.4% |
+| virtual-filtered-list.extreme/compose/steady | 7.52 ms | 14.65 ms | -35.2% |
+| virtual-filtered-list.extreme/compose/teardown | 490.7 µs | 614.1 µs | -12.9% |
+| virtual-filtered-list.extreme/memory/mounted | 29063 KiB | 29063 KiB | -0.5% |
+| virtual-filtered-list.extreme/memory/teardown | 1 KiB | 1 KiB | -88.9% |
+| virtual-filtered-list.extreme/plain/burst | 496.12 ms | 503.33 ms | -28.7% |
+| virtual-filtered-list.extreme/plain/cold | 311.08 ms | 319.11 ms | -29.4% |
+| virtual-filtered-list.extreme/plain/settle | 2.2 µs | 2.7 µs | -7.8% |
+| virtual-filtered-list.extreme/plain/steady | 6.53 ms | 11.05 ms | -46.4% |
+| virtual-filtered-list.extreme/plain/teardown | 163.2 µs | 254.6 µs | -9.1% |
+| virtual-filtered-list.large/compose/burst | 115.89 ms | 125.00 ms | +22.4% |
+| virtual-filtered-list.large/compose/cold | 68.36 ms | 72.94 ms | +22.6% |
+| virtual-filtered-list.large/compose/counts | 204.60 ms | 204.60 ms | +23.1% |
+| virtual-filtered-list.large/compose/settle | 2.8 µs | 3.5 µs | +52.2% |
+| virtual-filtered-list.large/compose/steady | 10.59 ms | 13.81 ms | +21.9% |
+| virtual-filtered-list.large/compose/teardown | 330.5 µs | 469.9 µs | +21.9% |
+| virtual-filtered-list.large/memory/mounted | 6502 KiB | 6502 KiB | -1.5% |
+| virtual-filtered-list.large/memory/teardown | 9 KiB | 9 KiB | +12.5% |
+| virtual-filtered-list.large/plain/burst | 104.27 ms | 108.07 ms | +24.7% |
+| virtual-filtered-list.large/plain/cold | 64.50 ms | 68.49 ms | +24.0% |
+| virtual-filtered-list.large/plain/settle | 2.9 µs | 3.3 µs | +39.3% |
+| virtual-filtered-list.large/plain/steady | 6.83 ms | 11.39 ms | +9.0% |
+| virtual-filtered-list.large/plain/teardown | 146.2 µs | 341.7 µs | +52.5% |
+| virtual-filtered-list.medium/compose/burst | 22.27 ms | 23.55 ms | +2.9% |
+| virtual-filtered-list.medium/compose/cold | 10.50 ms | 11.65 ms | +5.4% |
+| virtual-filtered-list.medium/compose/counts | 48.26 ms | 48.26 ms | +0.9% |
+| virtual-filtered-list.medium/compose/settle | 1.1 µs | 1.3 µs | -23.2% |
+| virtual-filtered-list.medium/compose/steady | 9.05 ms | 12.43 ms | +6.7% |
+| virtual-filtered-list.medium/compose/teardown | 212.5 µs | 651.1 µs | +26.1% |
+| virtual-filtered-list.medium/memory/mounted | 1644 KiB | 1644 KiB | -3.1% |
+| virtual-filtered-list.medium/memory/teardown | 9 KiB | 9 KiB | — |
+| virtual-filtered-list.medium/plain/burst | 16.42 ms | 17.85 ms | +8.9% |
+| virtual-filtered-list.medium/plain/cold | 9.50 ms | 11.38 ms | +7.8% |
+| virtual-filtered-list.medium/plain/settle | 1.2 µs | 1.3 µs | -4.2% |
+| virtual-filtered-list.medium/plain/steady | 5.52 ms | 6.98 ms | +6.0% |
+| virtual-filtered-list.medium/plain/teardown | 55.8 µs | 79.6 µs | +0.4% |
 
-## Trends over the last 9 main commits
+## Trends over the last 10 main commits
 
 ```mermaid
 xychart-beta
     title "animate-many/compose (median µs)"
-    x-axis 1 --> 9
-    line [7066.0, 5543.7, 7237.4, 5686.9, 7152.5, 3484.8, 3623.8, 7288.6, 7312.5]
+    x-axis 1 --> 10
+    line [7066.0, 5543.7, 7237.4, 5686.9, 7152.5, 3484.8, 3623.8, 7288.6, 7312.5, 3405.7]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [7973.4, 4469.2, 6372.6, 8329.1, 6486.0, 7140.4, 6879.3, 8330.4, 6229.4]
+    x-axis 1 --> 10
+    line [7973.4, 4469.2, 6372.6, 8329.1, 6486.0, 7140.4, 6879.3, 8330.4, 6229.4, 6159.7]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [10165.4, 9216.8, 9665.2, 9978.1, 9734.6, 9109.4, 10469.8, 10980.6, 7642.6]
+    x-axis 1 --> 10
+    line [10165.4, 9216.8, 9665.2, 9978.1, 9734.6, 9109.4, 10469.8, 10980.6, 7642.6, 9638.2]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [82802.3, 50581.5, 69828.4, 88769.8, 70657.9, 64308.9, 79705.4, 78322.2, 54706.9]
+    x-axis 1 --> 10
+    line [82802.3, 50581.5, 69828.4, 88769.8, 70657.9, 64308.9, 79705.4, 78322.2, 54706.9, 59019.2]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.0, 1.4, 0.9, 1.2, 1.1, 1.3, 1.6, 1.6, 0.9]
+    x-axis 1 --> 10
+    line [1.0, 1.4, 0.9, 1.2, 1.1, 1.3, 1.6, 1.6, 0.9, 1.5]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [35005.4, 18632.4, 27080.2, 35193.8, 27318.4, 24105.6, 28744.7, 31755.8, 20169.2]
+    x-axis 1 --> 10
+    line [35005.4, 18632.4, 27080.2, 35193.8, 27318.4, 24105.6, 28744.7, 31755.8, 20169.2, 21301.7]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [2433.2, 2448.0, 2047.5, 2462.7, 2150.5, 2393.6, 2758.1, 2739.7, 1760.2]
+    x-axis 1 --> 10
+    line [2433.2, 2448.0, 2047.5, 2462.7, 2150.5, 2393.6, 2758.1, 2739.7, 1760.2, 3042.2]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [3977.2, 3224.9, 4140.0, 3890.5, 2308.2, 2269.8, 4187.7, 2265.4, 2026.8]
+    x-axis 1 --> 10
+    line [3977.2, 3224.9, 4140.0, 3890.5, 2308.2, 2269.8, 4187.7, 2265.4, 2026.8, 3371.0]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [5290.3, 4827.2, 5663.1, 4686.6, 3446.3, 3731.8, 6016.0, 3428.9, 4091.0]
+    x-axis 1 --> 10
+    line [5290.3, 4827.2, 5663.1, 4686.6, 3446.3, 3731.8, 6016.0, 3428.9, 4091.0, 5475.6]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [67246.0, 49519.1, 68492.1, 64174.5, 36431.4, 35580.6, 68019.4, 35376.9, 34327.6]
+    x-axis 1 --> 10
+    line [67246.0, 49519.1, 68492.1, 64174.5, 36431.4, 35580.6, 68019.4, 35376.9, 34327.6, 55568.9]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.2, 1.5, 1.3, 0.9, 0.7, 0.7, 1.3, 0.7, 1.1]
+    x-axis 1 --> 10
+    line [1.2, 1.5, 1.3, 0.9, 0.7, 0.7, 1.3, 0.7, 1.1, 0.8]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [27760.5, 21861.1, 28776.1, 27735.8, 14259.9, 14446.6, 28754.7, 14089.8, 13998.7]
+    x-axis 1 --> 10
+    line [27760.5, 21861.1, 28776.1, 27735.8, 14259.9, 14446.6, 28754.7, 14089.8, 13998.7, 23383.4]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1322.6, 1369.8, 1473.6, 1235.4, 817.3, 866.7, 1479.5, 816.2, 1057.9]
+    x-axis 1 --> 10
+    line [1322.6, 1369.8, 1473.6, 1235.4, 817.3, 866.7, 1479.5, 816.2, 1057.9, 1306.4]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [1323.9, 1003.8, 1015.7, 1393.3, 1350.3, 663.5, 1496.1, 1304.8, 583.7]
+    x-axis 1 --> 10
+    line [1323.9, 1003.8, 1015.7, 1393.3, 1350.3, 663.5, 1496.1, 1304.8, 583.7, 912.8]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [1476.2, 1252.8, 1534.1, 2020.1, 1494.5, 1206.9, 2420.5, 2074.1, 886.5]
+    x-axis 1 --> 10
+    line [1476.2, 1252.8, 1534.1, 2020.1, 1494.5, 1206.9, 2420.5, 2074.1, 886.5, 1377.3]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [23867.1, 19387.9, 19009.4, 26417.7, 23918.7, 12748.6, 26916.9, 24160.5, 10928.9]
+    x-axis 1 --> 10
+    line [23867.1, 19387.9, 19009.4, 26417.7, 23918.7, 12748.6, 26916.9, 24160.5, 10928.9, 16150.7]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.6, 0.5, 0.7, 0.6, 0.6, 1.0, 1.3, 0.6, 0.3]
+    x-axis 1 --> 10
+    line [0.6, 0.5, 0.7, 0.6, 0.6, 1.0, 1.3, 0.6, 0.3, 0.4]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [10761.6, 7884.6, 7858.6, 11580.8, 10732.4, 5078.4, 11322.6, 10123.0, 4625.6]
+    x-axis 1 --> 10
+    line [10761.6, 7884.6, 7858.6, 11580.8, 10732.4, 5078.4, 11322.6, 10123.0, 4625.6, 7114.1]
 ```
 
 ```mermaid
 xychart-beta
     title "animated-navigation.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [324.9, 265.1, 360.2, 330.2, 364.1, 396.5, 534.4, 350.3, 158.1]
+    x-axis 1 --> 10
+    line [324.9, 265.1, 360.2, 330.2, 364.1, 396.5, 534.4, 350.3, 158.1, 292.6]
 ```
 
 ```mermaid
 xychart-beta
     title "branch-swap/compose (median µs)"
-    x-axis 1 --> 9
-    line [4364.7, 4110.5, 2967.2, 3933.9, 3387.8, 3169.4, 4238.1, 4218.3, 2927.1]
+    x-axis 1 --> 10
+    line [4364.7, 4110.5, 2967.2, 3933.9, 3387.8, 3169.4, 4238.1, 4218.3, 2927.1, 4575.1]
 ```
 
 ```mermaid
 xychart-beta
     title "cold-mount-100/compose (median µs)"
-    x-axis 1 --> 9
-    line [711.2, 800.6, 607.6, 477.6, 634.0, 457.8, 621.1, 811.6, 497.8]
+    x-axis 1 --> 10
+    line [711.2, 800.6, 607.6, 477.6, 634.0, 457.8, 621.1, 811.6, 497.8, 941.4]
 ```
 
 ```mermaid
 xychart-beta
     title "cold-mount-1000/compose (median µs)"
-    x-axis 1 --> 9
-    line [7902.9, 7477.1, 6241.6, 4790.8, 8023.0, 6598.3, 9040.4, 7437.3, 4953.3]
+    x-axis 1 --> 10
+    line [7902.9, 7477.1, 6241.6, 4790.8, 8023.0, 6598.3, 9040.4, 7437.3, 4953.3, 6517.2]
 ```
 
 ```mermaid
 xychart-beta
     title "cold-mount-10000/compose (median µs)"
-    x-axis 1 --> 9
-    line [78609.4, 92594.9, 68205.5, 61162.9, 102717.0, 87404.5, 91485.7, 91059.4, 131095.9]
+    x-axis 1 --> 10
+    line [78609.4, 92594.9, 68205.5, 61162.9, 102717.0, 87404.5, 91485.7, 91059.4, 131095.9, 74715.1]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [1000995.4, 649605.7, 827609.5, 817730.1, 850748.3, 730330.8, 1006206.3, 863790.3, 496669.0]
+    x-axis 1 --> 10
+    line [1000995.4, 649605.7, 827609.5, 817730.1, 850748.3, 730330.8, 1006206.3, 863790.3, 496669.0, 664190.3]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [577895.2, 378612.6, 488248.8, 479347.6, 508048.6, 418796.0, 600244.5, 498627.7, 287286.3]
+    x-axis 1 --> 10
+    line [577895.2, 378612.6, 488248.8, 479347.6, 508048.6, 418796.0, 600244.5, 498627.7, 287286.3, 388384.7]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [1654603.7, 1079198.6, 1175097.4, 1250668.3, 1290869.1, 1104561.5, 1623849.3, 1385645.8, 752095.0]
+    x-axis 1 --> 10
+    line [1654603.7, 1079198.6, 1175097.4, 1250668.3, 1290869.1, 1104561.5, 1623849.3, 1385645.8, 752095.0, 1054811.5]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.4, 2.3, 2.1, 2.5, 2.7, 3.0, 3.0, 2.5, 2.7]
+    x-axis 1 --> 10
+    line [2.4, 2.3, 2.1, 2.5, 2.7, 3.0, 3.0, 2.5, 2.7, 2.6]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [15779.8, 10502.8, 11138.1, 14441.3, 14435.6, 10156.8, 16873.6, 12384.1, 7534.5]
+    x-axis 1 --> 10
+    line [15779.8, 10502.8, 11138.1, 14441.3, 14435.6, 10156.8, 16873.6, 12384.1, 7534.5, 10284.8]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1548.2, 1027.8, 1454.5, 1218.9, 1300.6, 1440.2, 1619.3, 1460.3, 1087.3]
+    x-axis 1 --> 10
+    line [1548.2, 1027.8, 1454.5, 1218.9, 1300.6, 1440.2, 1619.3, 1460.3, 1087.3, 1260.3]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [154890.4, 128444.6, 160634.8, 131127.1, 92747.6, 91644.8, 150861.9, 91641.3, 84596.1]
+    x-axis 1 --> 10
+    line [154890.4, 128444.6, 160634.8, 131127.1, 92747.6, 91644.8, 150861.9, 91641.3, 84596.1, 144030.1]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [85427.7, 67633.1, 88323.0, 75304.4, 50982.4, 50983.5, 83011.5, 49678.4, 47062.6]
+    x-axis 1 --> 10
+    line [85427.7, 67633.1, 88323.0, 75304.4, 50982.4, 50983.5, 83011.5, 49678.4, 47062.6, 80143.0]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [239021.5, 215132.1, 252864.3, 233980.3, 154574.8, 158490.5, 250197.2, 158639.7, 150780.2]
+    x-axis 1 --> 10
+    line [239021.5, 215132.1, 252864.3, 233980.3, 154574.8, 158490.5, 250197.2, 158639.7, 150780.2, 257030.4]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.3, 2.6, 2.3, 2.1, 1.4, 1.6, 2.7, 1.7, 2.4]
+    x-axis 1 --> 10
+    line [2.3, 2.6, 2.3, 2.1, 1.4, 1.6, 2.7, 1.7, 2.4, 2.0]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [12579.7, 10061.1, 11578.2, 12301.5, 7189.3, 7072.1, 13078.8, 7286.1, 8542.8]
+    x-axis 1 --> 10
+    line [12579.7, 10061.1, 11578.2, 12301.5, 7189.3, 7072.1, 13078.8, 7286.1, 8542.8, 14898.8]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [645.5, 560.0, 667.9, 524.8, 426.5, 419.8, 613.6, 410.5, 464.3]
+    x-axis 1 --> 10
+    line [645.5, 560.0, 667.9, 524.8, 426.5, 419.8, 613.6, 410.5, 464.3, 845.2]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [60973.5, 38031.4, 52376.8, 60401.2, 49832.6, 51735.6, 51377.2, 64480.3, 47159.2]
+    x-axis 1 --> 10
+    line [60973.5, 38031.4, 52376.8, 60401.2, 49832.6, 51735.6, 51377.2, 64480.3, 47159.2, 59648.2]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [34661.7, 22286.8, 27784.8, 34773.5, 27032.4, 29645.8, 28088.5, 35243.5, 26727.3]
+    x-axis 1 --> 10
+    line [34661.7, 22286.8, 27784.8, 34773.5, 27032.4, 29645.8, 28088.5, 35243.5, 26727.3, 31523.0]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [118514.1, 79511.4, 99478.7, 120244.3, 95518.8, 104134.2, 99447.2, 122512.0, 91866.3]
+    x-axis 1 --> 10
+    line [118514.1, 79511.4, 99478.7, 120244.3, 95518.8, 104134.2, 99447.2, 122512.0, 91866.3, 112032.9]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.2, 1.7, 2.0, 1.8, 1.8, 1.5, 2.1, 2.5, 1.5]
+    x-axis 1 --> 10
+    line [1.2, 1.7, 2.0, 1.8, 1.8, 1.5, 2.1, 2.5, 1.5, 2.6]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [11085.7, 7253.2, 10012.1, 11555.7, 9325.5, 10390.8, 7993.0, 9654.1, 7561.5]
+    x-axis 1 --> 10
+    line [11085.7, 7253.2, 10012.1, 11555.7, 9325.5, 10390.8, 7993.0, 9654.1, 7561.5, 11748.5]
 ```
 
 ```mermaid
 xychart-beta
     title "data-grid.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [321.2, 197.5, 272.8, 300.0, 260.6, 266.7, 269.6, 338.1, 239.2]
+    x-axis 1 --> 10
+    line [321.2, 197.5, 272.8, 300.0, 260.6, 266.7, 269.6, 338.1, 239.2, 339.3]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [14803.3, 14614.1, 16726.1, 12786.5, 14954.0, 7729.6, 9887.6, 18166.3, 13927.8]
+    x-axis 1 --> 10
+    line [14803.3, 14614.1, 16726.1, 12786.5, 14954.0, 7729.6, 9887.6, 18166.3, 13927.8, 10033.3]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [494.7, 460.2, 556.3, 438.8, 498.1, 270.4, 358.7, 599.3, 465.1]
+    x-axis 1 --> 10
+    line [494.7, 460.2, 556.3, 438.8, 498.1, 270.4, 358.7, 599.3, 465.1, 365.3]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [24076.5, 20102.2, 26337.7, 16857.9, 22473.3, 10541.9, 16705.9, 26453.9, 22277.5]
+    x-axis 1 --> 10
+    line [24076.5, 20102.2, 26337.7, 16857.9, 22473.3, 10541.9, 16705.9, 26453.9, 22277.5, 15187.6]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.9, 1.4, 1.4, 1.0, 1.0, 0.5, 1.1, 2.0, 0.8]
+    x-axis 1 --> 10
+    line [0.9, 1.4, 1.4, 1.0, 1.0, 0.5, 1.1, 2.0, 0.8, 1.0]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [898.5, 738.2, 915.4, 728.4, 913.1, 480.5, 561.5, 918.3, 903.7]
+    x-axis 1 --> 10
+    line [898.5, 738.2, 915.4, 728.4, 913.1, 480.5, 561.5, 918.3, 903.7, 622.2]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [505.0, 483.9, 570.6, 456.2, 552.6, 282.2, 430.2, 689.1, 504.1]
+    x-axis 1 --> 10
+    line [505.0, 483.9, 570.6, 456.2, 552.6, 282.2, 430.2, 689.1, 504.1, 384.3]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [9267.5, 7649.3, 8819.0, 7527.5, 4153.5, 4646.2, 8819.3, 4449.4, 5125.5]
+    x-axis 1 --> 10
+    line [9267.5, 7649.3, 8819.0, 7527.5, 4153.5, 4646.2, 8819.3, 4449.4, 5125.5, 8344.3]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [364.9, 363.0, 352.1, 354.9, 214.0, 213.7, 463.7, 214.8, 204.9]
+    x-axis 1 --> 10
+    line [364.9, 363.0, 352.1, 354.9, 214.0, 213.7, 463.7, 214.8, 204.9, 375.1]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [17186.9, 15138.1, 17133.4, 18196.5, 9183.4, 8959.1, 18698.1, 9484.5, 9605.1]
+    x-axis 1 --> 10
+    line [17186.9, 15138.1, 17133.4, 18196.5, 9183.4, 8959.1, 18698.1, 9484.5, 9605.1, 18197.7]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.2, 1.3, 1.0, 1.0, 1.0, 1.0, 1.0, 1.1, 0.8]
+    x-axis 1 --> 10
+    line [1.2, 1.3, 1.0, 1.0, 1.0, 1.0, 1.0, 1.1, 0.8, 0.9]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [900.6, 740.9, 960.9, 914.2, 562.5, 560.3, 953.2, 549.6, 511.2]
+    x-axis 1 --> 10
+    line [900.6, 740.9, 960.9, 914.2, 562.5, 560.3, 953.2, 549.6, 511.2, 1026.9]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [293.1, 268.3, 300.4, 261.4, 176.8, 178.7, 300.8, 175.6, 196.1]
+    x-axis 1 --> 10
+    line [293.1, 268.3, 300.4, 261.4, 176.8, 178.7, 300.8, 175.6, 196.1, 329.3]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [2903.0, 2205.0, 2099.8, 2974.5, 2556.9, 1658.6, 3736.2, 2465.6, 1573.8]
+    x-axis 1 --> 10
+    line [2903.0, 2205.0, 2099.8, 2974.5, 2556.9, 1658.6, 3736.2, 2465.6, 1573.8, 1954.7]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [235.7, 151.9, 177.1, 197.7, 205.0, 161.7, 260.0, 199.7, 97.2]
+    x-axis 1 --> 10
+    line [235.7, 151.9, 177.1, 197.7, 205.0, 161.7, 260.0, 199.7, 97.2, 160.6]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [6235.9, 4301.7, 4056.7, 5171.3, 5243.2, 2979.6, 5620.8, 6002.6, 3193.8]
+    x-axis 1 --> 10
+    line [6235.9, 4301.7, 4056.7, 5171.3, 5243.2, 2979.6, 5620.8, 6002.6, 3193.8, 4484.5]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.7, 0.5, 0.6, 0.7, 0.8, 0.5, 0.9, 0.7, 0.5]
+    x-axis 1 --> 10
+    line [0.7, 0.5, 0.6, 0.7, 0.8, 0.5, 0.9, 0.7, 0.5, 0.5]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [900.7, 721.7, 726.3, 893.6, 900.0, 463.0, 903.8, 937.7, 469.5]
+    x-axis 1 --> 10
+    line [900.7, 721.7, 726.3, 893.6, 900.0, 463.0, 903.8, 937.7, 469.5, 812.5]
 ```
 
 ```mermaid
 xychart-beta
     title "dense-dashboard.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [129.6, 93.9, 92.8, 117.3, 114.1, 81.1, 163.4, 118.4, 60.4]
+    x-axis 1 --> 10
+    line [129.6, 93.9, 92.8, 117.3, 114.1, 81.1, 163.4, 118.4, 60.4, 101.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [43944.8, 49652.7, 47988.8, 29698.3, 43176.2, 39512.9, 43997.0, 40736.7, 52102.7]
+    x-axis 1 --> 10
+    line [43944.8, 49652.7, 47988.8, 29698.3, 43176.2, 39512.9, 43997.0, 40736.7, 52102.7, 43236.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [24318.3, 29383.2, 27673.1, 16670.2, 31766.8, 21022.8, 25186.4, 24984.2, 24871.8]
+    x-axis 1 --> 10
+    line [24318.3, 29383.2, 27673.1, 16670.2, 31766.8, 21022.8, 25186.4, 24984.2, 24871.8, 26055.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [171957.2, 186039.1, 167310.6, 123295.7, 165354.6, 153649.9, 147582.3, 158412.5, 180983.9]
+    x-axis 1 --> 10
+    line [171957.2, 186039.1, 167310.6, 123295.7, 165354.6, 153649.9, 147582.3, 158412.5, 180983.9, 160375.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.5, 2.4, 1.9, 1.4, 2.6, 2.2, 2.5, 1.8, 2.3]
+    x-axis 1 --> 10
+    line [2.5, 2.4, 1.9, 1.4, 2.6, 2.2, 2.5, 1.8, 2.3, 1.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [55777.6, 53577.7, 50133.5, 39276.8, 46710.4, 50198.8, 47802.9, 48699.4, 50319.1]
+    x-axis 1 --> 10
+    line [55777.6, 53577.7, 50133.5, 39276.8, 46710.4, 50198.8, 47802.9, 48699.4, 50319.1, 48597.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1166.2, 1250.5, 1210.7, 852.8, 1125.1, 1019.6, 1138.0, 1138.2, 1131.1]
+    x-axis 1 --> 10
+    line [1166.2, 1250.5, 1210.7, 852.8, 1125.1, 1019.6, 1138.0, 1138.2, 1131.1, 1231.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [14223.9, 10112.5, 12562.1, 14156.6, 12318.3, 11792.5, 14027.7, 13374.1, 11767.1]
+    x-axis 1 --> 10
+    line [14223.9, 10112.5, 12562.1, 14156.6, 12318.3, 11792.5, 14027.7, 13374.1, 11767.1, 16887.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [10085.2, 8093.3, 10786.3, 9774.7, 8187.3, 11459.7, 11118.6, 9351.2, 6715.6]
+    x-axis 1 --> 10
+    line [10085.2, 8093.3, 10786.3, 9774.7, 8187.3, 11459.7, 11118.6, 9351.2, 6715.6, 12402.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [61324.7, 43273.8, 49318.3, 59239.5, 50342.9, 54154.3, 60392.3, 65824.2, 45935.0]
+    x-axis 1 --> 10
+    line [61324.7, 43273.8, 49318.3, 59239.5, 50342.9, 54154.3, 60392.3, 65824.2, 45935.0, 67232.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.3, 2.3, 1.3, 1.4, 1.4, 1.4, 2.2, 2.1, 1.2]
+    x-axis 1 --> 10
+    line [1.3, 2.3, 1.3, 1.4, 1.4, 1.4, 2.2, 2.1, 1.2, 2.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [17757.5, 11250.2, 13808.3, 16812.4, 14226.7, 16035.4, 16162.0, 20158.6, 13120.7]
+    x-axis 1 --> 10
+    line [17757.5, 11250.2, 13808.3, 16812.4, 14226.7, 16035.4, 16162.0, 20158.6, 13120.7, 18334.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [402.0, 334.5, 342.0, 409.0, 328.1, 361.3, 413.7, 405.6, 291.0]
+    x-axis 1 --> 10
+    line [402.0, 334.5, 342.0, 409.0, 328.1, 361.3, 413.7, 405.6, 291.0, 490.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [6598.0, 5759.0, 5832.8, 7397.0, 8031.5, 4888.1, 10275.9, 7079.7, 3893.0]
+    x-axis 1 --> 10
+    line [6598.0, 5759.0, 5832.8, 7397.0, 8031.5, 4888.1, 10275.9, 7079.7, 3893.0, 5691.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [5533.0, 4973.6, 4379.8, 5367.7, 5532.3, 4337.6, 7073.1, 5709.6, 2896.6]
+    x-axis 1 --> 10
+    line [5533.0, 4973.6, 4379.8, 5367.7, 5532.3, 4337.6, 7073.1, 5709.6, 2896.6, 4010.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [36821.5, 27186.0, 29297.7, 36840.3, 37324.1, 24323.2, 47497.9, 34576.7, 18345.5]
+    x-axis 1 --> 10
+    line [36821.5, 27186.0, 29297.7, 36840.3, 37324.1, 24323.2, 47497.9, 34576.7, 18345.5, 31060.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.0, 0.8, 1.0, 1.0, 0.9, 1.7, 2.4, 1.0, 0.5]
+    x-axis 1 --> 10
+    line [1.0, 0.8, 1.0, 1.0, 0.9, 1.7, 2.4, 1.0, 0.5, 0.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [8122.5, 6013.4, 6587.9, 8257.8, 8611.3, 5074.6, 11068.0, 7643.2, 4003.4]
+    x-axis 1 --> 10
+    line [8122.5, 6013.4, 6587.9, 8257.8, 8611.3, 5074.6, 11068.0, 7643.2, 4003.4, 6129.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-10.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [209.9, 162.9, 178.2, 203.1, 223.5, 169.3, 298.3, 200.7, 99.5]
+    x-axis 1 --> 10
+    line [209.9, 162.9, 178.2, 203.1, 223.5, 169.3, 298.3, 200.7, 99.5, 185.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [43856.4, 30819.5, 39620.1, 46195.7, 34050.9, 38977.4, 38233.7, 40704.4, 41151.4]
+    x-axis 1 --> 10
+    line [43856.4, 30819.5, 39620.1, 46195.7, 34050.9, 38977.4, 38233.7, 40704.4, 41151.4, 47097.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [35272.0, 22316.5, 25958.4, 25272.5, 22521.0, 26364.9, 23086.6, 26567.1, 19472.6]
+    x-axis 1 --> 10
+    line [35272.0, 22316.5, 25958.4, 25272.5, 22521.0, 26364.9, 23086.6, 26567.1, 19472.6, 26812.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [299395.8, 224918.6, 354874.5, 344164.7, 305465.2, 304375.3, 331953.4, 377292.5, 284243.8]
+    x-axis 1 --> 10
+    line [299395.8, 224918.6, 354874.5, 344164.7, 305465.2, 304375.3, 331953.4, 377292.5, 284243.8, 358087.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.0, 2.3, 2.2, 2.1, 2.1, 2.4, 2.2, 2.8, 2.2]
+    x-axis 1 --> 10
+    line [2.0, 2.3, 2.2, 2.1, 2.1, 2.4, 2.2, 2.8, 2.2, 2.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [138828.9, 114442.8, 130389.3, 149022.8, 141442.9, 150773.2, 150513.6, 192995.1, 138343.3]
+    x-axis 1 --> 10
+    line [138828.9, 114442.8, 130389.3, 149022.8, 141442.9, 150773.2, 150513.6, 192995.1, 138343.3, 169624.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1113.1, 1008.7, 1135.0, 1142.7, 938.4, 1127.0, 1018.7, 1216.4, 891.6]
+    x-axis 1 --> 10
+    line [1113.1, 1008.7, 1135.0, 1142.7, 938.4, 1127.0, 1018.7, 1216.4, 891.6, 1409.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [14799.5, 16107.6, 15068.8, 9562.3, 14103.5, 14209.8, 12356.8, 13313.9, 16204.9]
+    x-axis 1 --> 10
+    line [14799.5, 16107.6, 15068.8, 9562.3, 14103.5, 14209.8, 12356.8, 13313.9, 16204.9, 14238.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [9959.0, 11012.2, 12054.0, 5995.1, 10893.4, 8360.6, 10336.5, 10281.2, 8882.6]
+    x-axis 1 --> 10
+    line [9959.0, 11012.2, 12054.0, 5995.1, 10893.4, 8360.6, 10336.5, 10281.2, 8882.6, 8976.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [108575.7, 122392.3, 109901.4, 70803.8, 95278.8, 95619.2, 95390.3, 103590.3, 110674.7]
+    x-axis 1 --> 10
+    line [108575.7, 122392.3, 109901.4, 70803.8, 95278.8, 95619.2, 95390.3, 103590.3, 110674.7, 96575.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.4, 2.3, 1.7, 1.2, 2.3, 1.5, 1.8, 1.7, 2.1]
+    x-axis 1 --> 10
+    line [2.4, 2.3, 1.7, 1.2, 2.3, 1.5, 1.8, 1.7, 2.1, 1.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [54663.7, 53686.1, 49520.9, 35601.7, 50620.8, 46289.8, 42648.2, 49556.5, 46703.9]
+    x-axis 1 --> 10
+    line [54663.7, 53686.1, 49520.9, 35601.7, 50620.8, 46289.8, 42648.2, 49556.5, 46703.9, 49946.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [426.8, 468.9, 421.4, 301.8, 417.1, 381.3, 355.2, 379.0, 401.7]
+    x-axis 1 --> 10
+    line [426.8, 468.9, 421.4, 301.8, 417.1, 381.3, 355.2, 379.0, 401.7, 427.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [9587.3, 8032.4, 8990.0, 8246.6, 6141.7, 5962.4, 10479.1, 5192.2, 6595.1]
+    x-axis 1 --> 10
+    line [9587.3, 8032.4, 8990.0, 8246.6, 6141.7, 5962.4, 10479.1, 5192.2, 6595.1, 8604.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [7363.0, 4577.9, 5476.0, 5199.7, 2955.3, 3418.1, 7079.2, 3002.7, 4709.2]
+    x-axis 1 --> 10
+    line [7363.0, 4577.9, 5476.0, 5199.7, 2955.3, 3418.1, 7079.2, 3002.7, 4709.2, 5588.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [66811.1, 53620.8, 58818.8, 56716.4, 42587.3, 44764.8, 60362.0, 40651.4, 43778.2]
+    x-axis 1 --> 10
+    line [66811.1, 53620.8, 58818.8, 56716.4, 42587.3, 44764.8, 60362.0, 40651.4, 43778.2, 58326.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.0, 2.4, 1.9, 1.3, 1.2, 1.2, 2.2, 1.3, 2.1]
+    x-axis 1 --> 10
+    line [2.0, 2.4, 1.9, 1.3, 1.2, 1.2, 2.2, 1.3, 2.1, 1.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [30611.6, 24331.2, 26350.4, 25439.1, 16851.3, 18430.0, 28016.3, 18548.7, 15411.4]
+    x-axis 1 --> 10
+    line [30611.6, 24331.2, 26350.4, 25439.1, 16851.3, 18430.0, 28016.3, 18548.7, 15411.4, 25734.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn-50.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [343.8, 275.0, 275.3, 250.5, 178.5, 186.4, 302.4, 173.4, 215.0]
+    x-axis 1 --> 10
+    line [343.8, 275.0, 275.3, 250.5, 178.5, 186.4, 302.4, 173.4, 215.0, 288.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [56918.5, 57816.9, 64861.9, 57298.0, 41668.2, 43647.0, 58372.8, 38308.2, 34902.4]
+    x-axis 1 --> 10
+    line [56918.5, 57816.9, 64861.9, 57298.0, 41668.2, 43647.0, 58372.8, 38308.2, 34902.4, 61847.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [37585.3, 33439.3, 26639.5, 26370.2, 17709.3, 17537.1, 39720.6, 18403.4, 21718.4]
+    x-axis 1 --> 10
+    line [37585.3, 33439.3, 26639.5, 26370.2, 17709.3, 17537.1, 39720.6, 18403.4, 21718.4, 26974.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [299971.8, 290261.6, 275882.9, 246923.8, 188701.7, 180908.2, 281101.6, 166395.8, 190626.1]
+    x-axis 1 --> 10
+    line [299971.8, 290261.6, 275882.9, 246923.8, 188701.7, 180908.2, 281101.6, 166395.8, 190626.1, 300229.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.2, 2.5, 2.6, 2.4, 2.2, 1.9, 2.6, 1.9, 2.4]
+    x-axis 1 --> 10
+    line [2.2, 2.5, 2.6, 2.4, 2.2, 1.9, 2.6, 1.9, 2.4, 2.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [111100.1, 98602.0, 108843.3, 96709.2, 80918.4, 76932.9, 121187.0, 77110.3, 73711.4]
+    x-axis 1 --> 10
+    line [111100.1, 98602.0, 108843.3, 96709.2, 80918.4, 76932.9, 121187.0, 77110.3, 73711.4, 104451.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1695.6, 1492.8, 1554.0, 1321.7, 1121.2, 1058.9, 1614.5, 1034.6, 1007.5]
+    x-axis 1 --> 10
+    line [1695.6, 1492.8, 1554.0, 1321.7, 1121.2, 1058.9, 1614.5, 1034.6, 1007.5, 1842.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [14579.0, 10613.4, 14545.8, 14630.5, 14294.8, 12525.8, 16686.4, 14681.1, 9392.4]
+    x-axis 1 --> 10
+    line [14579.0, 10613.4, 14545.8, 14630.5, 14294.8, 12525.8, 16686.4, 14681.1, 9392.4, 12472.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [11822.7, 8962.3, 10446.4, 10920.2, 12397.9, 9905.6, 12839.3, 10122.7, 7904.3]
+    x-axis 1 --> 10
+    line [11822.7, 8962.3, 10446.4, 10920.2, 12397.9, 9905.6, 12839.3, 10122.7, 7904.3, 10643.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [106981.6, 68152.6, 84031.0, 81943.8, 92461.0, 68658.9, 110621.0, 85672.5, 44815.9]
+    x-axis 1 --> 10
+    line [106981.6, 68152.6, 84031.0, 81943.8, 92461.0, 68658.9, 110621.0, 85672.5, 44815.9, 68213.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.1, 1.5, 2.0, 1.2, 1.4, 2.6, 2.0, 1.3, 1.0]
+    x-axis 1 --> 10
+    line [2.1, 1.5, 2.0, 1.2, 1.4, 2.6, 2.0, 1.3, 1.0, 1.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [32130.3, 24615.2, 26060.1, 29804.4, 29026.2, 24983.5, 32204.8, 30284.8, 16199.6]
+    x-axis 1 --> 10
+    line [32130.3, 24615.2, 26060.1, 29804.4, 29026.2, 24983.5, 32204.8, 30284.8, 16199.6, 23782.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [444.3, 312.1, 398.7, 366.4, 398.2, 319.4, 436.1, 383.9, 229.5]
+    x-axis 1 --> 10
+    line [444.3, 312.1, 398.7, 366.4, 398.2, 319.4, 436.1, 383.9, 229.5, 379.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [7886.3, 5951.2, 5651.3, 7005.2, 5975.9, 7062.1, 8617.7, 8532.2, 5649.5]
+    x-axis 1 --> 10
+    line [7886.3, 5951.2, 5651.3, 7005.2, 5975.9, 7062.1, 8617.7, 8532.2, 5649.5, 9220.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [4741.2, 4034.3, 4349.6, 4621.4, 4139.0, 4123.5, 4313.2, 4414.6, 3662.6]
+    x-axis 1 --> 10
+    line [4741.2, 4034.3, 4349.6, 4621.4, 4139.0, 4123.5, 4313.2, 4414.6, 3662.6, 4871.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [39739.3, 28322.1, 30443.5, 40006.1, 31482.7, 34012.1, 37625.7, 40180.3, 27666.7]
+    x-axis 1 --> 10
+    line [39739.3, 28322.1, 30443.5, 40006.1, 31482.7, 34012.1, 37625.7, 40180.3, 27666.7, 41402.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.9, 1.8, 0.9, 1.2, 1.2, 1.5, 1.6, 2.2, 1.1]
+    x-axis 1 --> 10
+    line [0.9, 1.8, 0.9, 1.2, 1.2, 1.5, 1.6, 2.2, 1.1, 2.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [13505.6, 10554.5, 10764.4, 14004.6, 11660.6, 11870.2, 11718.5, 15554.4, 9439.5]
+    x-axis 1 --> 10
+    line [13505.6, 10554.5, 10764.4, 14004.6, 11660.6, 11870.2, 11718.5, 15554.4, 9439.5, 13958.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-identity-churn.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [219.7, 209.5, 176.3, 239.2, 181.0, 215.9, 201.7, 251.4, 170.0]
+    x-axis 1 --> 10
+    line [219.7, 209.5, 176.3, 239.2, 181.0, 215.9, 201.7, 251.4, 170.0, 299.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [21545.6, 16593.9, 19732.0, 18223.0, 20240.0, 20247.5, 22924.0, 16355.8, 11471.5]
+    x-axis 1 --> 10
+    line [21545.6, 16593.9, 19732.0, 18223.0, 20240.0, 20247.5, 22924.0, 16355.8, 11471.5, 16160.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [108357.4, 97604.6, 94554.7, 68774.7, 105463.9, 93079.9, 141371.4, 97070.6, 75809.8]
+    x-axis 1 --> 10
+    line [108357.4, 97604.6, 94554.7, 68774.7, 105463.9, 93079.9, 141371.4, 97070.6, 75809.8, 115760.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [380852.7, 318600.3, 305469.4, 235747.9, 326134.3, 306238.3, 459689.5, 320772.5, 266276.8]
+    x-axis 1 --> 10
+    line [380852.7, 318600.3, 305469.4, 235747.9, 326134.3, 306238.3, 459689.5, 320772.5, 266276.8, 353356.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.1, 1.6, 2.6, 2.0, 2.1, 2.4, 2.5, 1.9, 1.9]
+    x-axis 1 --> 10
+    line [2.1, 1.6, 2.6, 2.0, 2.1, 2.4, 2.5, 1.9, 1.9, 1.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [108117.0, 86268.3, 85563.0, 67830.7, 94100.7, 86092.0, 120225.9, 89686.3, 64820.2]
+    x-axis 1 --> 10
+    line [108117.0, 86268.3, 85563.0, 67830.7, 94100.7, 86092.0, 120225.9, 89686.3, 64820.2, 91815.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [58095.6, 47581.7, 53524.2, 41865.2, 55282.8, 53515.4, 75270.1, 49666.0, 45375.3]
+    x-axis 1 --> 10
+    line [58095.6, 47581.7, 53524.2, 41865.2, 55282.8, 53515.4, 75270.1, 49666.0, 45375.3, 52014.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [12272.4, 8336.9, 9602.7, 10258.2, 8653.9, 8406.2, 9680.7, 8090.7, 5761.9]
+    x-axis 1 --> 10
+    line [12272.4, 8336.9, 9602.7, 10258.2, 8653.9, 8406.2, 9680.7, 8090.7, 5761.9, 9963.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [44369.0, 37505.6, 42657.7, 45583.5, 28770.4, 28986.5, 42367.0, 24956.9, 31209.7]
+    x-axis 1 --> 10
+    line [44369.0, 37505.6, 42657.7, 45583.5, 28770.4, 28986.5, 42367.0, 24956.9, 31209.7, 46001.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [167975.4, 156757.3, 178778.4, 177748.5, 126893.5, 113424.6, 181162.3, 112911.8, 122126.8]
+    x-axis 1 --> 10
+    line [167975.4, 156757.3, 178778.4, 177748.5, 126893.5, 113424.6, 181162.3, 112911.8, 122126.8, 188638.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.9, 2.2, 2.1, 2.1, 1.7, 1.9, 1.8, 1.2, 1.8]
+    x-axis 1 --> 10
+    line [1.9, 2.2, 2.1, 2.1, 1.7, 1.9, 1.8, 1.2, 1.8, 1.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [59586.7, 47559.2, 52936.9, 56323.7, 38112.9, 36462.2, 50783.5, 35120.0, 32081.9]
+    x-axis 1 --> 10
+    line [59586.7, 47559.2, 52936.9, 56323.7, 38112.9, 36462.2, 50783.5, 35120.0, 32081.9, 58868.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [20125.3, 18784.0, 18141.3, 18008.7, 11747.8, 12361.6, 18395.5, 10396.7, 14547.8]
+    x-axis 1 --> 10
+    line [20125.3, 18784.0, 18141.3, 18008.7, 11747.8, 12361.6, 18395.5, 10396.7, 14547.8, 19587.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [7716.5, 5306.9, 5607.2, 6834.3, 6801.6, 4963.2, 7021.8, 6749.8, 3845.0]
+    x-axis 1 --> 10
+    line [7716.5, 5306.9, 5607.2, 6834.3, 6801.6, 4963.2, 7021.8, 6749.8, 3845.0, 5654.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [21813.3, 15408.9, 18680.9, 19246.9, 18054.5, 15531.7, 18377.6, 18232.3, 15250.9]
+    x-axis 1 --> 10
+    line [21813.3, 15408.9, 18680.9, 19246.9, 18054.5, 15531.7, 18377.6, 18232.3, 15250.9, 14932.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [115027.8, 65603.9, 79817.6, 84277.7, 93806.3, 63815.9, 103914.5, 82789.6, 43874.7]
+    x-axis 1 --> 10
+    line [115027.8, 65603.9, 79817.6, 84277.7, 93806.3, 63815.9, 103914.5, 82789.6, 43874.7, 74106.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.9, 1.1, 1.8, 1.3, 1.5, 2.1, 1.6, 1.4, 1.0]
+    x-axis 1 --> 10
+    line [1.9, 1.1, 1.8, 1.3, 1.5, 2.1, 1.6, 1.4, 1.0, 1.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [43725.5, 23670.9, 26073.3, 34292.7, 37507.0, 24831.7, 39093.7, 29794.7, 18041.3]
+    x-axis 1 --> 10
+    line [43725.5, 23670.9, 26073.3, 34292.7, 37507.0, 24831.7, 39093.7, 29794.7, 18041.3, 26790.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-integrated.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [8434.1, 5180.9, 6439.8, 5700.6, 6849.4, 7715.0, 7453.5, 6378.6, 3900.0]
+    x-axis 1 --> 10
+    line [8434.1, 5180.9, 6439.8, 5700.6, 6849.4, 7715.0, 7453.5, 6378.6, 3900.0, 5782.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [68538.4, 64651.8, 71363.8, 67582.7, 73434.2, 71380.0, 78379.9, 82609.6, 51871.2]
+    x-axis 1 --> 10
+    line [68538.4, 64651.8, 71363.8, 67582.7, 73434.2, 71380.0, 78379.9, 82609.6, 51871.2, 90405.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [30533.7, 18067.7, 24857.5, 26173.7, 23390.4, 24799.6, 23235.8, 29010.1, 23223.9]
+    x-axis 1 --> 10
+    line [30533.7, 18067.7, 24857.5, 26173.7, 23390.4, 24799.6, 23235.8, 29010.1, 23223.9, 29647.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [214046.5, 183672.4, 194654.5, 212861.2, 192775.5, 192873.3, 214554.9, 231410.3, 249974.2]
+    x-axis 1 --> 10
+    line [214046.5, 183672.4, 194654.5, 212861.2, 192775.5, 192873.3, 214554.9, 231410.3, 249974.2, 240448.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.7, 2.8, 2.5, 2.4, 2.2, 2.2, 2.3, 2.4, 1.8]
+    x-axis 1 --> 10
+    line [1.7, 2.8, 2.5, 2.4, 2.2, 2.2, 2.3, 2.4, 1.8, 2.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [40959.9, 41895.2, 45104.4, 49642.6, 41875.3, 51074.1, 48188.6, 60751.3, 47473.4]
+    x-axis 1 --> 10
+    line [40959.9, 41895.2, 45104.4, 49642.6, 41875.3, 51074.1, 48188.6, 60751.3, 47473.4, 53103.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [12574.4, 12110.7, 12281.4, 13947.6, 11981.9, 12860.5, 12920.1, 13117.6, 10565.7]
+    x-axis 1 --> 10
+    line [12574.4, 12110.7, 12281.4, 13947.6, 11981.9, 12860.5, 12920.1, 13117.6, 10565.7, 15035.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [25138.0, 29117.1, 26084.3, 27208.0, 22278.1, 23787.1, 29808.1, 29138.5, 20303.2]
+    x-axis 1 --> 10
+    line [25138.0, 29117.1, 26084.3, 27208.0, 22278.1, 23787.1, 29808.1, 29138.5, 20303.2, 30544.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [11042.2, 9049.6, 9356.3, 9991.6, 9867.0, 9457.4, 9871.4, 9456.0, 7316.8]
+    x-axis 1 --> 10
+    line [11042.2, 9049.6, 9356.3, 9991.6, 9867.0, 9457.4, 9871.4, 9456.0, 7316.8, 11920.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [93732.8, 86681.3, 82697.6, 91767.0, 79084.2, 79450.3, 97874.2, 89225.0, 69967.0]
+    x-axis 1 --> 10
+    line [93732.8, 86681.3, 82697.6, 91767.0, 79084.2, 79450.3, 97874.2, 89225.0, 69967.0, 90800.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.4, 2.9, 2.0, 1.6, 1.6, 1.4, 2.6, 2.1, 1.3]
+    x-axis 1 --> 10
+    line [1.4, 2.9, 2.0, 1.6, 1.6, 1.4, 2.6, 2.1, 1.3, 2.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [15319.7, 16098.0, 14467.8, 15851.3, 15552.1, 14989.2, 17287.3, 17698.1, 14813.4]
+    x-axis 1 --> 10
+    line [15319.7, 16098.0, 14467.8, 15851.3, 15552.1, 14989.2, 17287.3, 17698.1, 14813.4, 17442.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [2935.6, 4085.6, 3071.7, 3324.2, 3016.4, 2848.0, 3351.2, 3012.8, 2416.4]
+    x-axis 1 --> 10
+    line [2935.6, 4085.6, 3071.7, 3324.2, 3016.4, 2848.0, 3351.2, 3012.8, 2416.4, 3406.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [11385.0, 12950.9, 11111.7, 7729.0, 12240.9, 9202.2, 10284.2, 10200.8, 10755.1]
+    x-axis 1 --> 10
+    line [11385.0, 12950.9, 11111.7, 7729.0, 12240.9, 9202.2, 10284.2, 10200.8, 10755.1, 10649.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [4668.4, 5256.4, 5871.1, 3177.0, 5191.4, 4624.1, 4375.2, 4411.2, 5474.7]
+    x-axis 1 --> 10
+    line [4668.4, 5256.4, 5871.1, 3177.0, 5191.4, 4624.1, 4375.2, 4411.2, 5474.7, 5439.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [35454.1, 40535.5, 35093.2, 22790.3, 37201.8, 28456.2, 30374.3, 34479.6, 32765.0]
+    x-axis 1 --> 10
+    line [35454.1, 40535.5, 35093.2, 22790.3, 37201.8, 28456.2, 30374.3, 34479.6, 32765.0, 31899.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.8, 1.7, 1.2, 1.1, 2.1, 1.3, 1.0, 1.3, 1.9]
+    x-axis 1 --> 10
+    line [1.8, 1.7, 1.2, 1.1, 2.1, 1.3, 1.0, 1.3, 1.9, 1.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [7724.8, 9185.6, 7616.8, 6113.4, 6830.1, 7611.3, 5970.1, 7807.9, 6430.3]
+    x-axis 1 --> 10
+    line [7724.8, 9185.6, 7616.8, 6113.4, 6830.1, 7611.3, 5970.1, 7807.9, 6430.3, 7391.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-saturated.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1145.7, 1272.3, 1097.5, 826.3, 1385.0, 936.7, 905.0, 1040.6, 1335.5]
+    x-axis 1 --> 10
+    line [1145.7, 1272.3, 1097.5, 826.3, 1385.0, 936.7, 905.0, 1040.6, 1335.5, 1078.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [140397.7, 148326.6, 131611.6, 81796.9, 128068.8, 110792.4, 120091.7, 115033.2, 142741.4]
+    x-axis 1 --> 10
+    line [140397.7, 148326.6, 131611.6, 81796.9, 128068.8, 110792.4, 120091.7, 115033.2, 142741.4, 107475.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [25019.6, 33925.3, 31218.3, 16487.5, 30058.6, 27014.9, 22800.0, 28111.5, 43040.7]
+    x-axis 1 --> 10
+    line [25019.6, 33925.3, 31218.3, 16487.5, 30058.6, 27014.9, 22800.0, 28111.5, 43040.7, 28028.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [373375.2, 386115.4, 369867.2, 235835.5, 339320.5, 315774.3, 298972.9, 337474.9, 367409.2]
+    x-axis 1 --> 10
+    line [373375.2, 386115.4, 369867.2, 235835.5, 339320.5, 315774.3, 298972.9, 337474.9, 367409.2, 344523.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.6, 2.7, 2.1, 1.5, 2.7, 2.6, 2.3, 2.1, 2.7]
+    x-axis 1 --> 10
+    line [2.6, 2.7, 2.1, 1.5, 2.7, 2.6, 2.3, 2.1, 2.7, 2.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [121050.5, 127031.9, 128855.2, 88021.1, 107979.0, 113656.2, 98214.6, 120167.1, 114000.5]
+    x-axis 1 --> 10
+    line [121050.5, 127031.9, 128855.2, 88021.1, 107979.0, 113656.2, 98214.6, 120167.1, 114000.5, 138452.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [15043.8, 16492.8, 13210.1, 9857.1, 13678.4, 12997.9, 12325.1, 12015.8, 14647.4]
+    x-axis 1 --> 10
+    line [15043.8, 16492.8, 13210.1, 9857.1, 13678.4, 12997.9, 12325.1, 12015.8, 14647.4, 13239.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [41078.1, 34277.5, 38519.9, 43347.7, 37716.2, 39812.9, 41452.1, 45530.7, 33196.8]
+    x-axis 1 --> 10
+    line [41078.1, 34277.5, 38519.9, 43347.7, 37716.2, 39812.9, 41452.1, 45530.7, 33196.8, 43821.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [10292.0, 7577.0, 8738.7, 10809.0, 10632.3, 9326.3, 10324.1, 9315.7, 9188.3]
+    x-axis 1 --> 10
+    line [10292.0, 7577.0, 8738.7, 10809.0, 10632.3, 9326.3, 10324.1, 9315.7, 9188.3, 10901.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [127397.4, 84635.3, 108901.3, 131714.8, 109539.2, 116443.4, 129151.3, 139512.7, 96738.0]
+    x-axis 1 --> 10
+    line [127397.4, 84635.3, 108901.3, 131714.8, 109539.2, 116443.4, 129151.3, 139512.7, 96738.0, 146064.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.6, 2.2, 1.8, 1.8, 1.8, 1.6, 2.3, 2.2, 1.5]
+    x-axis 1 --> 10
+    line [1.6, 2.2, 1.8, 1.8, 1.8, 1.6, 2.3, 2.2, 1.5, 2.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [43098.3, 26645.0, 36343.2, 42235.9, 34420.2, 41924.3, 37163.7, 46684.6, 39516.0]
+    x-axis 1 --> 10
+    line [43098.3, 26645.0, 36343.2, 42235.9, 34420.2, 41924.3, 37163.7, 46684.6, 39516.0, 50558.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [3211.8, 2923.8, 3086.8, 3432.1, 3239.7, 3070.4, 3396.0, 3266.0, 2629.4]
+    x-axis 1 --> 10
+    line [3211.8, 2923.8, 3086.8, 3432.1, 3239.7, 3070.4, 3396.0, 3266.0, 2629.4, 3796.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [22636.1, 18106.0, 18715.3, 16105.4, 20259.8, 20051.6, 21434.9, 17635.1, 13678.0]
+    x-axis 1 --> 10
+    line [22636.1, 18106.0, 18715.3, 16105.4, 20259.8, 20051.6, 21434.9, 17635.1, 13678.0, 21459.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [6971.5, 6940.3, 6135.0, 3581.2, 5214.3, 4816.9, 6128.6, 5270.6, 3739.0]
+    x-axis 1 --> 10
+    line [6971.5, 6940.3, 6135.0, 3581.2, 5214.3, 4816.9, 6128.6, 5270.6, 3739.0, 5327.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [70724.6, 62309.9, 61495.9, 50995.3, 70898.9, 62593.0, 68509.7, 63756.5, 51563.1]
+    x-axis 1 --> 10
+    line [70724.6, 62309.9, 61495.9, 50995.3, 70898.9, 62593.0, 68509.7, 63756.5, 51563.1, 72718.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.9, 1.0, 1.6, 1.3, 1.7, 1.7, 1.5, 1.4, 1.9]
+    x-axis 1 --> 10
+    line [1.9, 1.0, 1.6, 1.3, 1.7, 1.7, 1.5, 1.4, 1.9, 1.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [21462.4, 18406.4, 17783.9, 14098.3, 19390.3, 20519.7, 19530.1, 18885.9, 14689.2]
+    x-axis 1 --> 10
+    line [21462.4, 18406.4, 17783.9, 14098.3, 19390.3, 20519.7, 19530.1, 18885.9, 14689.2, 20179.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entities-relevance-sweep.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1468.9, 1088.2, 1098.0, 998.7, 1246.2, 1300.2, 1339.7, 1240.5, 1239.9]
+    x-axis 1 --> 10
+    line [1468.9, 1088.2, 1098.0, 998.7, 1246.2, 1300.2, 1339.7, 1240.5, 1239.9, 1161.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [35492.8, 38602.6, 34853.2, 34503.4, 24137.3, 23042.5, 41104.5, 21301.8, 19847.4]
+    x-axis 1 --> 10
+    line [35492.8, 38602.6, 34853.2, 34503.4, 24137.3, 23042.5, 41104.5, 21301.8, 19847.4, 27501.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [25381.9, 25373.2, 24411.1, 26921.3, 16595.1, 16327.5, 28367.4, 14089.4, 20322.1]
+    x-axis 1 --> 10
+    line [25381.9, 25373.2, 24411.1, 26921.3, 16595.1, 16327.5, 28367.4, 14089.4, 20322.1, 30565.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [109609.2, 119787.4, 107055.1, 109314.0, 70902.7, 70865.9, 118788.3, 78227.1, 76268.7]
+    x-axis 1 --> 10
+    line [109609.2, 119787.4, 107055.1, 109314.0, 70902.7, 70865.9, 118788.3, 78227.1, 76268.7, 101697.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.2, 3.1, 2.5, 1.8, 1.5, 1.4, 2.9, 1.4, 2.2]
+    x-axis 1 --> 10
+    line [2.2, 3.1, 2.5, 1.8, 1.5, 1.4, 2.9, 1.4, 2.2, 2.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [4326.5, 4520.8, 4564.6, 4269.4, 2805.8, 2646.1, 4991.6, 2473.0, 2756.9]
+    x-axis 1 --> 10
+    line [4326.5, 4520.8, 4564.6, 4269.4, 2805.8, 2646.1, 4991.6, 2473.0, 2756.9, 4132.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [14348.5, 15324.6, 15509.0, 13026.3, 10207.1, 10376.6, 17694.5, 9521.0, 10654.3]
+    x-axis 1 --> 10
+    line [14348.5, 15324.6, 15509.0, 13026.3, 10207.1, 10376.6, 17694.5, 9521.0, 10654.3, 13280.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [14055.7, 10898.0, 14228.7, 13100.6, 10595.1, 9615.4, 16129.6, 9109.6, 9748.9]
+    x-axis 1 --> 10
+    line [14055.7, 10898.0, 14228.7, 13100.6, 10595.1, 9615.4, 16129.6, 9109.6, 9748.9, 16280.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [9940.6, 12355.7, 14006.6, 13761.2, 7721.3, 7356.6, 12926.3, 6728.1, 10086.0]
+    x-axis 1 --> 10
+    line [9940.6, 12355.7, 14006.6, 13761.2, 7721.3, 7356.6, 12926.3, 6728.1, 10086.0, 14427.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [47881.0, 46492.0, 47396.1, 44780.0, 29172.0, 30652.3, 58713.1, 29973.7, 32889.5]
+    x-axis 1 --> 10
+    line [47881.0, 46492.0, 47396.1, 44780.0, 29172.0, 30652.3, 58713.1, 29973.7, 32889.5, 45544.1]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.8, 1.7, 1.6, 1.3, 1.3, 1.3, 2.3, 1.2, 1.7]
+    x-axis 1 --> 10
+    line [1.8, 1.7, 1.6, 1.3, 1.3, 1.3, 2.3, 1.2, 1.7, 1.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [2208.7, 1616.4, 2008.0, 1870.3, 1496.1, 1364.1, 2247.1, 1331.7, 1527.9]
+    x-axis 1 --> 10
+    line [2208.7, 1616.4, 2008.0, 1870.3, 1496.1, 1364.1, 2247.1, 1331.7, 1527.9, 2441.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [4892.3, 4018.5, 4929.6, 4478.3, 3532.1, 3350.4, 5681.5, 3282.0, 3813.0]
+    x-axis 1 --> 10
+    line [4892.3, 4018.5, 4929.6, 4478.3, 3532.1, 3350.4, 5681.5, 3282.0, 3813.0, 4977.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [5473.9, 4110.7, 5427.5, 4373.5, 5080.1, 2794.1, 3971.5, 5411.9, 5539.8]
+    x-axis 1 --> 10
+    line [5473.9, 4110.7, 5427.5, 4373.5, 5080.1, 2794.1, 3971.5, 5411.9, 5539.8, 3390.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [4287.2, 4624.6, 4364.6, 3852.2, 4096.7, 2347.0, 3052.0, 5305.3, 3855.4]
+    x-axis 1 --> 10
+    line [4287.2, 4624.6, 4364.6, 3852.2, 4096.7, 2347.0, 3052.0, 5305.3, 3855.4, 3142.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [19123.3, 18176.0, 18997.5, 15044.3, 18674.9, 10296.6, 11828.3, 25871.3, 16023.7]
+    x-axis 1 --> 10
+    line [19123.3, 18176.0, 18997.5, 15044.3, 18674.9, 10296.6, 11828.3, 25871.3, 16023.7, 11350.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.9, 1.2, 1.3, 0.7, 0.9, 0.6, 1.0, 1.6, 0.8]
+    x-axis 1 --> 10
+    line [0.9, 1.2, 1.3, 0.7, 0.9, 0.6, 1.0, 1.6, 0.8, 1.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [863.8, 726.5, 899.3, 732.0, 872.4, 451.8, 601.4, 930.9, 897.9]
+    x-axis 1 --> 10
+    line [863.8, 726.5, 899.3, 732.0, 872.4, 451.8, 601.4, 930.9, 897.9, 621.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels-sparse.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1391.5, 1238.5, 1467.3, 1201.7, 1425.7, 756.6, 1029.0, 1600.8, 1324.2]
+    x-axis 1 --> 10
+    line [1391.5, 1238.5, 1467.3, 1201.7, 1425.7, 756.6, 1029.0, 1600.8, 1324.2, 1035.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [35946.3, 27146.4, 29329.0, 24353.0, 34556.2, 32586.3, 33747.3, 32011.2, 20886.4]
+    x-axis 1 --> 10
+    line [35946.3, 27146.4, 29329.0, 24353.0, 34556.2, 32586.3, 33747.3, 32011.2, 20886.4, 30871.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [28235.2, 27816.7, 22586.1, 16003.2, 22804.4, 22148.9, 28127.8, 25633.8, 17335.6]
+    x-axis 1 --> 10
+    line [28235.2, 27816.7, 22586.1, 16003.2, 22804.4, 22148.9, 28127.8, 25633.8, 17335.6, 24441.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [154106.7, 124071.9, 108745.5, 95561.3, 141698.7, 121327.6, 130563.8, 130880.1, 92110.6]
+    x-axis 1 --> 10
+    line [154106.7, 124071.9, 108745.5, 95561.3, 141698.7, 121327.6, 130563.8, 130880.1, 92110.6, 135238.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.4, 1.6, 1.9, 1.6, 1.9, 2.4, 2.3, 1.7, 1.8]
+    x-axis 1 --> 10
+    line [2.4, 1.6, 1.9, 1.6, 1.9, 2.4, 2.3, 1.7, 1.8, 1.8]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [34056.0, 30224.5, 21788.0, 18348.1, 31071.1, 23273.5, 30383.3, 32338.2, 16582.1]
+    x-axis 1 --> 10
+    line [34056.0, 30224.5, 21788.0, 18348.1, 31071.1, 23273.5, 30383.3, 32338.2, 16582.1, 34078.2]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [14673.6, 12207.9, 13021.1, 10238.6, 13451.5, 13453.2, 14106.0, 12808.8, 9885.0]
+    x-axis 1 --> 10
+    line [14673.6, 12207.9, 13021.1, 10238.6, 13451.5, 13453.2, 14106.0, 12808.8, 9885.0, 14057.4]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [17732.3, 15097.1, 15259.6, 16394.6, 10029.1, 10659.1, 17995.6, 10055.5, 9079.7]
+    x-axis 1 --> 10
+    line [17732.3, 15097.1, 15259.6, 16394.6, 10029.1, 10659.1, 17995.6, 10055.5, 9079.7, 15332.3]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [16897.1, 13038.8, 15023.8, 14164.7, 7750.0, 9261.3, 15435.3, 7812.5, 10411.6]
+    x-axis 1 --> 10
+    line [16897.1, 13038.8, 15023.8, 14164.7, 7750.0, 9261.3, 15435.3, 7812.5, 10411.6, 12426.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [71479.3, 68708.5, 64235.0, 74282.3, 43773.9, 46093.9, 75700.0, 43117.2, 42662.9]
+    x-axis 1 --> 10
+    line [71479.3, 68708.5, 64235.0, 74282.3, 43773.9, 46093.9, 75700.0, 43117.2, 42662.9, 70169.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.2, 2.4, 1.8, 1.9, 1.3, 1.4, 2.6, 1.4, 1.6]
+    x-axis 1 --> 10
+    line [2.2, 2.4, 1.8, 1.9, 1.3, 1.4, 2.6, 1.4, 1.6, 1.5]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [18561.6, 12725.0, 14855.1, 17039.3, 7377.7, 7528.4, 16405.0, 7597.7, 7226.8]
+    x-axis 1 --> 10
+    line [18561.6, 12725.0, 14855.1, 17039.3, 7377.7, 7528.4, 16405.0, 7597.7, 7226.8, 16786.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [5599.3, 5261.8, 5232.4, 5032.5, 3577.1, 3634.9, 5979.0, 3558.5, 3631.7]
+    x-axis 1 --> 10
+    line [5599.3, 5261.8, 5232.4, 5032.5, 3577.1, 3634.9, 5979.0, 3558.5, 3631.7, 5233.0]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [5689.1, 5080.1, 4394.3, 3609.1, 5867.0, 4192.7, 5202.2, 5758.3, 3541.0]
+    x-axis 1 --> 10
+    line [5689.1, 5080.1, 4394.3, 3609.1, 5867.0, 4192.7, 5202.2, 5758.3, 3541.0, 5417.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [5193.7, 4689.2, 4341.1, 3796.9, 4646.5, 4812.1, 5277.3, 4951.3, 3532.3]
+    x-axis 1 --> 10
+    line [5193.7, 4689.2, 4341.1, 3796.9, 4646.5, 4812.1, 5277.3, 4951.3, 3532.3, 4693.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [26376.9, 24044.1, 20707.4, 16214.0, 24178.2, 19091.1, 22931.7, 25612.6, 20879.9]
+    x-axis 1 --> 10
+    line [26376.9, 24044.1, 20707.4, 16214.0, 24178.2, 19091.1, 22931.7, 25612.6, 20879.9, 25447.9]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.2, 0.8, 1.2, 1.1, 1.1, 1.4, 1.0, 1.0, 0.8]
+    x-axis 1 --> 10
+    line [1.2, 0.8, 1.2, 1.1, 1.1, 1.4, 1.0, 1.0, 0.8, 0.7]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [6834.0, 6284.3, 4505.0, 3461.8, 6410.6, 4320.5, 5518.6, 6885.5, 3442.8]
+    x-axis 1 --> 10
+    line [6834.0, 6284.3, 4505.0, 3461.8, 6410.6, 4320.5, 5518.6, 6885.5, 3442.8, 7090.6]
 ```
 
 ```mermaid
 xychart-beta
     title "entity-labels.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1516.4, 1367.4, 1346.2, 1065.7, 1469.7, 1322.9, 1476.4, 1526.6, 1087.5]
+    x-axis 1 --> 10
+    line [1516.4, 1367.4, 1346.2, 1065.7, 1469.7, 1322.9, 1476.4, 1526.6, 1087.5, 1474.1]
 ```
 
 ```mermaid
 xychart-beta
     title "events/compose (median µs)"
-    x-axis 1 --> 9
-    line [12197.4, 14827.2, 11431.8, 11755.4, 10694.2, 9409.2, 12911.1, 12230.3, 9484.8]
+    x-axis 1 --> 10
+    line [12197.4, 14827.2, 11431.8, 11755.4, 10694.2, 9409.2, 12911.1, 12230.3, 9484.8, 12908.9]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [8488.5, 5878.7, 7025.5, 8978.6, 7100.4, 7491.7, 8692.7, 8773.8, 6314.5]
+    x-axis 1 --> 10
+    line [8488.5, 5878.7, 7025.5, 8978.6, 7100.4, 7491.7, 8692.7, 8773.8, 6314.5, 7825.5]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [19992.7, 17445.9, 18918.7, 20856.9, 16661.2, 16224.7, 19953.6, 20314.6, 16771.4]
+    x-axis 1 --> 10
+    line [19992.7, 17445.9, 18918.7, 20856.9, 16661.2, 16224.7, 19953.6, 20314.6, 16771.4, 20497.8]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [33878.1, 35074.4, 30162.2, 36223.4, 31923.4, 30405.2, 40319.2, 36442.9, 26475.8]
+    x-axis 1 --> 10
+    line [33878.1, 35074.4, 30162.2, 36223.4, 31923.4, 30405.2, 40319.2, 36442.9, 26475.8, 35574.1]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.9, 1.9, 1.0, 1.2, 1.0, 1.4, 2.6, 2.5, 1.3]
+    x-axis 1 --> 10
+    line [0.9, 1.9, 1.0, 1.2, 1.0, 1.4, 2.6, 2.5, 1.3, 2.2]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [217.2, 231.3, 192.3, 232.7, 187.9, 203.0, 278.5, 260.0, 168.0]
+    x-axis 1 --> 10
+    line [217.2, 231.3, 192.3, 232.7, 187.9, 203.0, 278.5, 260.0, 168.0, 248.6]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [2387.5, 2847.7, 2186.6, 2630.9, 2126.2, 2564.0, 3529.4, 2851.9, 2047.2]
+    x-axis 1 --> 10
+    line [2387.5, 2847.7, 2186.6, 2630.9, 2126.2, 2564.0, 3529.4, 2851.9, 2047.2, 3050.4]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [3280.9, 4437.2, 4088.1, 2196.9, 3941.0, 2700.9, 3426.7, 3708.3, 3603.9]
+    x-axis 1 --> 10
+    line [3280.9, 4437.2, 4088.1, 2196.9, 3941.0, 2700.9, 3426.7, 3708.3, 3603.9, 2918.6]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [7897.4, 8389.0, 8199.7, 4577.1, 7277.8, 5385.1, 7190.2, 6307.6, 6791.3]
+    x-axis 1 --> 10
+    line [7897.4, 8389.0, 8199.7, 4577.1, 7277.8, 5385.1, 7190.2, 6307.6, 6791.3, 7033.9]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [15822.8, 17748.2, 17092.5, 12308.3, 15882.3, 14572.6, 14975.1, 15250.9, 14559.8]
+    x-axis 1 --> 10
+    line [15822.8, 17748.2, 17092.5, 12308.3, 15882.3, 14572.6, 14975.1, 15250.9, 14559.8, 14141.4]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.4, 1.0, 0.7, 1.2, 1.7, 1.1, 0.8, 1.1, 0.9]
+    x-axis 1 --> 10
+    line [1.4, 1.0, 0.7, 1.2, 1.7, 1.1, 0.8, 1.1, 0.9, 1.0]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [189.5, 217.6, 195.6, 129.9, 247.9, 152.7, 175.9, 182.1, 187.0]
+    x-axis 1 --> 10
+    line [189.5, 217.6, 195.6, 129.9, 247.9, 152.7, 175.9, 182.1, 187.0, 186.0]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1237.9, 1247.6, 1095.5, 832.6, 1525.5, 994.3, 966.8, 1149.9, 1145.5]
+    x-axis 1 --> 10
+    line [1237.9, 1247.6, 1095.5, 832.6, 1525.5, 994.3, 966.8, 1149.9, 1145.5, 1009.4]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [1527.7, 1183.3, 1470.7, 1150.7, 1461.5, 698.4, 776.7, 1633.6, 1447.4]
+    x-axis 1 --> 10
+    line [1527.7, 1183.3, 1470.7, 1150.7, 1461.5, 698.4, 776.7, 1633.6, 1447.4, 791.0]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [2017.3, 1670.7, 2283.9, 2199.8, 1775.2, 891.8, 1518.6, 2503.4, 1989.1]
+    x-axis 1 --> 10
+    line [2017.3, 1670.7, 2283.9, 2199.8, 1775.2, 891.8, 1518.6, 2503.4, 1989.1, 1707.8]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [5005.1, 3727.9, 4751.2, 4012.8, 4772.8, 2439.8, 3036.5, 6770.2, 5148.2]
+    x-axis 1 --> 10
+    line [5005.1, 3727.9, 4751.2, 4012.8, 4772.8, 2439.8, 3036.5, 6770.2, 5148.2, 3793.8]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [0.6, 0.5, 0.7, 0.6, 0.6, 0.4, 0.6, 0.8, 0.6]
+    x-axis 1 --> 10
+    line [0.6, 0.5, 0.7, 0.6, 0.6, 0.4, 0.6, 0.8, 0.6, 0.5]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [192.2, 151.9, 195.4, 169.3, 193.7, 101.2, 118.4, 208.1, 186.1]
+    x-axis 1 --> 10
+    line [192.2, 151.9, 195.4, 169.3, 193.7, 101.2, 118.4, 208.1, 186.1, 135.7]
 ```
 
 ```mermaid
 xychart-beta
     title "inspector.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [405.5, 357.7, 409.6, 379.3, 410.0, 212.0, 253.8, 490.2, 396.4]
+    x-axis 1 --> 10
+    line [405.5, 357.7, 409.6, 379.3, 410.0, 212.0, 253.8, 490.2, 396.4, 279.2]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-append/compose (median µs)"
-    x-axis 1 --> 9
-    line [1388.4, 1121.1, 1165.5, 1246.5, 744.6, 738.8, 1188.8, 733.7, 622.5]
+    x-axis 1 --> 10
+    line [1388.4, 1121.1, 1165.5, 1246.5, 744.6, 738.8, 1188.8, 733.7, 622.5, 1248.9]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-insert/compose (median µs)"
-    x-axis 1 --> 9
-    line [2947.2, 2067.9, 2230.9, 2757.4, 2776.5, 1481.1, 3074.2, 2607.8, 1226.7]
+    x-axis 1 --> 10
+    line [2947.2, 2067.9, 2230.9, 2757.4, 2776.5, 1481.1, 3074.2, 2607.8, 1226.7, 2050.5]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-prepend/compose (median µs)"
-    x-axis 1 --> 9
-    line [4310.0, 2715.8, 3384.8, 4196.1, 3253.8, 3135.6, 3399.0, 3640.3, 2697.1]
+    x-axis 1 --> 10
+    line [4310.0, 2715.8, 3384.8, 4196.1, 3253.8, 3135.6, 3399.0, 3640.3, 2697.1, 3350.1]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-remove/compose (median µs)"
-    x-axis 1 --> 9
-    line [2195.4, 2629.4, 2645.7, 1597.5, 2154.0, 1854.7, 2026.9, 2219.4, 2301.7]
+    x-axis 1 --> 10
+    line [2195.4, 2629.4, 2645.7, 1597.5, 2154.0, 1854.7, 2026.9, 2219.4, 2301.7, 1904.9]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-replace/compose (median µs)"
-    x-axis 1 --> 9
-    line [62427.3, 55411.9, 59007.2, 55268.0, 37452.3, 32142.3, 62668.7, 33768.6, 40673.4]
+    x-axis 1 --> 10
+    line [62427.3, 55411.9, 59007.2, 55268.0, 37452.3, 32142.3, 62668.7, 33768.6, 40673.4, 53718.6]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-reverse/compose (median µs)"
-    x-axis 1 --> 9
-    line [3260.2, 2310.3, 2308.4, 2998.5, 3130.1, 1485.3, 3235.9, 2932.9, 1326.6]
+    x-axis 1 --> 10
+    line [3260.2, 2310.3, 2308.4, 2998.5, 3130.1, 1485.3, 3235.9, 2932.9, 1326.6, 2500.6]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-rotate/compose (median µs)"
-    x-axis 1 --> 9
-    line [3123.4, 2426.1, 3070.7, 3075.5, 1510.8, 1573.2, 3147.9, 1525.8, 1482.9]
+    x-axis 1 --> 10
+    line [3123.4, 2426.1, 3070.7, 3075.5, 1510.8, 1573.2, 3147.9, 1525.8, 1482.9, 3237.4]
 ```
 
 ```mermaid
 xychart-beta
     title "keyed-shuffle/compose (median µs)"
-    x-axis 1 --> 9
-    line [3153.5, 2368.2, 3156.9, 2493.3, 3173.9, 1400.1, 1649.3, 3199.9, 3188.1]
+    x-axis 1 --> 10
+    line [3153.5, 2368.2, 3156.9, 2493.3, 3173.9, 1400.1, 1649.3, 3199.9, 3188.1, 1757.5]
 ```
 
 ```mermaid
 xychart-beta
     title "mount-cycles/compose (median µs)"
-    x-axis 1 --> 9
-    line [23507.6, 25502.7, 24268.1, 23925.0, 13826.7, 14572.5, 25590.7, 14248.0, 15811.2]
+    x-axis 1 --> 10
+    line [23507.6, 25502.7, 24268.1, 23925.0, 13826.7, 14572.5, 25590.7, 14248.0, 15811.2, 24995.5]
 ```
 
 ```mermaid
 xychart-beta
     title "mount-dispose/compose (median µs)"
-    x-axis 1 --> 9
-    line [8589.5, 10063.8, 8321.7, 5755.2, 9096.4, 7092.4, 7164.7, 8993.5, 7799.8]
+    x-axis 1 --> 10
+    line [8589.5, 10063.8, 8321.7, 5755.2, 9096.4, 7092.4, 7164.7, 8993.5, 7799.8, 8077.9]
 ```
 
 ```mermaid
 xychart-beta
     title "ordered-window-scroll/compose (median µs)"
-    x-axis 1 --> 9
-    line [210.1, 255.9, 233.8, 154.5, 199.1, 177.5, 201.3, 216.7, 204.0]
+    x-axis 1 --> 10
+    line [210.1, 255.9, 233.8, 154.5, 199.1, 177.5, 201.3, 216.7, 204.0, 205.8]
 ```
 
 ```mermaid
 xychart-beta
     title "projection-keyed-append-500/compose (median µs)"
-    x-axis 1 --> 9
-    line [12737.8, 7972.3, 14040.4, 8399.4, 13018.7, 5247.9, 6383.3, 13633.2, 13616.4]
+    x-axis 1 --> 10
+    line [12737.8, 7972.3, 14040.4, 8399.4, 13018.7, 5247.9, 6383.3, 13633.2, 13616.4, 6602.1]
 ```
 
 ```mermaid
 xychart-beta
     title "projection-observe-100/compose (median µs)"
-    x-axis 1 --> 9
-    line [1114.2, 1418.0, 1237.9, 833.8, 1092.2, 1052.3, 1089.5, 1148.0, 1098.7]
+    x-axis 1 --> 10
+    line [1114.2, 1418.0, 1237.9, 833.8, 1092.2, 1052.3, 1089.5, 1148.0, 1098.7, 1094.7]
 ```
 
 ```mermaid
 xychart-beta
     title "projection-selection-500/compose (median µs)"
-    x-axis 1 --> 9
-    line [1383.2, 1315.4, 1053.7, 814.1, 1357.6, 1058.8, 1418.8, 1356.6, 820.1]
+    x-axis 1 --> 10
+    line [1383.2, 1315.4, 1053.7, 814.1, 1357.6, 1058.8, 1418.8, 1356.6, 820.1, 1318.4]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [30587.6, 27153.8, 21618.8, 17819.1, 28569.3, 24469.7, 28649.9, 26806.0, 19824.0]
+    x-axis 1 --> 10
+    line [30587.6, 27153.8, 21618.8, 17819.1, 28569.3, 24469.7, 28649.9, 26806.0, 19824.0, 26574.6]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [10856.9, 10168.8, 11266.7, 7203.0, 9615.5, 9452.7, 11996.0, 11139.8, 7911.9]
+    x-axis 1 --> 10
+    line [10856.9, 10168.8, 11266.7, 7203.0, 9615.5, 9452.7, 11996.0, 11139.8, 7911.9, 13135.6]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [220548.6, 195202.9, 178735.2, 150158.9, 213045.7, 183380.8, 222317.7, 218259.9, 137429.5]
+    x-axis 1 --> 10
+    line [220548.6, 195202.9, 178735.2, 150158.9, 213045.7, 183380.8, 222317.7, 218259.9, 137429.5, 217825.9]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.1, 1.5, 2.3, 1.5, 1.8, 2.2, 2.5, 1.8, 1.9]
+    x-axis 1 --> 10
+    line [2.1, 1.5, 2.3, 1.5, 1.8, 2.2, 2.5, 1.8, 1.9, 1.6]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [95344.4, 86399.7, 78517.3, 57748.3, 88680.4, 76654.9, 96394.3, 89174.8, 56957.7]
+    x-axis 1 --> 10
+    line [95344.4, 86399.7, 78517.3, 57748.3, 88680.4, 76654.9, 96394.3, 89174.8, 56957.7, 89987.2]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1440.2, 1108.3, 1017.0, 945.1, 1329.3, 1011.4, 1375.3, 1277.9, 925.9]
+    x-axis 1 --> 10
+    line [1440.2, 1108.3, 1017.0, 945.1, 1329.3, 1011.4, 1375.3, 1277.9, 925.9, 1163.8]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [28331.7, 29194.4, 23898.9, 15283.2, 21304.2, 27141.7, 20660.3, 27129.4, 26377.9]
+    x-axis 1 --> 10
+    line [28331.7, 29194.4, 23898.9, 15283.2, 21304.2, 27141.7, 20660.3, 27129.4, 26377.9, 25169.3]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [5033.3, 5556.1, 7082.4, 4225.2, 5750.3, 4326.7, 5916.9, 4726.0, 5097.7]
+    x-axis 1 --> 10
+    line [5033.3, 5556.1, 7082.4, 4225.2, 5750.3, 4326.7, 5916.9, 4726.0, 5097.7, 4866.7]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [164944.4, 199293.7, 189399.8, 118589.2, 158304.3, 150997.5, 164263.5, 183755.3, 164704.1]
+    x-axis 1 --> 10
+    line [164944.4, 199293.7, 189399.8, 118589.2, 158304.3, 150997.5, 164263.5, 183755.3, 164704.1, 166424.4]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.3, 2.2, 1.5, 1.3, 2.2, 1.9, 2.0, 1.8, 2.3]
+    x-axis 1 --> 10
+    line [2.3, 2.2, 1.5, 1.3, 2.2, 1.9, 2.0, 1.8, 2.3, 1.9]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [78144.2, 91648.4, 90392.9, 57216.1, 74792.3, 67475.3, 75554.7, 88334.2, 74124.9]
+    x-axis 1 --> 10
+    line [78144.2, 91648.4, 90392.9, 57216.1, 74792.3, 67475.3, 75554.7, 88334.2, 74124.9, 74004.7]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1131.9, 1340.4, 1154.4, 679.0, 1138.3, 947.0, 1037.0, 1072.9, 1369.2]
+    x-axis 1 --> 10
+    line [1131.9, 1340.4, 1154.4, 679.0, 1138.3, 947.0, 1037.0, 1072.9, 1369.2, 1073.2]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [23453.3, 21799.1, 18220.6, 12056.4, 18087.1, 17677.8, 21557.9, 21229.7, 14161.7]
+    x-axis 1 --> 10
+    line [23453.3, 21799.1, 18220.6, 12056.4, 18087.1, 17677.8, 21557.9, 21229.7, 14161.7, 21613.4]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [3916.3, 3552.1, 3471.8, 3619.8, 5195.7, 4532.1, 4205.6, 3559.9, 2645.5]
+    x-axis 1 --> 10
+    line [3916.3, 3552.1, 3471.8, 3619.8, 5195.7, 4532.1, 4205.6, 3559.9, 2645.5, 3776.2]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [157341.3, 144619.5, 120989.0, 101507.4, 150427.7, 121616.2, 159568.7, 150116.0, 96330.6]
+    x-axis 1 --> 10
+    line [157341.3, 144619.5, 120989.0, 101507.4, 150427.7, 121616.2, 159568.7, 150116.0, 96330.6, 149562.3]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.6, 1.1, 1.6, 1.3, 1.5, 1.9, 1.7, 1.2, 1.2]
+    x-axis 1 --> 10
+    line [1.6, 1.1, 1.6, 1.3, 1.5, 1.9, 1.7, 1.2, 1.2, 1.1]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [68137.6, 66827.8, 52448.9, 42684.5, 69240.1, 53603.3, 69214.3, 66777.2, 43704.8]
+    x-axis 1 --> 10
+    line [68137.6, 66827.8, 52448.9, 42684.5, 69240.1, 53603.3, 69214.3, 66777.2, 43704.8, 67379.3]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-2d.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1127.7, 851.7, 786.2, 667.7, 1018.8, 850.2, 1105.7, 917.5, 635.0]
+    x-axis 1 --> 10
+    line [1127.7, 851.7, 786.2, 667.7, 1018.8, 850.2, 1105.7, 917.5, 635.0, 931.6]
 ```
 
 ```mermaid
 xychart-beta
     title "scene-3d/compose (median µs)"
-    x-axis 1 --> 9
-    line [9311.5, 7812.6, 5289.2, 4995.3, 8422.7, 5446.8, 7863.9, 8126.7, 5398.0]
+    x-axis 1 --> 10
+    line [9311.5, 7812.6, 5289.2, 4995.3, 8422.7, 5446.8, 7863.9, 8126.7, 5398.0, 8347.6]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [150273.0, 112911.0, 121416.5, 93176.6, 92457.5, 109726.5, 123348.4, 115901.9, 103908.8]
+    x-axis 1 --> 10
+    line [150273.0, 112911.0, 121416.5, 93176.6, 92457.5, 109726.5, 123348.4, 115901.9, 103908.8, 132788.1]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [4.7, 4.1, 5.3, 4.0, 5.0, 4.4, 5.3, 4.3, 4.9]
+    x-axis 1 --> 10
+    line [4.7, 4.1, 5.3, 4.0, 5.0, 4.4, 5.3, 4.3, 4.9, 4.2]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [372778.1, 373769.6, 336406.2, 234608.4, 336859.0, 355456.5, 406289.8, 307174.1, 350001.0]
+    x-axis 1 --> 10
+    line [372778.1, 373769.6, 336406.2, 234608.4, 336859.0, 355456.5, 406289.8, 307174.1, 350001.0, 310670.4]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.2, 2.0, 2.6, 2.3, 2.3, 2.8, 2.8, 2.1, 2.7]
+    x-axis 1 --> 10
+    line [2.2, 2.0, 2.6, 2.3, 2.3, 2.8, 2.8, 2.1, 2.7, 2.2]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [195514.6, 187714.9, 176753.5, 161930.8, 213758.4, 208260.8, 230123.5, 185351.1, 176780.3]
+    x-axis 1 --> 10
+    line [195514.6, 187714.9, 176753.5, 161930.8, 213758.4, 208260.8, 230123.5, 185351.1, 176780.3, 185920.8]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [2.7, 2.2, 2.6, 2.0, 2.3, 2.7, 3.1, 2.3, 2.9]
+    x-axis 1 --> 10
+    line [2.7, 2.2, 2.6, 2.0, 2.3, 2.7, 3.1, 2.3, 2.9, 2.1]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [47787.7, 38098.6, 35356.9, 27495.4, 40907.3, 39896.1, 65219.2, 51444.2, 32242.0]
+    x-axis 1 --> 10
+    line [47787.7, 38098.6, 35356.9, 27495.4, 40907.3, 39896.1, 65219.2, 51444.2, 32242.0, 51050.6]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [4.7, 3.8, 4.3, 3.0, 4.1, 4.8, 6.2, 3.9, 4.2]
+    x-axis 1 --> 10
+    line [4.7, 3.8, 4.3, 3.0, 4.1, 4.8, 6.2, 3.9, 4.2, 4.2]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [137328.3, 128306.1, 108640.8, 93306.7, 132590.1, 125910.7, 154603.6, 133705.4, 125638.3]
+    x-axis 1 --> 10
+    line [137328.3, 128306.1, 108640.8, 93306.7, 132590.1, 125910.7, 154603.6, 133705.4, 125638.3, 141725.0]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.1, 1.9, 2.1, 1.5, 1.7, 2.2, 2.6, 1.8, 2.0]
+    x-axis 1 --> 10
+    line [2.1, 1.9, 2.1, 1.5, 1.7, 2.2, 2.6, 1.8, 2.0, 1.7]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [73648.7, 75887.3, 69815.8, 56668.8, 76011.0, 71612.1, 78355.2, 67084.8, 64084.7]
+    x-axis 1 --> 10
+    line [73648.7, 75887.3, 69815.8, 56668.8, 76011.0, 71612.1, 78355.2, 67084.8, 64084.7, 67819.5]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [2.2, 1.9, 2.3, 1.5, 1.8, 2.4, 2.7, 2.0, 2.0]
+    x-axis 1 --> 10
+    line [2.2, 1.9, 2.3, 1.5, 1.8, 2.4, 2.7, 2.0, 2.0, 1.8]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [11026.1, 16918.2, 15521.5, 9797.7, 9508.7, 9134.8, 13712.0, 12983.7, 15066.2]
+    x-axis 1 --> 10
+    line [11026.1, 16918.2, 15521.5, 9797.7, 9508.7, 9134.8, 13712.0, 12983.7, 15066.2, 12165.5]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [3.4, 4.1, 3.8, 2.1, 4.3, 2.5, 4.1, 2.6, 4.1]
+    x-axis 1 --> 10
+    line [3.4, 4.1, 3.8, 2.1, 4.3, 2.5, 4.1, 2.6, 4.1, 2.9]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [38312.0, 43711.1, 41478.9, 27276.0, 35788.9, 36953.9, 35829.3, 38013.5, 36344.3]
+    x-axis 1 --> 10
+    line [38312.0, 43711.1, 41478.9, 27276.0, 35788.9, 36953.9, 35829.3, 38013.5, 36344.3, 36905.6]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.6, 2.3, 1.4, 1.0, 1.9, 1.1, 1.7, 1.4, 1.4]
+    x-axis 1 --> 10
+    line [1.6, 2.3, 1.4, 1.0, 1.9, 1.1, 1.7, 1.4, 1.4, 1.1]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [22879.8, 21158.9, 20669.5, 11234.5, 19247.9, 17048.0, 20987.0, 19918.4, 17534.1]
+    x-axis 1 --> 10
+    line [22879.8, 21158.9, 20669.5, 11234.5, 19247.9, 17048.0, 20987.0, 19918.4, 17534.1, 17975.5]
 ```
 
 ```mermaid
 xychart-beta
     title "session-cycle.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [1.6, 2.2, 1.3, 1.1, 1.7, 1.0, 1.5, 1.3, 1.4]
+    x-axis 1 --> 10
+    line [1.6, 2.2, 1.3, 1.1, 1.7, 1.0, 1.5, 1.3, 1.4, 1.3]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [144191.5, 140514.2, 134485.0, 130261.5, 89013.0, 82147.5, 141527.3, 85178.7, 93054.5]
+    x-axis 1 --> 10
+    line [144191.5, 140514.2, 134485.0, 130261.5, 89013.0, 82147.5, 141527.3, 85178.7, 93054.5, 145530.4]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [11248.1, 10707.8, 10302.5, 10359.6, 6592.8, 7093.9, 10933.7, 6606.9, 8681.5]
+    x-axis 1 --> 10
+    line [11248.1, 10707.8, 10302.5, 10359.6, 6592.8, 7093.9, 10933.7, 6606.9, 8681.5, 13599.3]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [260366.7, 236326.5, 235406.5, 250096.9, 168151.4, 169761.0, 242563.8, 152194.7, 166721.8]
+    x-axis 1 --> 10
+    line [260366.7, 236326.5, 235406.5, 250096.9, 168151.4, 169761.0, 242563.8, 152194.7, 166721.8, 257583.5]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.2, 2.7, 2.7, 1.9, 1.6, 1.4, 2.6, 1.7, 2.5]
+    x-axis 1 --> 10
+    line [2.2, 2.7, 2.7, 1.9, 1.6, 1.4, 2.6, 1.7, 2.5, 2.1]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [59382.1, 47163.0, 56325.0, 59974.6, 36771.8, 36674.9, 57452.2, 36385.9, 37691.9]
+    x-axis 1 --> 10
+    line [59382.1, 47163.0, 56325.0, 59974.6, 36771.8, 36674.9, 57452.2, 36385.9, 37691.9, 61528.7]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [4749.9, 5546.4, 3865.7, 3720.6, 3017.4, 2854.3, 4670.2, 2813.0, 3153.2]
+    x-axis 1 --> 10
+    line [4749.9, 5546.4, 3865.7, 3720.6, 3017.4, 2854.3, 4670.2, 2813.0, 3153.2, 4760.8]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [34412.2, 36085.4, 37382.1, 20706.1, 32140.0, 26623.2, 30774.8, 32361.7, 33242.0]
+    x-axis 1 --> 10
+    line [34412.2, 36085.4, 37382.1, 20706.1, 32140.0, 26623.2, 30774.8, 32361.7, 33242.0, 29099.6]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [4669.2, 3198.3, 3252.0, 1930.5, 2902.6, 2928.7, 3946.7, 4051.5, 3081.4]
+    x-axis 1 --> 10
+    line [4669.2, 3198.3, 3252.0, 1930.5, 2902.6, 2928.7, 3946.7, 4051.5, 3081.4, 3046.3]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [68108.7, 71660.9, 75806.4, 42217.4, 62298.3, 61281.9, 53695.7, 64546.5, 62570.4]
+    x-axis 1 --> 10
+    line [68108.7, 71660.9, 75806.4, 42217.4, 62298.3, 61281.9, 53695.7, 64546.5, 62570.4, 60368.7]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.1, 1.9, 1.4, 1.1, 2.0, 1.3, 1.7, 1.7, 1.9]
+    x-axis 1 --> 10
+    line [2.1, 1.9, 1.4, 1.1, 2.0, 1.3, 1.7, 1.7, 1.9, 1.2]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [18186.3, 18219.7, 19870.3, 12513.3, 15413.1, 15726.8, 15680.2, 16890.0, 14603.6]
+    x-axis 1 --> 10
+    line [18186.3, 18219.7, 19870.3, 12513.3, 15413.1, 15726.8, 15680.2, 16890.0, 14603.6, 17704.5]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [905.4, 849.6, 808.8, 547.8, 794.9, 654.1, 763.5, 860.5, 791.5]
+    x-axis 1 --> 10
+    line [905.4, 849.6, 808.8, 547.8, 794.9, 654.1, 763.5, 860.5, 791.5, 798.4]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [13158.0, 8429.4, 10848.0, 11569.4, 11911.3, 8539.4, 15125.1, 10991.3, 5892.3]
+    x-axis 1 --> 10
+    line [13158.0, 8429.4, 10848.0, 11569.4, 11911.3, 8539.4, 15125.1, 10991.3, 5892.3, 8657.8]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [1280.2, 858.7, 1042.4, 1156.7, 1141.5, 851.7, 1395.7, 1098.2, 629.0]
+    x-axis 1 --> 10
+    line [1280.2, 858.7, 1042.4, 1156.7, 1141.5, 851.7, 1395.7, 1098.2, 629.0, 899.1]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [30461.1, 22198.7, 24478.9, 31175.6, 31943.1, 17261.9, 35373.7, 30637.1, 16961.6]
+    x-axis 1 --> 10
+    line [30461.1, 22198.7, 24478.9, 31175.6, 31943.1, 17261.9, 35373.7, 30637.1, 16961.6, 22644.9]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.2, 1.0, 1.5, 0.8, 1.0, 1.1, 2.3, 1.1, 0.7]
+    x-axis 1 --> 10
+    line [1.2, 1.0, 1.5, 0.8, 1.0, 1.1, 2.3, 1.1, 0.7, 0.7]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [9951.3, 7008.1, 7229.8, 9958.0, 9552.2, 5399.5, 10287.1, 8934.5, 5176.3]
+    x-axis 1 --> 10
+    line [9951.3, 7008.1, 7229.8, 9958.0, 9552.2, 5399.5, 10287.1, 8934.5, 5176.3, 7065.3]
 ```
 
 ```mermaid
 xychart-beta
     title "spatial-scene.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [295.6, 232.2, 265.3, 275.9, 291.4, 196.9, 362.3, 300.1, 153.3]
+    x-axis 1 --> 10
+    line [295.6, 232.2, 265.3, 275.9, 291.4, 196.9, 362.3, 300.1, 153.3, 231.9]
 ```
 
 ```mermaid
 xychart-beta
     title "status-panel/compose (median µs)"
-    x-axis 1 --> 9
-    line [648.8, 451.0, 532.3, 625.2, 352.1, 353.6, 517.7, 294.0, 303.3]
+    x-axis 1 --> 10
+    line [648.8, 451.0, 532.3, 625.2, 352.1, 353.6, 517.7, 294.0, 303.3, 562.7]
 ```
 
 ```mermaid
 xychart-beta
     title "unwind/compose (median µs)"
-    x-axis 1 --> 9
-    line [5245.3, 3804.5, 4306.4, 3519.8, 5135.7, 4590.1, 5414.2, 4531.8, 3249.8]
+    x-axis 1 --> 10
+    line [5245.3, 3804.5, 4306.4, 3519.8, 5135.7, 4590.1, 5414.2, 4531.8, 3249.8, 4401.7]
 ```
 
 ```mermaid
 xychart-beta
     title "update-batched/compose (median µs)"
-    x-axis 1 --> 9
-    line [2780.0, 2903.7, 1969.5, 1580.4, 2830.6, 1939.5, 2595.0, 2923.3, 1532.7]
+    x-axis 1 --> 10
+    line [2780.0, 2903.7, 1969.5, 1580.4, 2830.6, 1939.5, 2595.0, 2923.3, 1532.7, 2950.3]
 ```
 
 ```mermaid
 xychart-beta
     title "update-fanout/compose (median µs)"
-    x-axis 1 --> 9
-    line [1566.5, 1082.5, 1636.5, 1120.3, 1667.0, 739.3, 863.9, 1654.3, 1622.4]
+    x-axis 1 --> 10
+    line [1566.5, 1082.5, 1636.5, 1120.3, 1667.0, 739.3, 863.9, 1654.3, 1622.4, 1034.5]
 ```
 
 ```mermaid
 xychart-beta
     title "update-leaf/compose (median µs)"
-    x-axis 1 --> 9
-    line [38.4, 45.2, 34.0, 42.4, 32.4, 36.3, 36.9, 41.1, 31.0]
+    x-axis 1 --> 10
+    line [38.4, 45.2, 34.0, 42.4, 32.4, 36.3, 36.9, 41.1, 31.0, 42.7]
 ```
 
 ```mermaid
 xychart-beta
     title "update-repeated/compose (median µs)"
-    x-axis 1 --> 9
-    line [260.3, 256.5, 213.5, 172.8, 258.1, 219.1, 269.8, 260.4, 167.3]
+    x-axis 1 --> 10
+    line [260.3, 256.5, 213.5, 172.8, 258.1, 219.1, 269.8, 260.4, 167.3, 261.5]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.extreme/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [755372.8, 643335.3, 840593.0, 677052.9, 785834.6, 447036.7, 596510.8, 938603.9, 746247.0]
+    x-axis 1 --> 10
+    line [755372.8, 643335.3, 840593.0, 677052.9, 785834.6, 447036.7, 596510.8, 938603.9, 746247.0, 530871.0]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.extreme/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [450019.9, 386255.9, 516199.7, 409422.1, 470173.7, 268513.9, 351133.1, 563136.9, 462419.6]
+    x-axis 1 --> 10
+    line [450019.9, 386255.9, 516199.7, 409422.1, 470173.7, 268513.9, 351133.1, 563136.9, 462419.6, 318613.6]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.extreme/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [1211615.7, 1025435.3, 1382544.8, 1109463.6, 1309554.5, 724338.0, 964863.9, 1612225.1, 1206519.5]
+    x-axis 1 --> 10
+    line [1211615.7, 1025435.3, 1382544.8, 1109463.6, 1309554.5, 724338.0, 964863.9, 1612225.1, 1206519.5, 859505.5]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.extreme/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [2.1, 2.4, 2.5, 2.5, 2.2, 2.3, 3.4, 2.5, 2.2]
+    x-axis 1 --> 10
+    line [2.1, 2.4, 2.5, 2.5, 2.2, 2.3, 3.4, 2.5, 2.2, 2.1]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.extreme/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [13279.0, 8339.0, 11562.3, 8141.6, 13210.6, 6162.0, 8838.7, 15537.4, 11593.8]
+    x-axis 1 --> 10
+    line [13279.0, 8339.0, 11562.3, 8141.6, 13210.6, 6162.0, 8838.7, 15537.4, 11593.8, 7516.6]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.extreme/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [544.4, 463.4, 584.8, 444.6, 569.7, 331.5, 461.1, 620.5, 563.1]
+    x-axis 1 --> 10
+    line [544.4, 463.4, 584.8, 444.6, 569.7, 331.5, 461.1, 620.5, 563.1, 490.7]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.large/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [121470.1, 79686.1, 103625.3, 127661.2, 100448.7, 106251.2, 106137.2, 131623.8, 94646.0]
+    x-axis 1 --> 10
+    line [121470.1, 79686.1, 103625.3, 127661.2, 100448.7, 106251.2, 106137.2, 131623.8, 94646.0, 115888.9]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.large/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [74703.0, 46699.4, 60701.8, 74330.6, 58665.5, 63669.7, 61809.0, 76680.7, 55753.7]
+    x-axis 1 --> 10
+    line [74703.0, 46699.4, 60701.8, 74330.6, 58665.5, 63669.7, 61809.0, 76680.7, 55753.7, 68358.3]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.large/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [217228.4, 134954.8, 180781.0, 223302.7, 178084.1, 192467.5, 181373.0, 226362.4, 166216.6]
+    x-axis 1 --> 10
+    line [217228.4, 134954.8, 180781.0, 223302.7, 178084.1, 192467.5, 181373.0, 226362.4, 166216.6, 204595.4]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.large/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.5, 2.4, 2.2, 1.8, 2.0, 2.2, 2.3, 2.3, 1.8]
+    x-axis 1 --> 10
+    line [1.5, 2.4, 2.2, 1.8, 2.0, 2.2, 2.3, 2.3, 1.8, 2.8]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.large/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [13239.5, 6151.5, 9835.8, 11064.6, 7944.4, 9176.7, 8000.5, 9779.7, 8686.4]
+    x-axis 1 --> 10
+    line [13239.5, 6151.5, 9835.8, 11064.6, 7944.4, 9176.7, 8000.5, 9779.7, 8686.4, 10592.2]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.large/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [343.3, 199.6, 274.7, 328.3, 270.9, 279.1, 287.0, 310.2, 271.2]
+    x-axis 1 --> 10
+    line [343.3, 199.6, 274.7, 328.3, 270.9, 279.1, 287.0, 310.2, 271.2, 330.5]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.medium/compose/burst (median µs)"
-    x-axis 1 --> 9
-    line [21378.5, 26026.2, 24174.5, 15497.0, 21738.3, 18653.7, 19957.8, 24248.5, 21634.7]
+    x-axis 1 --> 10
+    line [21378.5, 26026.2, 24174.5, 15497.0, 21738.3, 18653.7, 19957.8, 24248.5, 21634.7, 22269.4]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.medium/compose/cold (median µs)"
-    x-axis 1 --> 9
-    line [10758.2, 12413.2, 12867.8, 7685.3, 9918.1, 9292.0, 9642.4, 11908.8, 9962.5]
+    x-axis 1 --> 10
+    line [10758.2, 12413.2, 12867.8, 7685.3, 9918.1, 9292.0, 9642.4, 11908.8, 9962.5, 10498.9]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.medium/compose/counts (median µs)"
-    x-axis 1 --> 9
-    line [50886.2, 58244.0, 54192.1, 36278.0, 46768.7, 43658.1, 44783.7, 51449.1, 47835.8]
+    x-axis 1 --> 10
+    line [50886.2, 58244.0, 54192.1, 36278.0, 46768.7, 43658.1, 44783.7, 51449.1, 47835.8, 48264.6]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.medium/compose/settle (median µs)"
-    x-axis 1 --> 9
-    line [1.8, 2.2, 1.0, 1.2, 2.3, 1.3, 1.5, 1.4, 1.5]
+    x-axis 1 --> 10
+    line [1.8, 2.2, 1.0, 1.2, 2.3, 1.3, 1.5, 1.4, 1.5, 1.1]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.medium/compose/steady (median µs)"
-    x-axis 1 --> 9
-    line [10427.3, 9883.8, 9577.1, 5530.9, 7339.8, 8018.7, 7521.6, 9303.4, 8476.5]
+    x-axis 1 --> 10
+    line [10427.3, 9883.8, 9577.1, 5530.9, 7339.8, 8018.7, 7521.6, 9303.4, 8476.5, 9048.1]
 ```
 
 ```mermaid
 xychart-beta
     title "virtual-filtered-list.medium/compose/teardown (median µs)"
-    x-axis 1 --> 9
-    line [178.1, 212.9, 196.0, 127.1, 182.7, 156.4, 173.1, 177.3, 168.5]
+    x-axis 1 --> 10
+    line [178.1, 212.9, 196.0, 127.1, 182.7, 156.4, 173.1, 177.3, 168.5, 212.5]
 ```
