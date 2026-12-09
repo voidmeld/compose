@@ -89,6 +89,7 @@ local function script(id: string, why: string, path: string, ...: string): Gate.
 end
 
 local function slow(producer: Gate.ProducerDraft): Gate.ProducerDraft
+	producer.tier = "slow"
 	producer.deadlineSeconds = 1800
 	producer.exclusive = true
 	return producer
@@ -103,6 +104,15 @@ local ANALYZE = {
 	"--ignore=**/.lpm/**",
 	"--ignore=**/build/**",
 }
+
+local deferrals: { [string]: string } = {}
+if not native then
+	deferrals["roblox-engine"] = "the portable gate does not run Studio; use --native"
+	deferrals["roblox-heartbeat"] = "the portable gate does not run Studio; use --native"
+end
+if process.env.CI == "true" then
+	deferrals["clean-clone"] = "CI already runs the gate in a fresh checkout of HEAD"
+end
 
 local draft: Gate.Draft = {
 	id = "compose-gate",
@@ -260,12 +270,7 @@ local draft: Gate.Draft = {
 		concurrency = math.min(3, processLimit),
 		commandDeadlineSeconds = 900,
 		deadlineSeconds = 3600,
-		deferrals = if native
-			then nil
-			else {
-				["roblox-engine"] = "the portable gate does not run Studio; use --native",
-				["roblox-heartbeat"] = "the portable gate does not run Studio; use --native",
-			},
+		deferrals = deferrals,
 	},
 }
 
