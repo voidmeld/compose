@@ -373,9 +373,9 @@ local function create(): Environment
 	local roots: { [unknown]: boolean } = {}
 	local gameIdentity: unknown = nil
 	local vector3Default: unknown = nil
-	setmetatable(states, { __mode = "k" })
+	setmetatable(states, { __mode = "ks" })
 	local instances: { [unknown]: Instance } = {}
-	setmetatable(instances, { __mode = "kv" })
+	setmetatable(instances, { __mode = "kvs" })
 	local instanceIndex: (object: Instance, key: string) -> unknown
 	local instanceNewIndex: (object: Instance, key: string, value: unknown) -> ()
 
@@ -940,7 +940,7 @@ local function create(): Environment
 
 	local CFrame = {}
 	local frames: { [unknown]: CFrameValue } = {}
-	setmetatable(frames, { __mode = "kv" })
+	setmetatable(frames, { __mode = "kvs" })
 	function CFrame.new(x: number | Vector3Value, y: number?, z: number?): CFrameValue
 		local position = if type(x) == "table" then x else Vector3.new(x, y, z)
 		local frame: CFrameValue = tagged("CFrame", {
