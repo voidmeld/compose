@@ -83,6 +83,7 @@ export type Child = RuntimeModule.Child
 export type Props = RuntimeModule.Props
 export type Directive = RuntimeModule.Directive
 export type PresenceOptions = CoreTypes.PresenceOptions
+export type PresencePhase = CoreTypes.PresencePhase
 export type Exiting = CoreTypes.Exiting
 export type MountPoint = RuntimeModule.MountPoint
 

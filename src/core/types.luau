@@ -284,8 +284,14 @@ export type LayerStackState = {
 export type LayerStackOptions<V, K> = {
 	read from: KeyedSource<V>,
 	read key: ((value: V, index: number) -> K)?,
-	read render: (value: Types.ReadOnlyValue<V>, state: Types.ReadOnlyValue<LayerStackState>, key: K) -> Host.Node,
+	read render: (
+		value: Types.ReadOnlyValue<V>,
+		state: Types.ReadOnlyValue<LayerStackState>,
+		key: K,
+		phase: PresencePhase
+	) -> Host.Node,
 	read retention: LayerStackRetention?,
+	read exit: ((nodes: { Host.Node }, key: K) -> Exiting)?,
 }
 
 export type MountBudgetStatus = {
