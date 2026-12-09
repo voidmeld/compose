@@ -530,6 +530,47 @@ describe("batching", function()
 		Compose.owner.dispose(owner)
 		Compose.owner.dispose(otherOwner)
 	end)
+
+	it("preserves outer watch evaluation after nested drain resumes another thread", function()
+		local _, owner = domain()
+		local _, otherOwner = domain()
+		local outer = Compose.cell(1)
+		local mid = Compose.cell(1)
+		local tail = Compose.cell(100)
+		local other = Compose.cell(1)
+		Compose.owner.watch(otherOwner, function(use)
+			use(other)
+		end)
+		Compose.owner.watch(otherOwner, function(use)
+			use(other)
+		end)
+		Compose.owner.watch(owner, function(use)
+			local current = use(mid)
+			if current == 2 then
+				local thread = coroutine.create(function()
+					other:set(2)
+				end)
+				local ok, failure = coroutine.resume(thread)
+				assert(ok, tostring(failure))
+			end
+		end)
+		Compose.owner.watch(owner, function(use)
+			use(mid)
+		end)
+		local seen: { number } = {}
+		Compose.owner.watch(owner, function(use)
+			local current = use(outer)
+			if current == 1 then
+				mid:set(2)
+			end
+			table.insert(seen, current + use(tail))
+		end)
+		expect(seen):toEqual { 101 }
+		tail:set(200)
+		expect(seen):toEqual { 101, 201 }
+		Compose.owner.dispose(owner)
+		Compose.owner.dispose(otherOwner)
+	end)
 end)
 
 return nil
