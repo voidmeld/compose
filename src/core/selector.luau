@@ -59,6 +59,34 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 	local function readSource(use: Types.Use): K
 		return use(assert(readable))
 	end
+	local function markProjectionsStale()
+		for _, node in projections do
+			local ver = node.version
+			if ver ~= nil and ver >= 0 then
+				node.version = -1 - ver
+			end
+		end
+		if nilProjection ~= nil then
+			local ver = nilProjection.version
+			if ver ~= nil and ver >= 0 then
+				nilProjection.version = -1 - ver
+			end
+		end
+	end
+	local function markProjectionsClean()
+		for _, node in projections do
+			local ver = node.version
+			if ver ~= nil and ver < 0 then
+				node.version = -1 - ver
+			end
+		end
+		if nilProjection ~= nil then
+			local ver = nilProjection.version
+			if ver ~= nil and ver < 0 then
+				nilProjection.version = -1 - ver
+			end
+		end
+	end
 	local function update()
 		requireLive()
 		if router.state == Graph.CLEAN then
@@ -70,6 +98,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 			failure, failed = incoming, true
 			router.state = Graph.CLEAN
 			router.retry = true
+			markProjectionsStale()
 			for _, node in projections do
 				Graph.markStale(node, Graph.DIRTY)
 			end
@@ -87,6 +116,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 		current = incoming
 		publish(projectionOf(previous), rawequal(previous, current))
 		publish(projectionOf(current), true)
+		markProjectionsClean()
 		if recovering then
 			for _, node in projections do
 				Graph.markStale(node, Graph.DIRTY)
@@ -96,6 +126,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 			end
 		end
 	end
+	router.onStale = markProjectionsStale
 	router.invalidate = update
 	local release = Owner.own(owner, function()
 		Graph.release(router)
@@ -123,8 +154,12 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 		if existing ~= nil then
 			return existing
 		end
-		local node: Types.NodeData<boolean> =
-			{ version = Graph.nextVersion(), value = nil, cache = nil, refresh = refreshProjection }
+		local node: Types.NodeData<boolean> = {
+			version = if failed then -1 else Graph.nextVersion(),
+			value = nil,
+			cache = nil,
+			refresh = refreshProjection,
+		}
 		Dynamic.cache(node, rawequal(current, key))
 		local value = setmetatable(node, PROJECTION)
 		if key == nil then

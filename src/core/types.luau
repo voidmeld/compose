@@ -1,9 +1,16 @@
 --!strict
 
-local Easing = require "./animation/easing"
 local Host = require "./host"
-local Owner = require "./ownership/owner"
 local Types = require "./reactive/types"
+
+export type Easing = (t: number) -> number
+
+export type Codec<T> = {
+	arity: number,
+	encode: (value: T, out: { number }) -> (),
+	decode: (components: { number }) -> T,
+	normalise: ((components: { number }) -> ())?,
+}
 
 export type Context<T> = {
 	provide: <R...>(value: T, body: () -> R...) -> R...,
@@ -78,14 +85,14 @@ export type KeyedCacheOptions<K, T> = {
 }
 
 export type Slot = {
-	bind: (key: unknown, attach: (owner: Owner.Owner, release: () -> ()) -> ()) -> boolean,
+	bind: (key: unknown, attach: (owner: Types.Owner, release: () -> ()) -> ()) -> boolean,
 	release: (key: unknown) -> boolean,
 	current: () -> unknown,
 	dispose: () -> (),
 }
 
 export type RootScope = {
-	owner: Owner.Owner,
+	owner: Types.Owner,
 
 	dispose: Types.Dispose,
 }
@@ -315,7 +322,7 @@ export type Duration = Types.Input<number>
 
 export type TweenOptions = {
 	seconds: Duration?,
-	ease: Easing.Easing?,
+	ease: Easing?,
 	reducedMotion: ReducedMotion?,
 }
 
@@ -350,7 +357,7 @@ export type Timeline = {
 }
 
 export type RampOptions = {
-	ease: Easing.Easing?,
+	ease: Easing?,
 }
 
 export type Ramp<T> = {
@@ -386,7 +393,7 @@ export type SequenceStep = {
 	wait: number?,
 	run: (() -> ())?,
 	onComplete: (() -> ())?,
-	tween: { seconds: number, ease: Easing.Easing? }?,
+	tween: { seconds: number, ease: Easing? }?,
 	timeline: TimelineOptions?,
 	sample: ((number) -> ())?,
 	parallel: { SequenceStep }?,
