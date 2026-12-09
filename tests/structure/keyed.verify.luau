@@ -519,6 +519,38 @@ describe("keyed", function()
 		expect(order(world, root)):toEqual { "header", "footer" }
 		dispose()
 	end)
+
+	it("does not duplicate or leak a row when render triggers re-entrant reconciliation", function()
+		local world = Support.world()
+		local trigger = Compose.cell(0)
+		local disposed = 0
+		local dispose, root = world.runtime.mount(function()
+			return world.create "Frame" {
+				Compose.keyed {
+					from = function(use: Compose.Use)
+						use(trigger)
+						return items("menu", "inline", "segmented")
+					end,
+					render = function(value)
+						local id = value:peek().id
+						Compose.cleanup(function()
+							disposed += 1
+						end)
+						if id == "segmented" and trigger:peek() == 0 then
+							trigger:set(1)
+						end
+						return world.create "Row" { Id = id }
+					end,
+					key = idOf,
+				},
+			}
+		end, world.root)
+		world.settle()
+		expect(order(world, root)):toEqual { "menu", "inline", "segmented" }
+		expect(disposed):toBe(1)
+		dispose()
+		expect(world.host.leaked()):toEqual { "Root#1" }
+	end)
 end)
 
 describe("keyed below the root", function()
