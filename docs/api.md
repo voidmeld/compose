@@ -1304,6 +1304,29 @@ Retains stable keyed layers from bottom to top.
 Each layer receives a readable state with `index`, `depthFromTop`, `top` and `covered`, so visibility and input policy update without a rebuild of the covered scene.
 `retention = "top"` mounts only the top layer. The default `"all"` preserves covered state.
 
+`render(value, state, key, phase)` also receives the same `phase` as `presence`: `phase.exiting` is a readable that stays true while the layer is leaving.
+Without `exit`, a removed layer is disposed at once and `phase.exiting` never changes.
+
+```luau
+LayerStack {
+    from = screens,
+    key = function(screen) return screen.id end,
+    exit = function(nodes, key)
+        return runtime.timeline { duration = 0.2 }
+    end,
+    render = function(screen, state, key, phase)
+        return Screen { leaving = phase.exiting }
+    end,
+}
+```
+
+`exit(nodes, key)` is called once, with the leaving layer's node, when its key leaves `from`.
+The layer stays mounted and owned in its last position until the returned object reports `completed`. Compose then disposes it exactly once.
+While it leaves, its state reports `top = false` and `covered` only when a remaining layer is above it, and it never counts toward the `top` or `covered` of the remaining layers.
+If the key returns before the exit completes, Compose keeps the same layer and sets `phase.exiting` to false; the layer is not rebuilt.
+Disposing the stack disposes leaving layers at once. An exit that raises or returns nothing with `completed` removes the layer and reports `structure/exit-failed` or `structure/exit-not-completable`.
+Under `retention = "top"`, a popped top layer keeps leaving while the new top layer mounts.
+
 ### `Compose.MountBudget`
 
 `MountBudget(options) -> directive`
