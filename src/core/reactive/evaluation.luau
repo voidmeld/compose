@@ -274,6 +274,14 @@ local function leaveFrame(current: Evaluation, previousConsumer: Node?, previous
 		if syncFast ~= nil then
 			syncFast(cache.thread, restored, current)
 		end
+	else
+		local running = runningThread()
+		cache.thread = running
+		cache.frame = current
+		cache.consumer = restored
+		if syncFast ~= nil then
+			syncFast(running, restored, current)
+		end
 	end
 	if previousOrder == 0 then
 		cache.active -= 1
