@@ -454,6 +454,15 @@ local fastConsumer: Node? = nil
 local fastReads: number? = nil
 local fastDeps: { Node? }? = nil
 local fastVers: { number? }? = nil
+local dirtyRouters = 0
+
+local function markRouterDirty()
+	dirtyRouters += 1
+end
+
+local function markRouterClean()
+	dirtyRouters -= 1
+end
 
 Evaluation.installFastSync(function(thread: thread?, consumer: Node?, frame: Evaluation.Evaluation?)
 	fastThread = thread
@@ -487,7 +496,7 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 				if deps[following] == value then
 					local node: Node = value
 					local ver = node.version
-					if ver ~= nil and ver >= 0 then
+					if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
 						fastReads = following
 						local vers = fastVers
 						if vers ~= nil then
@@ -503,7 +512,7 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 			elseif following == 1 and consumer[1] == value then
 				local node: Node = value
 				local ver = node.version
-				if ver ~= nil and ver >= 0 then
+				if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
 					fastReads = 1
 					consumer.ver1 = ver
 					local cached = value.cache
@@ -550,7 +559,7 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 			return notANode("use", value)
 		end
 		local ver = node.version
-		if ver ~= nil and ver < 0 then
+		if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and node.refresh ~= nil) then
 			local update = node.refresh
 			if update then
 				update(node)
@@ -647,7 +656,7 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 		slot = following
 	end
 	local ver = node.version
-	if ver ~= nil and ver < 0 then
+	if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and node.refresh ~= nil) then
 		local update = node.refresh
 		if update ~= nil then
 			update(node)
@@ -674,7 +683,7 @@ local function dependenciesMoved(consumer: Node): boolean
 		local producer = consumer[1]
 		if producer ~= nil then
 			local ver = producer.version
-			if ver ~= nil and ver < 0 then
+			if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 				local update = producer.refresh
 				if update ~= nil then
 					update(producer)
@@ -692,7 +701,7 @@ local function dependenciesMoved(consumer: Node): boolean
 		local producer = deps[index]
 		if producer ~= nil then
 			local ver = producer.version
-			if ver ~= nil and ver < 0 then
+			if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 				local update = producer.refresh
 				if update ~= nil then
 					update(producer)
@@ -729,7 +738,7 @@ local function makeFormulaRefresh(
 				local producer = self[1]
 				if producer ~= nil then
 					local ver = producer.version
-					if ver ~= nil and ver < 0 then
+					if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 						local update = producer.refresh
 						if update ~= nil then
 							update(producer)
@@ -746,7 +755,7 @@ local function makeFormulaRefresh(
 					local producer = deps[index]
 					if producer ~= nil then
 						local ver = producer.version
-						if ver ~= nil and ver < 0 then
+						if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 							local update = producer.refresh
 							if update ~= nil then
 								update(producer)
@@ -1227,7 +1236,7 @@ local function makePropClasses(reactor: Types.Reactor, write: WriteFn): ClassPai
 			leaderVer = leader.version
 		end
 		local prodVer = producer.version
-		if prodVer ~= nil and prodVer < 0 then
+		if (prodVer ~= nil and prodVer < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 			local update = producer.refresh
 			if update then
 				update(producer)
@@ -1345,7 +1354,7 @@ local function makeMappedClasses(
 			leaderVer = leader.version
 		end
 		local prodVer = producer.version
-		if prodVer ~= nil and prodVer < 0 then
+		if (prodVer ~= nil and prodVer < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 			local update = producer.refresh
 			if update then
 				update(producer)
@@ -1517,6 +1526,8 @@ return {
 	observe = observe,
 	trim = trim,
 	markStale = markStale,
+	markRouterDirty = markRouterDirty,
+	markRouterClean = markRouterClean,
 	settleTouched = settleTouched,
 	notANode = notANode,
 	use = use,

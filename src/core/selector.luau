@@ -59,32 +59,17 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 	local function readSource(use: Types.Use): K
 		return use(assert(readable))
 	end
-	local function markProjectionsStale()
-		for _, node in projections do
-			local ver = node.version
-			if ver ~= nil and ver >= 0 then
-				node.version = -1 - ver
-			end
-		end
-		if nilProjection ~= nil then
-			local ver = nilProjection.version
-			if ver ~= nil and ver >= 0 then
-				nilProjection.version = -1 - ver
-			end
+	local routerMarked = false
+	local function markRouterDirty()
+		if not routerMarked then
+			routerMarked = true
+			Graph.markRouterDirty()
 		end
 	end
-	local function markProjectionsClean()
-		for _, node in projections do
-			local ver = node.version
-			if ver ~= nil and ver < 0 then
-				node.version = -1 - ver
-			end
-		end
-		if nilProjection ~= nil then
-			local ver = nilProjection.version
-			if ver ~= nil and ver < 0 then
-				nilProjection.version = -1 - ver
-			end
+	local function markRouterClean()
+		if routerMarked then
+			routerMarked = false
+			Graph.markRouterClean()
 		end
 	end
 	local function update()
@@ -98,7 +83,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 			failure, failed = incoming, true
 			router.state = Graph.CLEAN
 			router.retry = true
-			markProjectionsStale()
+			markRouterDirty()
 			for _, node in projections do
 				Graph.markStale(node, Graph.DIRTY)
 			end
@@ -109,14 +94,15 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 		end
 		local recovering = failed
 		if router.released then
+			markRouterClean()
 			return
 		end
 		failure, failed = nil, false
+		markRouterClean()
 		local previous = current
 		current = incoming
 		publish(projectionOf(previous), rawequal(previous, current))
 		publish(projectionOf(current), true)
-		markProjectionsClean()
 		if recovering then
 			for _, node in projections do
 				Graph.markStale(node, Graph.DIRTY)
@@ -126,9 +112,10 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 			end
 		end
 	end
-	router.onStale = markProjectionsStale
+	router.onStale = markRouterDirty
 	router.invalidate = update
 	local release = Owner.own(owner, function()
+		markRouterClean()
 		Graph.release(router)
 		table.clear(projections)
 		readable = nil
@@ -155,7 +142,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 			return existing
 		end
 		local node: Types.NodeData<boolean> = {
-			version = if failed then -1 else Graph.nextVersion(),
+			version = Graph.nextVersion(),
 			value = nil,
 			cache = nil,
 			refresh = refreshProjection,
