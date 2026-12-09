@@ -262,7 +262,6 @@ local function establish(node: Node)
 		Dynamic.cache(node, Evaluation.call(assert(node.initial)))
 		node.initial = nil
 	end
-	node.version = 0
 	node.refresh = nil
 	setmetatable(node, if node.equals ~= nil then EQUAL else CELL)
 end
@@ -281,10 +280,10 @@ Nodes.adopt(CELL)
 Nodes.adopt(EQUAL)
 Nodes.adopt(LAZY)
 
-type CellData<T> = { value: T, cache: { read value: T }?, version: number, equals: Equals<T>? }
+type CellData<T> = { value: T, cache: { read value: T }?, equals: Equals<T>? }
 
 local function cell<T>(initial: T, equals: Equals<T>?): Value<T>
-	local node: CellData<T> = { value = initial, cache = nil, version = 0 }
+	local node: CellData<T> = { value = initial, cache = nil }
 	node.cache = node
 	if equals ~= nil then
 		node.equals = equals
@@ -294,7 +293,7 @@ local function cell<T>(initial: T, equals: Equals<T>?): Value<T>
 end
 
 local function lazyCell<T>(initial: () -> T, equals: Equals<T>?): Value<T>
-	return setmetatable({ initial = initial, refresh = establish, equals = equals, version = -1 }, LAZY)
+	return setmetatable({ initial = initial, refresh = establish, equals = equals }, LAZY)
 end
 
 return {
