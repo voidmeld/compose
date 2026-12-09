@@ -6,7 +6,6 @@ local stats = Evaluation.stats
 local evaluationCache = Evaluation.cache
 local Types = require "./types"
 local statsOn = stats.state
-local runningThread = coroutine.running
 
 type Node = Types.Node
 export type Reactor = Types.Reactor
@@ -195,13 +194,7 @@ local function drain(reactor: Reactor): { string }?
 	end
 	local openedAt = if statsOn.enabled then statsOn.recorder.nowOrNil() else nil
 
-	local consumer: Types.Node?, at: number, reads: number?
-	local cached = evaluationCache.frame
-	if cached ~= nil and evaluationCache.thread == runningThread() then
-		consumer, at, reads = cached.consumer, cached.order, cached.reads
-	else
-		consumer, at, reads = Evaluation.snapshot()
-	end
+	local consumer, at, reads = Evaluation.snapshot()
 	local only = if reactor.count == 1 and reactor.cursor == 0 then reactor.queue[1] else nil
 	local producer = if only ~= nil then only[1] else nil
 	local listener = if only ~= nil then only.listener else nil

@@ -495,6 +495,41 @@ describe("batching", function()
 			return "result"
 		end)):toBe "result"
 	end)
+
+	it("keeps dependencies when a watch resumes another thread mid-evaluation", function()
+		local _, owner = domain()
+		local _, otherOwner = domain()
+		local source = Compose.cell(1)
+		local helper = Compose.cell(10)
+		local helperRuns = 0
+		Compose.owner.watch(otherOwner, function(use)
+			use(helper)
+			helperRuns += 1
+		end)
+		Compose.owner.watch(otherOwner, function(use)
+			use(helper)
+		end)
+		local seen: { number } = {}
+		Compose.owner.watch(owner, function(use)
+			local current = use(source)
+			if current == 2 then
+				local thread = coroutine.create(function()
+					helper:set(current + 10)
+				end)
+				local ok, failure = coroutine.resume(thread)
+				assert(ok, tostring(failure))
+			end
+			table.insert(seen, current)
+		end)
+		expect(seen):toEqual { 1 }
+		source:set(2)
+		expect(seen):toEqual { 1, 2 }
+		expect(helperRuns):toBe(2)
+		source:set(3)
+		expect(seen):toEqual { 1, 2, 3 }
+		Compose.owner.dispose(owner)
+		Compose.owner.dispose(otherOwner)
+	end)
 end)
 
 return nil
