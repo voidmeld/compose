@@ -22,7 +22,7 @@ Read only the reference sections that the task needs. Each fact has one owning d
 - Use public package entry points. Before you cut a surface, inspect its production, dynamic, generated, CLI and test consumers. Exports and tests alone do not justify unused machinery.
 - Keep one current contract and one runnable check that can disprove it. Headless checks do not prove engine behavior or unmeasured speed improvements.
 - Use existing tools. Add process only for a concrete consumer benefit.
-- Write automation in Lute Luau. Declare dependencies only in `pkg.luau`, pinned to exact commits and locked in `pkg.lock.luau`; the `verify` alias in `.config.luau` names the same revision.
+- Write automation in Lute Luau. Declare dependencies only in `pkg.luau`, pinned to release tags and locked in `pkg.lock.luau`; the `verify` alias in `.config.luau` names the same revision.
 - Add no explanatory source comments. Keep tool directives and required license notices.
 - Keep adopter identity, destinations, policy and milestones out of the framework. Keep comparisons with other products out of this repository. Keep exact dependency, API and license identifiers.
 
