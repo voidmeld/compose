@@ -1,5 +1,6 @@
 --!strict
 
+local Bindings = require "../../src/core/runtime/bindings"
 local Compose = require "../../src/core"
 local TestScene = require "../../src/test-scene"
 local Lute = require "@verify/src/lute"
@@ -69,6 +70,41 @@ local function measure(context: Verify.Context, name: string, build: Build)
 end
 
 describe("teardown heap", function()
+	it("releases the reactors used by direct, mapped and effect property classes", function()
+		local weak: { unknown } = {}
+		setmetatable(weak, { __mode = "v" })
+		local function mount()
+			local host = TestScene.create()
+			local runtime = Compose.createRuntime(host.adapter)
+			local cell = Compose.cell(0)
+			local release = runtime.mount(function()
+				return runtime.create "Frame" {
+					Direct = cell,
+					Mapped = Compose.map(cell, tostring),
+					Effect = function(use)
+						return use(cell)
+					end,
+				}
+			end, host.root)
+			weak[1] = runtime.reactor
+			release()
+			runtime:dispose()
+		end
+		mount()
+		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		expect(weak[1]):toBe(nil)
+	end)
+
+	it("keeps a property target available for the lifetime of its runtime", function()
+		local host = TestScene.create()
+		local weak: { unknown } = {}
+		setmetatable(weak, { __mode = "v" })
+		local targets = Bindings.newTargets()
+		weak[1] = Bindings.propertyTarget(host.adapter, targets)
+		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		expect(weak[1] == Bindings.propertyTarget(host.adapter, targets)):toBe(true)
+	end)
+
 	it("releases the final dependent registration while its mount target remains alive", function()
 		local host = TestScene.create()
 		local runtime = Compose.createRuntime(host.adapter)

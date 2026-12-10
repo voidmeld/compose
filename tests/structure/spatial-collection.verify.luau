@@ -294,6 +294,17 @@ describe("SpatialCollection", function()
 			dispose()
 		end)
 
+		it("keeps source order when the closest admissions are at the end of the list", function()
+			local point: Compose.SpatialCollectionPoint = { x = 50, y = 0, z = 0 }
+			local dispose, root =
+				mount { units = line(6, 10), origin = Compose.cell(point), budget = { mountsPerFrame = 2 } }
+			expect(idsOf(root)):toEqual { "u5", "u6" }
+			world.host.step(1 / 60)
+			world.settle()
+			expect(idsOf(root)):toEqual { "u3", "u4", "u5", "u6" }
+			dispose()
+		end)
+
 		it("never budgets a departure", function()
 			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
 			local origin = Compose.cell(initialOrigin)

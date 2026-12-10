@@ -84,6 +84,32 @@ describe("OrderedCollection recycle", function()
 		world = Support.world()
 	end)
 
+	it("binds controls to the geometry of each mount", function()
+		local items = Compose.cell(rows(3))
+		local controls: Compose.OrderedCollectionControls<string> = {}
+		local directive = Compose.OrderedCollection {
+			from = items,
+			key = idOf,
+			controls = controls,
+			mode = "all",
+			render = function()
+				return world.create "Row" {}
+			end,
+		}
+		local function build()
+			return world.create "Frame" { directive }
+		end
+		local release = world.runtime.mount(build, world.root)
+		local first = assert(controls.indexOfKey)
+		expect(first "r3"):toBe(3)
+		release()
+		items:set(rows(1))
+		local finish = world.runtime.mount(build, world.root)
+		expect(assert(controls.indexOfKey) "r3"):toBeNil()
+		expect(first "r3"):toBe(3)
+		finish()
+	end)
+
 	local function mountRecycled(
 		items: Compose.Value<{ Row }>,
 		viewport: Compose.Value<Compose.OrderedCollectionViewport>
