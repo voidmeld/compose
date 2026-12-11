@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/compose",
-		version = "0.3.1",
+		version = "0.3.2",
 		files = {
 			"src/**",
 			"authoring/**",
@@ -34,7 +34,7 @@ return {
 			verify = {
 				sourceKind = "github",
 				source = "https://github.com/voidmeld/verify",
-				rev = "v0.10.0",
+				rev = "v0.11.0",
 			},
 		},
 	},
