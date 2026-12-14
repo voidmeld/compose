@@ -133,6 +133,8 @@ local function lint(root: syntax.CstStatBlock, file: path.Path?): { Finding }
 			end
 			if
 				method == "createRuntime"
+				or method == "createRootOwner"
+				or method == "withRootOwner"
 				or (runtime and (method == "mount" or method == "mountFragment"))
 				or ((receiver == "Compose" or receiver == "compose") and (method == "createOwner" or method == "root"))
 			then

@@ -25,6 +25,7 @@ describe("Compose consumer boundaries", function()
 			runtime.connect(service, "Heartbeat", step)
 		]]
 		expect(#hits):toBe(10)
+		expect(#inspect "Compose.createRootOwner(build) Compose.withRootOwner(run)"):toBe(2)
 		expect(hits[1].category):toBe "UI"
 		expect(hits[2].category):toBe "3D"
 		expect(hits[4].category):toBe "root"
