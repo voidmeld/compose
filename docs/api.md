@@ -2462,3 +2462,9 @@ In a vendored package, use `authoring/checks/names.scan(source)` and
 `authoring/checks/ownership.lintFile(path, source, policy)` for lifecycle
 checks. Supply composition roots, sanctioned mount patterns, a scope predicate
 and any foreign-call exemptions. Findings include their source lines.
+
+## Optional consumer lint
+
+Register `src/checks/lint-rules/compose_boundaries.luau` under the installed package in Lute's `rulepaths` to enforce a shared presentation root and document-authored scenes. Scope the rule to presentation code. Keep the runtime bootstrap, document builders, editor and simulation clocks outside that scope.
+
+The rule flags common runtime and root creation calls, direct frame and tween APIs and references to UI or world constructors through `Instance.new`, `runtime.create` and host tables. Use the existing root, `runtime.scheduler`, `runtime.motion` and `Design.document.render`. A policy wrapper can group findings by `category` (`root`, `frame`, `tween`, `UI`, `3D`) and path. Static spelling checks cannot count live roots or resolve computed class names.

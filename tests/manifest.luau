@@ -7,6 +7,7 @@ return table.freeze {
 	"tests/animation/timeline.verify.luau",
 	"tests/async/shared.verify.luau",
 	"tests/authoring/bake.lute.verify.luau",
+	"tests/authoring/boundaries.lute.verify.luau",
 	"tests/authoring/cost.lute.verify.luau",
 	"tests/authoring/coverage.verify.luau",
 	"tests/authoring/digest.verify.luau",
