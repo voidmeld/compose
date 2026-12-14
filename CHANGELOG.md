@@ -5,6 +5,24 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.4.0
+
+- `Design.emit` writes source that StyLua keeps unchanged when `sort_requires` is enabled. It sorts each run of
+  adjacent `local Name = require(...)` declarations by name in byte order, and each run of adjacent
+  `local Name = game:GetService(...)` declarations the same way. Before, the header kept the library prelude, the
+  emit prelude and the retained type imports in that order, so a formatter that sorts requires changed a generated
+  module and the canonical source check then refused it. A blank line or any other statement ends a run, and a
+  dependent declaration stays in place behind a blank prelude line.
+- A sequence step that sets a state value, or that is wider than the source width, is written with one field on
+  each line. A source without header declarations has one blank line after `--!strict`, not two. StyLua changed
+  both forms under every configuration.
+- Emitted bytes change for a module with one of these forms. Regenerate each generated Design module once: parse it
+  and write the emitted source, or let the design editor rewrite it on the next edit. After that, remove the
+  generated modules from the formatter's exclusions.
+- Verify, the development dependency, moves to `v0.15.0`.
+
+## 0.3.0
+
 - `LayerStack` accepts `exit(nodes, key)`. A removed layer stays mounted until its exit reports
   `completed`, a returning key reclaims it without a rebuild, and `render` receives
   `phase.exiting` as `presence` builders do. Without `exit`, behaviour is unchanged.
