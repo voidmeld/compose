@@ -2307,6 +2307,14 @@ An authored `Wall` node emits `Wall(UI, { name = "WestWall", ... })`, using the 
 
 `RenderContext.use` subscribes the rendering watch to imported source readables, including transitive imports. Editor stages supply it automatically. Sources stay borrowed. An editor's **Edit Design** action (`OpenDesign`) opens the selected import's canonical layers in a nested editor; `CloseDesign` or **Back to assembly** returns to the assembly. `Editor.nested()` exposes the open editor. Editing requires `save`, which must compare the expected bytes, persist the generated source and publish it through `source`. The existing source-link conflict checks apply. Source changes refresh all consuming instances while the assembly and nested selections retain their layer identities.
 
+### `Design.assets`
+
+A design names content it does not hold, such as a mesh, texture, clip or sound, with a literal `asset:<semantic-id>`. The ID starts with a letter or digit and continues with letters, digits, `.`, `_` and `-`.
+
+- `assets.needs(document, kinds?) -> { AssetNeed }` lists each named asset in depth-first order, with sorted fields per node. A need carries `id`, `field`, `kind`, `node`, `nodeKind` and the node's literal `size` when it has three numbers. `kinds` maps a field to a kind name, such as `{ meshId = "mesh" }`; without a mapping the kind is the field name. A generator turns the list into work; the design holds no prompts or raw geometry.
+- `assets.library(library, resolve) -> Library` returns a copy whose builders replace each `asset:` literal with `resolve(id, field)` before building. Other values reach the builder unchanged. A `nil` result clears the property, so the builder uses its default, as for an absent value; pass a placeholder from `resolve` to keep one. `resolve` runs at build time, so a manifest can change between renders without editing designs.
+- `assets.semanticId(value)` returns the ID of an `asset:` literal, or `nil`.
+
 ### `Design.session`
 
 `session(library, initial) -> Session` owns document, selection and edit history. Edit methods return success and put refusals in `problem` without replacing the current document.
