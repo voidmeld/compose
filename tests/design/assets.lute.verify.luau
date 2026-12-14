@@ -60,6 +60,7 @@ describe("design asset needs", function()
 				for field, property in props do
 					record[field] = property.literal
 				end
+				record.hasTexture = props.textureId ~= nil
 				seen[label] = record
 				return label
 			end
@@ -76,6 +77,7 @@ describe("design asset needs", function()
 		end)
 		expect(seen.Roof.meshId):toBe "mesh://delivered"
 		expect(seen.Roof.textureId):toBeNil()
+		expect(seen.Roof.hasTexture):toBe(false)
 		expect(seen.Wall.meshId):toBe "mesh://fixed"
 		expect(seen.Broken.meshId):toBe "asset: not an id"
 		table.sort(asked)

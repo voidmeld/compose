@@ -2312,7 +2312,7 @@ An authored `Wall` node emits `Wall(UI, { name = "WestWall", ... })`, using the 
 A design names content it does not hold, such as a mesh, texture, clip or sound, with a literal `asset:<semantic-id>`. The ID starts with a letter or digit and continues with letters, digits, `.`, `_` and `-`.
 
 - `assets.needs(document, kinds?) -> { AssetNeed }` lists each named asset in depth-first order, with sorted fields per node. A need carries `id`, `field`, `kind`, `node`, `nodeKind` and the node's literal `size` when it has three numbers. `kinds` maps a field to a kind name, such as `{ meshId = "mesh" }`; without a mapping the kind is the field name. A generator turns the list into work; the design holds no prompts or raw geometry.
-- `assets.library(library, resolve) -> Library` returns a copy whose builders replace each `asset:` literal with `resolve(id, field)` before building. Other values reach the builder unchanged. A `nil` result clears the property, so the builder uses its default, as for an absent value; pass a placeholder from `resolve` to keep one. `resolve` runs at build time, so a manifest can change between renders without editing designs.
+- `assets.library(library, resolve) -> Library` returns a copy whose builders replace each `asset:` literal with `resolve(id, field)` before building. Other values reach the builder unchanged. A `nil` result removes the property, so the builder sees it as absent and keeps its default. `resolve` runs at build time, so a manifest can change between renders without editing designs.
 - `assets.semanticId(value)` returns the ID of an `asset:` literal, or `nil`.
 
 ### `Design.session`
