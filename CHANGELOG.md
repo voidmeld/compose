@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.5.0
+
 - `Design.assets` lets a design name content by `asset:<semantic-id>` instead of holding it. `assets.needs` lists what a design needs for a generator, and `assets.library` resolves the IDs from a delivery manifest when the design renders.
 
 - The Compose Design plugin opens a `ReplicatedStorage` kit module whose `ComposeDesignKit` attribute is `true`
