@@ -1004,7 +1004,8 @@ describe("Compose Design documents", function()
 		expect(
 			string.find(
 				code,
-				'{ delay = "short", onStart = function() state.open:set(true) end, onEnd = props.onRevealed },',
+				'\t\t\t\t{\n\t\t\t\t\tdelay = "short",\n\t\t\t\t\tonStart = function()\n\t\t\t\t\t\tstate.open:set(true)\n'
+					.. "\t\t\t\t\tend,\n\t\t\t\t\tonEnd = props.onRevealed,\n\t\t\t\t},",
 				1,
 				true
 			) ~= nil

@@ -118,13 +118,41 @@ local function analyze(code: string)
 	expect(result.ok):toBe(true)
 end
 
-local function canonical(code: string)
+local SORTED_REQUIRES = table.concat({
+	'syntax = "Luau"',
+	'indent_type = "Tabs"',
+	"indent_width = 4",
+	"column_width = 120",
+	'quote_style = "AutoPreferDouble"',
+	'call_parentheses = "Input"',
+	'collapse_simple_statement = "Never"',
+	"",
+	"[sort_requires]",
+	"enabled = true",
+	"",
+}, "\n")
+
+local function formatted(code: string, arguments: { string }): string
 	fs.createDirectory(".worker-tmp", { makeParents = true })
 	local path = ".worker-tmp/design-source-format.luau"
 	fs.writeStringToFile(path, code)
-	local result = process.run { "stylua", path }
-	expect(result.ok):toBe(true)
-	expect(fs.readFileToString(path)):toBe(code)
+	local argv = { "stylua" }
+	table.move(arguments, 1, #arguments, 2, argv)
+	table.insert(argv, path)
+	expect(process.run(argv).ok):toBe(true)
+	return fs.readFileToString(path)
+end
+
+local function sortedRequires(code: string): string
+	local config = ".worker-tmp/design-source-sorted-requires.toml"
+	fs.createDirectory(".worker-tmp", { makeParents = true })
+	fs.writeStringToFile(config, SORTED_REQUIRES)
+	return formatted(code, { "--config-path", config })
+end
+
+local function canonical(code: string)
+	expect(formatted(code, {})):toBe(code)
+	expect(sortedRequires(code)):toBe(code)
 end
 
 describe("Design emitted source", function()
@@ -391,6 +419,138 @@ end
 				Design.parse(custom, library)
 			end):toThrow "Type imports require a static module path"
 		end
+	end)
+
+	it("emits import declarations in the order a formatter that sorts requires keeps", function()
+		local ordered = table.clone(library)
+		ordered.prelude = {
+			'local Players = game:GetService "Players"',
+			'local Assets = game:GetService "AssetService"',
+			'local Core = require "../src/core"',
+			"type Target = { name: string }",
+			"type Controls = { Box: (string) -> ({ [number]: Target? }) -> Target }",
+			'local Zone = require "./zone"',
+		}
+		local supplied = {
+			'local Roles = require "./roles"',
+			"local Buttons = require(script.Parent.Buttons)",
+			'local _internal = require "./internal"',
+			'local alpha = require(game:GetService("ReplicatedStorage").alpha)',
+			'local B9 = require "./b9"',
+			'local B10 = require "./b10"',
+		}
+		local header = table.concat({
+			"--!strict",
+			"",
+			'local Assets = game:GetService "AssetService"',
+			'local Players = game:GetService "Players"',
+			'local Core = require "../src/core"',
+			"type Target = { name: string }",
+			"type Controls = { Box: (string) -> ({ [number]: Target? }) -> Target }",
+			'local B10 = require "./b10"',
+			'local B9 = require "./b9"',
+			"local Buttons = require(script.Parent.Buttons)",
+			'local Roles = require "./roles"',
+			'local Zone = require "./zone"',
+			'local _internal = require "./internal"',
+			'local alpha = require(game:GetService("ReplicatedStorage").alpha)',
+			"",
+			"",
+		}, "\n")
+		local value = Design.document.new("Ordered", ordered, "Box")
+		local code = Design.emit(value, ordered, { prelude = supplied })
+		expect(string.sub(code, 1, #header)):toBe(header)
+		canonical(code)
+		local parsed = Design.parse(code, ordered)
+		expect(Design.emit(parsed, ordered)):toBe(code)
+		expect(Design.emit(parsed, ordered, { prelude = supplied })):toBe(code)
+		local unsorted = table.clone(ordered.prelude)
+		table.move(supplied, 1, #supplied, #unsorted + 1, unsorted)
+		local previous = "--!strict\n\n" .. table.concat(unsorted, "\n") .. "\n\n" .. string.sub(code, #header + 1)
+		expect(previous == code):toBe(false)
+		expect(sortedRequires(previous)):toBe(code)
+		expect(Design.emit(Design.parse(previous, ordered), ordered)):toBe(code)
+
+		local dependent = table.clone(library)
+		dependent.prelude = {
+			'local Packages = require "./packages"',
+			"",
+			"local Core = require(Packages.Core)",
+			'local Late = require "./late"',
+			'local Inner = require("./inner").inner',
+			'local Early = require "./early"',
+			"type Target = { name: string }",
+			"type Controls = { Box: (string) -> ({ [number]: Target? }) -> Target }",
+		}
+		local kept = Design.emit(Design.document.new("Kept", dependent, "Box"), dependent)
+		local keptHeader = "--!strict\n\n" .. table.concat(dependent.prelude, "\n") .. "\n\n"
+		expect(string.sub(kept, 1, #keptHeader)):toBe(keptHeader)
+		canonical(kept)
+		expect(Design.emit(Design.parse(kept, dependent), dependent)):toBe(kept)
+	end)
+
+	it("emits sequence steps and an empty prelude with formatter stable bytes", function()
+		local sequenced = table.clone(library)
+		sequenced.prelude = table.clone(library.prelude)
+		table.insert(sequenced.prelude, "type Player = { play: () -> () }")
+		table.insert(sequenced.prelude, "type Step = {")
+		table.insert(sequenced.prelude, "\tdelay: string?,")
+		table.insert(sequenced.prelude, "\tduration: string?,")
+		table.insert(sequenced.prelude, "\teasing: string?,")
+		table.insert(sequenced.prelude, "\tsample: (() -> ())?,")
+		table.insert(sequenced.prelude, "\tonStart: (() -> ())?,")
+		table.insert(sequenced.prelude, "\tonEnd: (() -> ())?,")
+		table.insert(sequenced.prelude, "}")
+		table.insert(sequenced.prelude, "type Sequenced = Controls & {")
+		table.insert(sequenced.prelude, "\tsequence: ({ steps: { Step } }) -> Player,")
+		table.insert(sequenced.prelude, "\ttoward: (Core.Value<number>, number) -> () -> (),")
+		table.insert(sequenced.prelude, "}")
+		sequenced.parameterType = "Sequenced"
+		sequenced.sequence = {
+			call = "UI.sequence",
+			toward = "UI.toward",
+			build = function(): Design.Player
+				return { play = function() end }
+			end,
+		}
+		local value = Design.document.setContract(Design.document.new("Reveal", sequenced, "Box"), sequenced, {
+			inputs = {},
+			outputs = { { id = "onRevealed" } },
+		})
+		value = Design.document.setState(value, sequenced, {
+			{ id = "glow", type = "number", initial = 0 },
+			{ id = "open", type = "boolean", initial = false },
+		})
+		value = Design.document.setSequences(value, sequenced, {
+			{
+				id = "reveal",
+				autoplay = true,
+				steps = {
+					{ duration = "glide", easing = "standard", state = "glow", to = 1 },
+					{ delay = "short", state = "open", to = true, output = "onRevealed" },
+					{
+						delay = "aDelayTokenWithALongName",
+						duration = "aDurationTokenWithALongName",
+						easing = "anEasingTokenWithALongName",
+						state = "glow",
+						to = 0.5,
+						output = "onRevealed",
+					},
+				},
+			},
+		})
+		local code = Design.emit(value, sequenced)
+		expect(Design.parse(code, sequenced)):toEqual(value)
+		expect(Design.emit(Design.parse(code, sequenced), sequenced)):toBe(code)
+		canonical(code)
+		analyze(code)
+
+		local bare = table.clone(library)
+		bare.prelude = {}
+		local plain = Design.emit(Design.document.new("Bare", bare, "Box"), bare)
+		expect(string.sub(plain, 1, 28)):toBe "--!strict\n\nexport type Props"
+		expect(Design.emit(Design.parse(plain, bare), bare)):toBe(plain)
+		canonical(plain)
 	end)
 
 	it("keeps public role type imports through linked edits and reactive control updates", function()
