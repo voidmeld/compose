@@ -45,16 +45,21 @@ local function provided(module: Instance): DesignEditor.Kit?
 end
 
 local function findKit(): DesignEditor.Kit
+	local modules: { Instance } = {}
 	for _, child in storage:GetChildren() do
-		local kit = provided(child)
-		if kit then
-			return kit
-		end
+		table.insert(modules, child)
 		if child:IsA "Folder" then
 			for _, inner in child:GetChildren() do
-				local nested = provided(inner)
-				if nested then
-					return nested
+				table.insert(modules, inner)
+			end
+		end
+	end
+	for _, marked in { true, false } do
+		for _, module in modules do
+			if (module:GetAttribute "ComposeDesignKit" == true) == marked then
+				local kit = provided(module)
+				if kit then
+					return kit
 				end
 			end
 		end
