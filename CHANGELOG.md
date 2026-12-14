@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.6.0
+
+- A 3D design `MeshPart` loads its mesh in a running game. The design environment's optional `mesh(uri)` loads a mesh asset, and `ComposeRoblox.designEnvironment()` supplies it through `AssetService:CreateMeshPartAsync`. The part builds at once and takes the mesh through `ApplyMesh` after the build. Before, the builder wrote `MeshId`, which a running game refuses, so the part stayed empty.
+
 ## 0.5.1
 
 - `Design.assets.library` removes a property whose asset `resolve` returns `nil`, as documented, so the builder sees it as absent. Before, the builder received the property without a value, and a 3D part with an unresolved mesh added an empty mesh and drew nothing instead of its placeholder.
