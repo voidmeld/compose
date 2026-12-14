@@ -40,6 +40,7 @@ end
 
 local function needs(document: Types.Document, kinds: { [string]: string }?): { Need }
 	local found: { Need } = {}
+	local mapped: { [string]: string } = kinds or {}
 	local function visit(node: Types.Node)
 		local fields: { string } = {}
 		for field in node.props do
@@ -52,7 +53,7 @@ local function needs(document: Types.Document, kinds: { [string]: string }?): { 
 				table.insert(found, {
 					id = id,
 					field = field,
-					kind = if kinds and kinds[field] then kinds[field] else field,
+					kind = mapped[field] or field,
 					node = node.name,
 					nodeKind = node.kind,
 					size = size(node.props.size),

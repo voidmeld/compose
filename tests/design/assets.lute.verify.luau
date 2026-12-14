@@ -17,11 +17,11 @@ local function house(): Design.Document
 	document, roof = Design.document.insert(document, schema, root, "Part")
 	document = Design.document.rename(document, schema, roof, "Roof")
 	document = Design.document.change(document, schema, roof, "size", { literal = { 8, 3, 4 } })
-	document = Design.document.change(document, schema, roof, "meshId", { literal = "asset:kingdoms.roof.thatch" })
-	document = Design.document.change(document, schema, roof, "textureId", { literal = "asset:kingdoms.thatch" })
+	document = Design.document.change(document, schema, roof, "meshId", { literal = "asset:town.roof.thatch" })
+	document = Design.document.change(document, schema, roof, "textureId", { literal = "asset:town.thatch" })
 	document, wall = Design.document.insert(document, schema, root, "Part")
 	document = Design.document.rename(document, schema, wall, "Wall")
-	document = Design.document.change(document, schema, wall, "meshId", { literal = "rbxassetid://123" })
+	document = Design.document.change(document, schema, wall, "meshId", { literal = "mesh://fixed" })
 	document, plain = Design.document.insert(document, schema, root, "Part")
 	document = Design.document.rename(document, schema, plain, "Broken")
 	document = Design.document.change(document, schema, plain, "meshId", { literal = "asset: not an id" })
@@ -32,13 +32,13 @@ describe("design asset needs", function()
 	it("lists every semantic asset a design names, with its field, kind, node and size", function()
 		local needs = Design.assets.needs(house(), kinds)
 		expect(#needs):toBe(2)
-		expect(needs[1].id):toBe "kingdoms.roof.thatch"
+		expect(needs[1].id):toBe "town.roof.thatch"
 		expect(needs[1].field):toBe "meshId"
 		expect(needs[1].kind):toBe "mesh"
 		expect(needs[1].node):toBe "Roof"
 		expect(needs[1].nodeKind):toBe "Part"
 		expect(needs[1].size):toEqual { 8, 3, 4 }
-		expect(needs[2].id):toBe "kingdoms.thatch"
+		expect(needs[2].id):toBe "town.thatch"
 		expect(needs[2].kind):toBe "texture"
 	end)
 
@@ -46,7 +46,7 @@ describe("design asset needs", function()
 		local source = Design.emit(house(), schema)
 		local needs = Design.assets.needs(Design.parse(source, schema), kinds)
 		expect(#needs):toBe(2)
-		expect(needs[1].id):toBe "kingdoms.roof.thatch"
+		expect(needs[1].id):toBe "town.roof.thatch"
 	end)
 
 	it("resolves semantic assets when a design renders and leaves other values alone", function()
@@ -69,17 +69,17 @@ describe("design asset needs", function()
 		local asked: { string } = {}
 		local library = Design.assets.library(base, function(id: string, field: string): Design.Literal?
 			table.insert(asked, `{field}:{id}`)
-			return if id == "kingdoms.roof.thatch" then "rbxassetid://987" else nil
+			return if id == "town.roof.thatch" then "mesh://delivered" else nil
 		end)
 		Core.withRootOwner(function()
 			Design.render(house(), library)
 		end)
-		expect(seen.Roof.meshId):toBe "rbxassetid://987"
+		expect(seen.Roof.meshId):toBe "mesh://delivered"
 		expect(seen.Roof.textureId):toBeNil()
-		expect(seen.Wall.meshId):toBe "rbxassetid://123"
+		expect(seen.Wall.meshId):toBe "mesh://fixed"
 		expect(seen.Broken.meshId):toBe "asset: not an id"
 		table.sort(asked)
-		expect(asked):toEqual { "meshId:kingdoms.roof.thatch", "textureId:kingdoms.thatch" }
+		expect(asked):toEqual { "meshId:town.roof.thatch", "textureId:town.thatch" }
 	end)
 end)
 
