@@ -1,6 +1,8 @@
 root AGENTS.md
 budget 4096
+cold CLAUDE.md
 skill .agents/skills/compose/SKILL.md
+skill .claude/skills/compose/SKILL.md
 doc CONTRIBUTING.md
 doc README.md
 doc docs/api.md
