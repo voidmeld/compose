@@ -7,6 +7,7 @@ release may change a public contract.
 
 ## 0.6.0
 
+- `src/checks/lint-rules/compose_boundaries` is a Lute lint rule for consumers. It checks presentation roots, scene constructors and clocks against Compose's ownership boundaries; register it in a product's `lint.config.luau`.
 - A 3D design `MeshPart` loads its mesh in a running game. The design environment's optional `mesh(uri)` loads a mesh asset, and `ComposeRoblox.designEnvironment()` supplies it through `AssetService:CreateMeshPartAsync`. The part builds at once and takes the mesh through `ApplyMesh` after the build. Before, the builder wrote `MeshId`, which a running game refuses, so the part stayed empty.
 
 ## 0.5.1
