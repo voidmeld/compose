@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.6.1
+
+- A 3D design `MeshPart` keeps its `textureId` after its mesh loads in a running game. `MeshPart:ApplyMesh` clears the part's texture, so the builder sets the texture again after it applies the mesh.
+
 ## 0.6.0
 
 - `src/checks/lint-rules/compose_boundaries` is a Lute lint rule for consumers. It checks presentation roots, scene constructors and clocks against Compose's ownership boundaries; register it in a product's `lint.config.luau`.
