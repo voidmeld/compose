@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.7.0
+
+- The 3D design library builds rigs. A `Motor6D` joins its `part0` and `part1` nodes at `C0` and `C1` frames given as position and rotation, and an `AnimationController` comes with its `Animator`, so a design can be an animated character model such as an R15 rig.
+
 ## 0.6.1
 
 - A 3D design `MeshPart` keeps its `textureId` after its mesh loads in a running game. `MeshPart:ApplyMesh` clears the part's texture, so the builder sets the texture again after it applies the mesh.

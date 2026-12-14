@@ -1178,6 +1178,42 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("joins two parts with a motor at its design frames and animates a model through its controller", function()
+		local w = Support.world "3d"
+		local document, arm = Design.document.insert(w.document, w.library, w.document.root.id, "Part")
+		local motor, controller
+		document, motor = Design.document.insert(document, w.library, arm, "Motor6D")
+		document, controller = Design.document.insert(document, w.library, w.document.root.id, "AnimationController")
+		document = Design.document.rename(document, w.library, arm, "RightUpperArm")
+		document = Design.document.rename(document, w.library, motor, "RightShoulder")
+		document = Design.document.change(document, w.library, motor, "part0", { node = w.first })
+		document = Design.document.change(document, w.library, motor, "part1", { node = arm })
+		document = Design.document.change(document, w.library, motor, "c0Position", { literal = { 1.5, 0.5, 0 } })
+		document = Design.document.change(document, w.library, motor, "c1Rotation", { literal = { 0, 90, 0 } })
+		local editor = DesignEditor.create(w.library, document, w.screen, {
+			runtime = w.runtime,
+			environment = w.environment,
+		})
+		w.settle()
+		local scene = assert(editor.canvas.current().scene)
+		local torso = Support.instance(scene.nodes[w.first])
+		local model = assert(torso.Parent)
+		local upper = assert(model:FindFirstChild "RightUpperArm")
+		local built = assert(upper:FindFirstChildWhichIsA "Motor6D")
+		expect(built.Name):toBe "RightShoulder"
+		expect(built.Part0):toBe(torso)
+		expect(built.Part1):toBe(upper)
+		expect(built.C0):toBe(w.values.CFrame.new(1.5, 0.5, 0))
+		expect(built.C1 ~= w.values.CFrame.new(0, 0, 0)):toBe(true)
+		local animated = assert(model:FindFirstChildWhichIsA "AnimationController")
+		expect(animated:FindFirstChildWhichIsA "Animator" ~= nil):toBe(true)
+		expect(Design.document.find(document.root, controller) ~= nil):toBe(true)
+		local source = Design.emit(document, w.library)
+		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		editor.dispose()
+		w.close()
+	end)
+
 	it("renders beams with forward attachment references and preserves attachment children", function()
 		local w = Support.world "3d"
 		local document, beam = Design.document.insert(w.document, w.library, w.first, "Beam")
