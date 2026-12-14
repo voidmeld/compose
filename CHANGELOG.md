@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.5.1
+
+- `Design.assets.library` removes a property whose asset `resolve` returns `nil`, as documented, so the builder sees it as absent. Before, the builder received the property without a value, and a 3D part with an unresolved mesh added an empty mesh and drew nothing instead of its placeholder.
+
 ## 0.5.0
 
 - `Design.assets` lets a design name content by `asset:<semantic-id>` instead of holding it. `assets.needs` lists what a design needs for a generator, and `assets.library` resolves the IDs from a delivery manifest when the design renders.
