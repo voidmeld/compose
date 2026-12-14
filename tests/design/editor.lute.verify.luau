@@ -2804,6 +2804,28 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("loads a design mesh through the environment and applies it after the build", function()
+		local w = Support.world "3d"
+		local applied = 0
+		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown)
+			applied += 1
+		end)
+		local asked: { string } = {}
+		w.environment.values.mesh = function(uri: string): unknown
+			table.insert(asked, uri)
+			return w.env.createInstance "MeshPart"
+		end
+		local editor = w.mount()
+		editor.session.select(w.first)
+		expect(editor.session.insert "MeshPart"):toBe(true)
+		editor.session.change("meshId", { literal = "generated-mesh" })
+		w.settle()
+		expect(asked):toEqual { "generated-mesh" }
+		expect(applied):toBe(1)
+		editor.dispose()
+		w.close()
+	end)
+
 	it("tiles and offsets a texture on a 3D part", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
