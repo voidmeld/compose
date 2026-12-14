@@ -2418,7 +2418,7 @@ and draft comparisons. Supplied binding tables and sources remain borrowed.
 
 Makes a design kit that the Compose Design plugin can open. `Workspace` has `runtime`, `environment`, `library`, `root` (the kind of a new document's root), and optional `devices`, `device`, `frame`, `prompt`, `theme`, `previews`, `token`, `resolveToken`, `tokens`, `slots` and `dispose`. Kits default to all eight standard profiles. `Kit.edit(parent, name, link?)` calls `open`, creates a document with that name, and mounts the editor. An empty linked source is seeded with generated source. Disposing the editor also calls `Workspace.dispose`.
 
-A package exposes its kit to the plugin through an exported `composeDesign(): Kit` function. The plugin looks for it on the ModuleScripts in `ReplicatedStorage` and in its folders. Without a package kit, it opens the built-in Roblox library.
+A package exposes its kit to the plugin through an exported `composeDesign(): Kit` function. The plugin looks for it on the ModuleScripts in `ReplicatedStorage` and in its folders. It opens a module whose `ComposeDesignKit` attribute is `true` before any other. Without a package kit, it opens the built-in Roblox library.
 
 ### `DesignEditor.robloxLibrary`
 

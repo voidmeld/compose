@@ -5,6 +5,9 @@ release may change a public contract.
 
 ## Unreleased
 
+- The Compose Design plugin opens a `ReplicatedStorage` kit module whose `ComposeDesignKit` attribute is `true`
+  before any other kit. A game with its own kit beside a package kit, such as Facet's, marks its module.
+
 ## 0.4.0
 
 - `Design.emit` writes source that StyLua keeps unchanged when `sort_requires` is enabled. It sorts each run of

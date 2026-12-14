@@ -374,6 +374,9 @@ The source store links editor changes and module changes in both directions.
 This includes source changes from Rojo, an agent or the script editor.
 
 The plugin uses the first package kit it finds.
+A game whose own kit sits beside a package kit, such as Facet's, sets the
+`ComposeDesignKit` attribute to `true` on its kit module.
+The plugin opens a marked kit before any unmarked one.
 It loads that kit from the game's copy of the package.
 The editor and game thus use the same version.
 Without a package kit, it uses the built-in Roblox library.
