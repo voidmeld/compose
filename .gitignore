@@ -11,7 +11,9 @@ build/
 *.swp
 .vscode/
 .idea/
-.claude/
+!/.claude/
+/.claude/*
+!/.claude/skills/
 .scratch/
 .verify/
 .worker-tmp/
