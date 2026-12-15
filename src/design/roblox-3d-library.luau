@@ -118,6 +118,7 @@ local function field(kind: Design.FieldType, group: string, order: number, optio
 end
 
 local physics: { [string]: Design.Field } = {
+	archivable = field("boolean", "Physics", 7),
 	canCollide = { type = "boolean", group = "Physics", order = 1, default = true },
 	canQuery = { type = "boolean", group = "Physics", order = 2, default = true },
 	canTouch = { type = "boolean", group = "Physics", order = 3, default = true },
@@ -131,6 +132,7 @@ local attributes: { [string]: Design.Field } = {
 }
 
 local physicsBindings: Bindings = {
+	archivable = { property = "Archivable", convert = "boolean" },
 	canCollide = { property = "CanCollide", convert = "boolean" },
 	canQuery = { property = "CanQuery", convert = "boolean" },
 	canTouch = { property = "CanTouch", convert = "boolean" },
@@ -140,6 +142,7 @@ local physicsBindings: Bindings = {
 }
 
 local surface: { [string]: Design.Field } = {
+	reflectance = field("number", "Surface", 7),
 	color = field("color", "Surface", 1),
 	material = field("choice", "Surface", 2, MATERIALS),
 	transparency = field("number", "Surface", 3),
@@ -313,6 +316,90 @@ local function kinds(): { [string]: Design.Kind }
 				error "schema only"
 			end,
 		},
+		Accessory = scalar("Structure", {}, "list"),
+		WorldModel = scalar("Structure", {}, "list"),
+		Bone = scalar("Structure", placement, "list"),
+		Atmosphere = scalar("Light", {
+			color = field("color", "Atmosphere", 1),
+			decay = field("color", "Atmosphere", 2),
+			density = field("number", "Atmosphere", 3),
+			glare = field("number", "Atmosphere", 4),
+			haze = field("number", "Atmosphere", 5),
+			offset = field("number", "Atmosphere", 6),
+		}),
+		Sky = scalar("Light", {
+			celestialBodiesShown = field("boolean", "Sky", 1),
+			moonAngularSize = field("number", "Sky", 2),
+			moonTextureId = field("string", "Sky", 3),
+			skyboxBk = field("string", "Sky", 4),
+			skyboxDn = field("string", "Sky", 5),
+			skyboxFt = field("string", "Sky", 6),
+			skyboxLf = field("string", "Sky", 7),
+			skyboxRt = field("string", "Sky", 8),
+			skyboxUp = field("string", "Sky", 9),
+			starCount = field("number", "Sky", 10),
+			sunAngularSize = field("number", "Sky", 11),
+			sunTextureId = field("string", "Sky", 12),
+		}),
+		Clouds = scalar("Light", {
+			color = field("color", "Clouds", 1),
+			cover = field("number", "Clouds", 2),
+			density = field("number", "Clouds", 3),
+			enabled = field("boolean", "Clouds", 4),
+		}),
+		ColorCorrectionEffect = scalar("Light", {
+			brightness = field("number", "ColorCorrectionEffect", 1),
+			contrast = field("number", "ColorCorrectionEffect", 2),
+			saturation = field("number", "ColorCorrectionEffect", 3),
+			tintColor = field("color", "ColorCorrectionEffect", 4),
+			enabled = field("boolean", "ColorCorrectionEffect", 5),
+		}),
+		BloomEffect = scalar("Light", {
+			intensity = field("number", "BloomEffect", 1),
+			size = field("number", "BloomEffect", 2),
+			threshold = field("number", "BloomEffect", 3),
+			enabled = field("boolean", "BloomEffect", 4),
+		}),
+		SunRaysEffect = scalar("Light", {
+			intensity = field("number", "SunRaysEffect", 1),
+			spread = field("number", "SunRaysEffect", 2),
+			enabled = field("boolean", "SunRaysEffect", 3),
+		}),
+		DepthOfFieldEffect = scalar("Light", {
+			farIntensity = field("number", "DepthOfFieldEffect", 1),
+			nearIntensity = field("number", "DepthOfFieldEffect", 2),
+			focusDistance = field("number", "DepthOfFieldEffect", 3),
+			inFocusRadius = field("number", "DepthOfFieldEffect", 4),
+			enabled = field("boolean", "DepthOfFieldEffect", 5),
+		}),
+		Camera = scalar("Structure", { fieldOfView = field("number", "Camera", 1) }),
+		Highlight = scalar("Effect", {
+			adornee = field("node", "Highlight", 1),
+			depthMode = field("choice", "Highlight", 2, { "AlwaysOnTop", "Occluded" }),
+			fillColor = field("color", "Highlight", 3),
+			outlineColor = field("color", "Highlight", 4),
+			fillTransparency = field("number", "Highlight", 5),
+			outlineTransparency = field("number", "Highlight", 6),
+			enabled = field("boolean", "Highlight", 7),
+		}),
+		Trail = scalar("Effect", {
+			attachment0 = field("node", "Trail", 1),
+			attachment1 = field("node", "Trail", 2),
+			color = field("value", "Trail", 3),
+			brightness = field("number", "Trail", 4),
+			transparency = field("value", "Trail", 5),
+			lightEmission = field("number", "Trail", 6),
+			lightInfluence = field("number", "Trail", 7),
+			faceCamera = field("boolean", "Trail", 8),
+			enabled = field("boolean", "Trail", 9),
+			lifetime = field("number", "Trail", 10),
+			minLength = field("number", "Trail", 11),
+			maxLength = field("number", "Trail", 12),
+			widthScale = field("value", "Trail", 13),
+			texture = field("string", "Trail", 14),
+			textureLength = field("number", "Trail", 15),
+			textureMode = field("choice", "Trail", 16, { "Stretch", "Wrap", "Static" }),
+		}),
 		Fragment = scalar("Structure", placement, "list"),
 		Folder = scalar("Structure", {}, "list"),
 		SpecialMesh = scalar("Mesh", {
@@ -391,7 +478,10 @@ local function kinds(): { [string]: Design.Kind }
 			end,
 		},
 		Attachment = {
-			fields = with(placement, {}),
+			fields = with(
+				placement,
+				{ axis = field("vector3", "Attachment", 1), worldPosition = field("vector3", "Attachment", 2) }
+			),
 			children = "list",
 			category = "Structure",
 			call = "",
@@ -424,6 +514,17 @@ local function kinds(): { [string]: Design.Kind }
 			offsetV = field("number", "Image", 8),
 		},
 		ParticleEmitter = scalar("Effect", {
+			brightness = field("number", "ParticleEmitter", 1),
+			zOffset = field("number", "ParticleEmitter", 2),
+			squash = field("value", "ParticleEmitter", 3),
+			lockedToPart = field("boolean", "ParticleEmitter", 4),
+			flipbookLayout = field(
+				"choice",
+				"ParticleEmitter",
+				5,
+				{ "None", "Grid2x2", "Grid4x4", "Grid8x8", "Custom" }
+			),
+			flipbookMode = field("choice", "ParticleEmitter", 6, { "Loop", "OneShot", "PingPong", "Random" }),
 			texture = field("string", "Appearance", 1),
 			color = field("value", "Appearance", 2),
 			size = field("value", "Appearance", 3),
@@ -446,6 +547,8 @@ local function kinds(): { [string]: Design.Kind }
 			enabled = { type = "boolean", group = "Emission", order = 11, default = true },
 		}),
 		Beam = scalar("Effect", {
+			zOffset = field("number", "Appearance", 10),
+			brightness = field("number", "Beam", 1),
 			attachment0 = field("node", "Beam", 1),
 			attachment1 = field("node", "Beam", 2),
 			width0 = field("number", "Beam", 3),
@@ -471,6 +574,13 @@ local function kinds(): { [string]: Design.Kind }
 			c0Rotation = field("vector3", "Joint", 4),
 			c1Position = field("vector3", "Joint", 5),
 			c1Rotation = field("vector3", "Joint", 6),
+		}),
+		Weld = scalar("Structure", {
+			part0 = field("node", "Joint", 1),
+			part1 = field("node", "Joint", 2),
+			c0 = field("value", "Joint", 3),
+			c1 = field("value", "Joint", 4),
+			enabled = { type = "boolean", group = "Joint", order = 5, default = true },
 		}),
 		WeldConstraint = scalar("Structure", {
 			part0 = field("node", "Joint", 1),
@@ -532,6 +642,12 @@ local imageBindings: Bindings = {
 }
 
 local emitterBindings: Bindings = {
+	brightness = { property = "Brightness", convert = "nonNegative" },
+	zOffset = { property = "ZOffset", convert = "number" },
+	squash = { property = "Squash", convert = "numberSequence" },
+	lockedToPart = { property = "LockedToPart", convert = "boolean" },
+	flipbookLayout = { property = "FlipbookLayout", convert = "string", enum = "ParticleFlipbookLayout" },
+	flipbookMode = { property = "FlipbookMode", convert = "string", enum = "ParticleFlipbookMode" },
 	texture = { property = "Texture", convert = "string" },
 	color = { property = "Color", convert = "colorSequence" },
 	size = { property = "Size", convert = "numberSequence" },
@@ -555,6 +671,8 @@ local emitterBindings: Bindings = {
 }
 
 local beamBindings: Bindings = {
+	zOffset = { property = "ZOffset", convert = "number" },
+	brightness = { property = "Brightness", convert = "nonNegative" },
 	width0 = { property = "Width0", convert = "nonNegative" },
 	width1 = { property = "Width1", convert = "nonNegative" },
 	curveSize0 = { property = "CurveSize0", convert = "number" },
@@ -619,6 +737,94 @@ local appearanceBindings: Bindings = {
 
 local seatBindings: Bindings = {
 	disabled = { property = "Disabled", convert = "boolean" },
+}
+
+local atmosphereBindings: Bindings = {
+	color = { property = "Color", convert = "color" },
+	decay = { property = "Decay", convert = "color" },
+	density = { property = "Density", convert = "unit" },
+	glare = { property = "Glare", convert = "number" },
+	haze = { property = "Haze", convert = "number" },
+	offset = { property = "Offset", convert = "number" },
+}
+
+local skyBindings: Bindings = {
+	celestialBodiesShown = { property = "CelestialBodiesShown", convert = "boolean" },
+	moonAngularSize = { property = "MoonAngularSize", convert = "number" },
+	moonTextureId = { property = "MoonTextureId", convert = "string" },
+	skyboxBk = { property = "SkyboxBk", convert = "string" },
+	skyboxDn = { property = "SkyboxDn", convert = "string" },
+	skyboxFt = { property = "SkyboxFt", convert = "string" },
+	skyboxLf = { property = "SkyboxLf", convert = "string" },
+	skyboxRt = { property = "SkyboxRt", convert = "string" },
+	skyboxUp = { property = "SkyboxUp", convert = "string" },
+	starCount = { property = "StarCount", convert = "nonNegative" },
+	sunAngularSize = { property = "SunAngularSize", convert = "number" },
+	sunTextureId = { property = "SunTextureId", convert = "string" },
+}
+
+local cloudsBindings: Bindings = {
+	color = { property = "Color", convert = "color" },
+	cover = { property = "Cover", convert = "unit" },
+	density = { property = "Density", convert = "unit" },
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local colorCorrectionEffectBindings: Bindings = {
+	brightness = { property = "Brightness", convert = "number" },
+	contrast = { property = "Contrast", convert = "number" },
+	saturation = { property = "Saturation", convert = "number" },
+	tintColor = { property = "TintColor", convert = "color" },
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local bloomEffectBindings: Bindings = {
+	intensity = { property = "Intensity", convert = "nonNegative" },
+	size = { property = "Size", convert = "nonNegative" },
+	threshold = { property = "Threshold", convert = "nonNegative" },
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local sunRaysEffectBindings: Bindings = {
+	intensity = { property = "Intensity", convert = "unit" },
+	spread = { property = "Spread", convert = "unit" },
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local depthOfFieldEffectBindings: Bindings = {
+	farIntensity = { property = "FarIntensity", convert = "unit" },
+	nearIntensity = { property = "NearIntensity", convert = "unit" },
+	focusDistance = { property = "FocusDistance", convert = "nonNegative" },
+	inFocusRadius = { property = "InFocusRadius", convert = "nonNegative" },
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local cameraBindings: Bindings = { fieldOfView = { property = "FieldOfView", convert = "number" } }
+
+local highlightBindings: Bindings = {
+	depthMode = { property = "DepthMode", convert = "string", enum = "HighlightDepthMode" },
+	fillColor = { property = "FillColor", convert = "color" },
+	outlineColor = { property = "OutlineColor", convert = "color" },
+	fillTransparency = { property = "FillTransparency", convert = "unit" },
+	outlineTransparency = { property = "OutlineTransparency", convert = "unit" },
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local trailBindings: Bindings = {
+	color = { property = "Color", convert = "colorSequence" },
+	brightness = { property = "Brightness", convert = "nonNegative" },
+	transparency = { property = "Transparency", convert = "numberSequence" },
+	lightEmission = { property = "LightEmission", convert = "unit" },
+	lightInfluence = { property = "LightInfluence", convert = "unit" },
+	faceCamera = { property = "FaceCamera", convert = "boolean" },
+	enabled = { property = "Enabled", convert = "boolean" },
+	lifetime = { property = "Lifetime", convert = "nonNegative" },
+	minLength = { property = "MinLength", convert = "nonNegative" },
+	maxLength = { property = "MaxLength", convert = "nonNegative" },
+	widthScale = { property = "WidthScale", convert = "numberSequence" },
+	texture = { property = "Texture", convert = "string" },
+	textureLength = { property = "TextureLength", convert = "tile" },
+	textureMode = { property = "TextureMode", convert = "string", enum = "TextureMode" },
 }
 
 local function schema(): Design.Library
@@ -939,6 +1145,11 @@ local function create(
 	end
 
 	local function paint(part: Compose.Node, props: Props)
+		apply(props.reflectance, function(value: Design.Literal?)
+			if type(value) == "number" then
+				ui.set(part, "Reflectance", math.clamp(value, 0, 1))
+			end
+		end)
 		apply(props.topSurface, function(value: Design.Literal?)
 			ui.set(part, "TopSurface", enumItem("SurfaceType", value, "Smooth"))
 		end)
@@ -1317,7 +1528,47 @@ local function create(
 			place(props, function(frame: { number })
 				ui.set(attachment, "CFrame", ui.values.cframe(frame))
 			end)
+			bind(attachment, props, {
+				axis = { property = "Axis", convert = "vector3" },
+				worldPosition = {
+					property = "WorldPosition",
+					convert = "vector3",
+				},
+			})
 			return attachment
+		end,
+		Bone = function(props: Props, children: { unknown }): unknown
+			local bone = holding("Bone", children)
+			place(props, function(frame: { number })
+				ui.set(bone, "CFrame", ui.values.cframe(frame))
+			end)
+			return bone
+		end,
+		Accessory = function(_props: Props, children: { unknown }): unknown
+			return holding("Accessory", children)
+		end,
+		WorldModel = function(_props: Props, children: { unknown }): unknown
+			return holding("WorldModel", children)
+		end,
+		Atmosphere = plain("Atmosphere", atmosphereBindings),
+		Sky = plain("Sky", skyBindings),
+		Clouds = plain("Clouds", cloudsBindings),
+		ColorCorrectionEffect = plain("ColorCorrectionEffect", colorCorrectionEffectBindings),
+		BloomEffect = plain("BloomEffect", bloomEffectBindings),
+		SunRaysEffect = plain("SunRaysEffect", sunRaysEffectBindings),
+		DepthOfFieldEffect = plain("DepthOfFieldEffect", depthOfFieldEffectBindings),
+		Camera = plain("Camera", cameraBindings),
+		Highlight = function(props: Props): unknown
+			local node = ui.new "Highlight"
+			bind(node, props, highlightBindings)
+			link(node, props, { { "adornee", "Adornee" } })
+			return node
+		end,
+		Trail = function(props: Props): unknown
+			local node = ui.new "Trail"
+			bind(node, props, trailBindings)
+			link(node, props, { { "attachment0", "Attachment0" }, { "attachment1", "Attachment1" } })
+			return node
 		end,
 		PointLight = plain("PointLight", lightBindings),
 		SpotLight = plain("SpotLight", lightBindings),
@@ -1357,6 +1608,19 @@ local function create(
 			end
 			link(motor, props, { { "part0", "Part0" }, { "part1", "Part1" } })
 			return motor
+		end,
+		Weld = function(props: Props): unknown
+			local weld = ui.new "Weld"
+			bind(weld, props, weldBindings)
+			for _, key in { "c0", "c1" } do
+				if props[key] ~= nil then
+					place({ transform = props[key] }, function(frame: { number })
+						ui.set(weld, string.upper(key), ui.values.cframe(frame))
+					end)
+				end
+			end
+			link(weld, props, { { "part0", "Part0" }, { "part1", "Part1" } })
+			return weld
 		end,
 		WeldConstraint = function(props: Props): unknown
 			local weld = ui.new "WeldConstraint"
@@ -1407,4 +1671,78 @@ local function create(
 	return library
 end
 
-return { create = create, schema = schema }
+local nativeFields: { [string]: Design.Kind }? = nil
+local nativeAliases: { [string]: { [string]: string } } = {
+	Model = { streamingMode = "ModelStreamingMode" },
+	Decal = { image = "Texture", color = "Color3" },
+	Texture = {
+		image = "Texture",
+		color = "Color3",
+		tileU = "StudsPerTileU",
+		tileV = "StudsPerTileV",
+		offsetU = "OffsetStudsU",
+		offsetV = "OffsetStudsV",
+	},
+	Sparkles = { color = "SparkleColor" },
+	MeshPart = { textureId = "TextureID" },
+}
+
+local function renderLayer<T>(
+	construct: (string, Compose.Props, string) -> T,
+	kind: string,
+	label: string,
+	fields: { read [string | number]: unknown },
+	bindings: Compose.Props?
+): T
+	local definitions = nativeFields or kinds()
+	nativeFields = definitions
+	local definition = assert(definitions[kind], "Unknown 3D layer " .. kind)
+	assert(
+		not definition.template and kind ~= "Fragment" and kind ~= "AnimationController",
+		"Expected a native 3D layer"
+	)
+	local props: Compose.Props = if bindings then table.clone(bindings) else {}
+	local aliases = nativeAliases[kind]
+	local childCount = #props
+	local class = kind
+	if kind == "Part" then
+		local selected = fields.partClass
+		if selected == "WedgePart" or selected == "CornerWedgePart" then
+			class = selected
+		elseif selected == nil or selected == "Auto" then
+			if fields.shape == "Wedge" then
+				class = "WedgePart"
+			elseif fields.shape == "CornerWedge" then
+				class = "CornerWedgePart"
+			end
+		else
+			assert(selected == "Part", "Invalid partClass")
+		end
+	end
+	if kind == "Part" or kind == "MeshPart" or kind == "Seat" then
+		props.Anchored = true
+	end
+	for key, value in fields do
+		if type(key) == "number" then
+			props[childCount + key] = value
+			continue
+		end
+		assert(definition.fields[key], kind .. " has no field " .. key)
+		if key == "partClass" or (key == "shape" and class ~= kind) then
+			continue
+		end
+		assert(
+			key ~= "fallback" and not (kind == "Part" and (key == "meshId" or key == "textureId")),
+			"Native layers require explicit mesh children"
+		)
+		assert(key ~= "rotation" or kind == "ParticleEmitter", "Supply native rotation as a transform")
+		local property = if key == "transform"
+			then "CFrame"
+			elseif aliases and aliases[key] then aliases[key]
+			else key:sub(1, 1):upper() .. key:sub(2)
+		props[property] = value
+	end
+	return construct(class, props, label)
+end
+
+return { create = create, schema = schema, renderLayer = renderLayer }

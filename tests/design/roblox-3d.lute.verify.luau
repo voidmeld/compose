@@ -10,6 +10,70 @@ local fs = require "@std/fs"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("the 3D design library in the design folder", function()
+	it("round-trips lighting, viewport and effect nodes with editable fields", function()
+		local schema = Roblox3D.schema()
+		local checks: { [string]: string } = {
+			Atmosphere = "density",
+			Sky = "skyboxUp",
+			Clouds = "cover",
+			BloomEffect = "threshold",
+			SunRaysEffect = "spread",
+			ColorCorrectionEffect = "tintColor",
+			DepthOfFieldEffect = "farIntensity",
+			Camera = "fieldOfView",
+			Weld = "part0",
+			Bone = "transform",
+			Trail = "widthScale",
+			Highlight = "fillColor",
+			ParticleEmitter = "flipbookLayout",
+			Beam = "brightness",
+			Attachment = "axis",
+			Part = "reflectance",
+		}
+		for kind, key in checks do
+			local document = Design.document.new("Preview", schema, "WorldModel")
+			document = Design.document.insert(document, schema, document.root.id, kind)
+			expect(schema.kinds[kind].fields[key] ~= nil):toBe(true)
+			local source = Design.emit(document, schema)
+			expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
+		end
+	end)
+
+	it("renders a native layer through its supplied constructor with bindings and children intact", function()
+		local child = {}
+		local parent = {}
+		local function build(kind: string, props: { [unknown]: unknown }, name: string)
+			return { kind = kind, props = props, name = name }
+		end
+		local mark = Roblox3D.renderLayer(
+			build,
+			"Decal",
+			"Mark",
+			{ image = "texture", transparency = 0.4, parent },
+			{ Parent = parent, child }
+		)
+		expect(mark.kind):toBe "Decal"
+		expect(mark.name):toBe "Mark"
+		expect(mark.props.Parent):toBe(parent)
+		expect(mark.props[1]):toBe(child)
+		expect(mark.props[2]):toBe(parent)
+		expect(mark.props.Texture):toBe "texture"
+		expect(mark.props.Transparency):toBe(0.4)
+		local weld =
+			Roblox3D.renderLayer(build, "Weld", "Handle", { part0 = parent, part1 = child, c0 = parent, c1 = child })
+		expect(weld.props.Part0):toBe(parent)
+		expect(weld.props.Part1):toBe(child)
+		expect(weld.props.C0):toBe(parent)
+		expect(weld.props.C1):toBe(child)
+		local wedge = Roblox3D.renderLayer(build, "Part", "Roof", { partClass = "WedgePart", transform = parent })
+		expect(wedge.kind):toBe "WedgePart"
+		expect(wedge.props.CFrame):toBe(parent)
+		expect(wedge.props.Anchored):toBe(true)
+		expect(function()
+			Roblox3D.renderLayer(build, "Part", "Wall", { badKey = true })
+		end):toThrow "badKey"
+	end)
+
 	it("is the same library that the design editor exports", function()
 		expect(Roblox3D.create):toBe(DesignEditor.roblox3DLibrary)
 		expect(Roblox3D.schema):toBe(DesignEditor.roblox3DSchema)
