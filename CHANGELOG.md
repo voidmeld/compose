@@ -5,6 +5,9 @@ release may change a public contract.
 
 ## Unreleased
 
+- The 3D design library's `material` field offers every `Enum.Material` item that a part takes, such as `Plaster`, `CeramicTiles`, `Snow`, `Marble` and `Brick`. Before, `Design.document.validate` and the design editor refused all but 19 materials, although the builder rendered any of them. The builder now applies only the listed items and uses `SmoothPlastic` for any other value, so validation and rendering share one list.
+- The 3D design library has a `Seat` kind. It builds a native `Seat` with the `Part` placement, shape, surface and physics fields and `disabled` (`Seat.Disabled`, default `false`). A seated occupant is runtime state and stays out of the document.
+
 ## 0.7.4
 
 - The 3D design library and its schema live at `design/roblox-3d-library` (`{ create, schema }`, with `Sequences` and `design/environment`). A game that renders 3D design documents requires it and loads nothing from `design-editor`; the `design` module does not load it. `DesignEditor.roblox3DLibrary` and `DesignEditor.roblox3DSchema` keep working.

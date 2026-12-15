@@ -54,7 +54,35 @@ local MATERIALS = {
 	"Mud",
 	"Fabric",
 	"ForceField",
+	"Asphalt",
+	"Brick",
+	"Cardboard",
+	"Carpet",
+	"CeramicTiles",
+	"ClayRoofTiles",
+	"CrackedLava",
+	"DiamondPlate",
+	"Foil",
+	"Glacier",
+	"Granite",
+	"Ice",
+	"LeafyGrass",
+	"Leather",
+	"Marble",
+	"Pavement",
+	"Pebble",
+	"Plaster",
+	"RoofShingles",
+	"Rubber",
+	"Salt",
+	"Sand",
+	"Sandstone",
+	"Snow",
 }
+local MATERIAL_NAMES: { [string]: boolean } = {}
+for _, name in MATERIALS do
+	MATERIAL_NAMES[name] = true
+end
 local SHAPES = { "Block", "Ball", "Cylinder", "Wedge", "CornerWedge" }
 local FACES = { "Front", "Back", "Top", "Bottom", "Left", "Right" }
 local STREAMING = { "Default", "Atomic", "Persistent", "PersistentPerPlayer" }
@@ -209,6 +237,13 @@ local partDefaults: { [string]: Design.Literal } = {
 	material = "SmoothPlastic",
 }
 
+local seatDefaults: { [string]: Design.Literal } = {
+	size = { 2, 1, 2 },
+	position = { 0, 0.5, 0 },
+	color = "#A3A2A5",
+	material = "SmoothPlastic",
+}
+
 local function kinds(): { [string]: Design.Kind }
 	return {
 		Pattern = {
@@ -321,6 +356,23 @@ local function kinds(): { [string]: Design.Kind }
 				})
 			),
 			defaults = partDefaults,
+			children = "list",
+			category = "Structure",
+			call = "",
+			build = function(): unknown
+				error "schema only"
+			end,
+		},
+		Seat = {
+			fields = with(
+				with(placement, with(physics, attributes)),
+				with(surface, {
+					shape = field("choice", "Shape", 1, SHAPES),
+					size = field("vector3", "Shape", 2),
+					disabled = { type = "boolean", group = "Seat", order = 1, default = false },
+				})
+			),
+			defaults = seatDefaults,
 			children = "list",
 			category = "Structure",
 			call = "",
@@ -531,6 +583,10 @@ local soundBindings: Bindings = {
 local meshBindings: Bindings = {
 	collisionFidelity = { property = "CollisionFidelity", convert = "string", enum = "CollisionFidelity" },
 	renderFidelity = { property = "RenderFidelity", convert = "string", enum = "RenderFidelity" },
+}
+
+local seatBindings: Bindings = {
+	disabled = { property = "Disabled", convert = "boolean" },
 }
 
 local function schema(): Design.Library
@@ -846,7 +902,15 @@ local function create(
 			end
 		end)
 		apply(props.material, function(value: Design.Literal?)
-			ui.set(part, "Material", enumItem("Material", value, "SmoothPlastic"))
+			ui.set(
+				part,
+				"Material",
+				enumItem(
+					"Material",
+					if type(value) == "string" and MATERIAL_NAMES[value] then value else nil,
+					"SmoothPlastic"
+				)
+			)
 		end)
 		apply(props.transparency, function(value: Design.Literal?)
 			ui.set(part, "Transparency", if type(value) == "number" then math.clamp(value, 0, 1) else 0)
@@ -1033,6 +1097,15 @@ local function create(
 			bind(part, props, meshBindings)
 			body(part, props, children)
 			return part
+		end,
+		Seat = function(props: Props, children: { unknown }): unknown
+			local seat = ui.new "Seat"
+			apply(props.shape, function(value: Design.Literal?)
+				ui.set(seat, "Shape", enumItem("PartType", value, "Block"))
+			end)
+			bind(seat, props, seatBindings)
+			body(seat, props, children)
+			return seat
 		end,
 		Attachment = function(props: Props, children: { unknown }): unknown
 			local attachment = ui.new "Attachment"
