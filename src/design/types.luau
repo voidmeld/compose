@@ -153,7 +153,17 @@ export type Library = {
 }
 
 export type InputKind = "value" | "readable" | "cell"
-export type InputType = "string" | "number" | "boolean" | "color" | "image" | "vector3" | "list" | "record" | "slot"
+export type InputType =
+	"string"
+	| "number"
+	| "boolean"
+	| "color"
+	| "image"
+	| "vector3"
+	| "list"
+	| "record"
+	| "slot"
+	| "node"
 
 export type ItemField = { id: string, type: InputType, fields: { ItemField }?, luauType: string?, options: { string }? }
 

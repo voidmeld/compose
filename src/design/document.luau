@@ -91,6 +91,7 @@ local function checkFields(fields: { Types.ItemField }?)
 		return
 	end
 	for _, field in fields do
+		assert(field.type ~= "node", `Item field {field.id} cannot be a node`)
 		checkTypeName(field.luauType)
 		if field.options then
 			assert(
@@ -134,11 +135,19 @@ local function checkContract(contract: Types.Contract)
 		local preview = input.preview
 		assert(preview == nil or plain(preview, 0), `Preview for {input.id} must be plain data`)
 		assert(input.type ~= "slot" or input.kind == "value", `Slot input {input.id} must be a value`)
+		assert(
+			input.type ~= "node"
+				or (input.kind ~= "cell" and preview == nil and input.fields == nil and input.options == nil),
+			`Node input {input.id} is a value or readable without preview or fields`
+		)
 	end
 	for _, output in contract.outputs do
 		assert(string.match(output.id, OUTPUT) ~= nil, "Outputs are named onSomething")
 		assert(not seen[output.id], `Duplicate contract id {output.id}`)
 		seen[output.id] = true
+		for _, argument in output.args or {} do
+			assert(argument ~= "node", `{output.id} cannot pass a node`)
+		end
 		local row = output.row
 		if row ~= nil then
 			local found = false
@@ -271,7 +280,16 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 		assert(candidates ~= nil and #candidates > 0, `{key} names no candidate nodes`)
 		return
 	end
-	assert(field.type ~= "node", `{key} references another node`)
+	if field.type == "node" then
+		local declared = if input ~= nil then inputOf(value, input) else nil
+		assert(declared ~= nil and declared.type == "node", `{key} references another node`)
+		assert(property.path == nil, `{key} reads a whole node input`)
+		assert(
+			field.reference ~= "native" or declared.kind == "value",
+			`{key} needs a value node input for native emission`
+		)
+		return
+	end
 	local holdsContent = field.type == "content"
 	if
 		current ~= nil
@@ -363,6 +381,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 	elseif input then
 		local declared = assert(inputOf(value, input), `{key} reads unknown input {input}`)
 		assert((field.type == "content") == (declared.type == "slot"), `{key} and input {input} do not match`)
+		assert(declared.type ~= "node", `{key} and input {input} do not match`)
 		assert(field.type ~= "event" or declared.kind == "cell", `{key} needs an output or a cell input`)
 		local path = property.path
 		if path ~= nil then
@@ -490,7 +509,7 @@ function document.validate(value: Document, library: Library): Document
 			assert(string.match(entry.id, IDENTIFIER) ~= nil, "State ids are lower camel case")
 			assert(inputOf(value, entry.id) == nil and not hasOutput(value, entry.id), `Duplicate id {entry.id}`)
 			assert(stateOf(value, entry.id) == entry, `Duplicate state id {entry.id}`)
-			assert(entry.type ~= "slot", `State {entry.id} cannot be a slot`)
+			assert(entry.type ~= "slot" and entry.type ~= "node", `State {entry.id} cannot be a slot or a node`)
 			assert(plain(entry.initial, 0), `State {entry.id} starts with plain data`)
 		end
 	end

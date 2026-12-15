@@ -3181,6 +3181,46 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("welds a rendered fitting to a part outside the document through a node input", function()
+		local w = Support.world "3d"
+		local document = Design.document.setContract(w.document, w.library, {
+			inputs = { { id = "host", kind = "readable", type = "node" } },
+			outputs = {},
+		})
+		local weld
+		document, weld = Design.document.insert(document, w.library, w.first, "WeldConstraint")
+		document = Design.document.change(document, w.library, w.first, "anchored", { literal = false })
+		document = Design.document.change(document, w.library, weld, "part0", { node = w.first })
+		document = Design.document.change(document, w.library, weld, "part1", { input = "host" })
+		local rig = w.env.createInstance "Part"
+		rig.Name = "Head"
+		rig.Parent = w.env.root
+		local host = Compose.cell<<unknown>>(rig)
+		local stop, root = w.runtime.mount(function(): Compose.Node
+			return Support.node(Design.render(document, w.library, { bindings = { host = { node = host } } }))
+		end, w.screen)
+		w.settle()
+		local model = Support.instance(root)
+		local joint = assert(model:FindFirstChildWhichIsA("WeldConstraint", true))
+		expect(joint.Part0):toBe(assert(joint.Parent))
+		expect(joint.Part1):toBe(rig)
+		expect(rig.Parent):toBe(w.env.root)
+		local editor = DesignEditor.create(w.library, document, w.screen, {
+			runtime = w.runtime,
+			environment = w.environment,
+		})
+		w.settle()
+		local scene = assert(editor.canvas.current().scene)
+		local fitting = Support.instance(scene.nodes[w.first])
+		local unbound = assert(fitting:FindFirstChildWhichIsA "WeldConstraint")
+		expect(unbound.Part0):toBe(fitting)
+		expect(unbound.Part1):toBeNil()
+		editor.dispose()
+		stop()
+		expect(rig.Parent):toBe(w.env.root)
+		w.close()
+	end)
+
 	it("tiles and offsets a texture on a 3D part", function()
 		local w = Support.world "3d"
 		local editor = w.mount()

@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+- A design input can have `type = "node"`, and a `node` field such as a 3D `WeldConstraint`'s `part0` and `part1` can bind it. A document can then weld its parts to a part that the caller supplies, such as the `Head` of a rig loaded at runtime: `Design.render` takes the binding as `{ node = readable }`. Before, `Design.document.validate` refused any input on a node field with `part1 references another node`, so such a weld had to be built by hand. An unbound node input leaves the joint unconnected, and the design editor draws the rest of the design.
+
 ## 0.7.6
 
 - A 3D design `MeshPart` reports its load state in the `MeshStatus` attribute (`loading`, `ready` or `fallback`) and takes `fallback`, default `false`. With it, the part shows a massless, welded `Fallback` block of its size, colour and material until its mesh loads, and keeps it when the load fails or no mesh is named. Before, a failed load left an empty part that drew nothing.

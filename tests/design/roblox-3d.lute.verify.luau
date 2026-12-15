@@ -115,6 +115,45 @@ describe("the 3D design library in the design folder", function()
 		expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
 	end)
 
+	it("welds a document part to a part that a node input supplies", function()
+		local schema = Roblox3D.schema()
+		local document = Design.document.new("Fitting", schema, "Model")
+		local part, joint
+		document, part = Design.document.insert(document, schema, document.root.id, "Part")
+		document, joint = Design.document.insert(document, schema, document.root.id, "WeldConstraint")
+		document = Design.document.setContract(document, schema, {
+			inputs = { { id = "host", kind = "readable", type = "node" } },
+			outputs = {},
+		})
+		document = Design.document.change(document, schema, joint, "part0", { node = part })
+		document = Design.document.change(document, schema, joint, "part1", { input = "host" })
+		local validated = Design.document.validate(document, schema)
+		expect(validated.root.children[2].props.part1):toEqual { input = "host" }
+		local source = Design.emit(document, schema)
+		expect(string.find(source, "part1 = props.host", 1, true) ~= nil):toBe(true)
+		expect(string.find(source, "host: Compose.ReadOnlyValue<Instance>", 1, true) ~= nil):toBe(true)
+		expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
+		local jointId: string = joint
+		local partId: string = part
+		local function contracted(input: Design.Input): Design.Document
+			local changed = Design.document.copy(document)
+			changed.contract = { inputs = { input }, outputs = {} }
+			return changed
+		end
+		expect(function()
+			Design.document.validate(contracted { id = "host", kind = "readable", type = "string" }, schema)
+		end):toThrow "part1 references another node"
+		expect(function()
+			Design.document.validate(contracted { id = "host", kind = "cell", type = "node" }, schema)
+		end):toThrow "Node input host is a value or readable"
+		expect(function()
+			Design.document.change(document, schema, partId, "color", { input = "host" })
+		end):toThrow "color and input host do not match"
+		expect(function()
+			Design.document.change(document, schema, jointId, "part0", { input = "missing" })
+		end):toThrow "part0 references another node"
+	end)
+
 	it("declares a mesh fallback and a SurfaceAppearance whose maps take semantic asset IDs", function()
 		local schema = Roblox3D.schema()
 		local fallback = schema.kinds.MeshPart.fields.fallback

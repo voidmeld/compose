@@ -267,7 +267,7 @@ factory supplies. Such a required slot input renders a placeholder named
 `SlotPlaceholder_<input>`: a translucent frame labelled with the input ID in UI stages, or a
 translucent 4-stud part in 3D stages. Such a text input that selects a node through
 `nodeFrom` uses its `preview` when that names a shown candidate; otherwise it selects the first
-shown candidate. The rest of the design then draws. Placeholders exist only in the editor; they
+shown candidate. A node field bound to such a `node` input stays unset. The rest of the design then draws. Placeholders exist only in the editor; they
 do not change the session document, source link, undo history or `Design.render`.
 
 The **Actual size** control sets the current UI frame to one logical pixel per host GUI pixel. Each device
