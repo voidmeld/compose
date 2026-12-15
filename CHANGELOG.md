@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.7.5
+
 - The 3D design library's `material` field offers every `Enum.Material` item that a part takes, such as `Plaster`, `CeramicTiles`, `Snow`, `Marble` and `Brick`. Before, `Design.document.validate` and the design editor refused all but 19 materials, although the builder rendered any of them. The builder now applies only the listed items and uses `SmoothPlastic` for any other value, so validation and rendering share one list.
 - The 3D design library has a `Seat` kind. It builds a native `Seat` with the `Part` placement, shape, surface and physics fields and `disabled` (`Seat.Disabled`, default `false`). A seated occupant is runtime state and stays out of the document.
 
