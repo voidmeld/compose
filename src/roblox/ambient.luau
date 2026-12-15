@@ -210,7 +210,8 @@ local function designEnvironment(read: (unknown, string) -> unknown)
 			for key, uri in maps do
 				content[key] = contents.fromUri(uri)
 			end
-			return invoke(read, dataModel:GetService "AssetService", "CreateSurfaceAppearanceAsync", content)
+			local made = invoke(read, dataModel:GetService "AssetService", "CreateSurfaceAppearanceAsync", content)
+			return made
 		end,
 	}
 	return {
