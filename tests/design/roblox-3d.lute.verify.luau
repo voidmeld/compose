@@ -21,6 +21,7 @@ describe("the 3D design library in the design folder", function()
 			ColorCorrectionEffect = "tintColor",
 			DepthOfFieldEffect = "farIntensity",
 			Camera = "fieldOfView",
+			Weld = "part0",
 			Bone = "transform",
 			Trail = "widthScale",
 			Highlight = "fillColor",
@@ -58,6 +59,12 @@ describe("the 3D design library in the design folder", function()
 		expect(mark.props[2]):toBe(parent)
 		expect(mark.props.Texture):toBe "texture"
 		expect(mark.props.Transparency):toBe(0.4)
+		local weld =
+			Roblox3D.renderLayer(build, "Weld", "Handle", { part0 = parent, part1 = child, c0 = parent, c1 = child })
+		expect(weld.props.Part0):toBe(parent)
+		expect(weld.props.Part1):toBe(child)
+		expect(weld.props.C0):toBe(parent)
+		expect(weld.props.C1):toBe(child)
 		local wedge = Roblox3D.renderLayer(build, "Part", "Roof", { partClass = "WedgePart", transform = parent })
 		expect(wedge.kind):toBe "WedgePart"
 		expect(wedge.props.CFrame):toBe(parent)

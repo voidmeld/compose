@@ -575,6 +575,13 @@ local function kinds(): { [string]: Design.Kind }
 			c1Position = field("vector3", "Joint", 5),
 			c1Rotation = field("vector3", "Joint", 6),
 		}),
+		Weld = scalar("Structure", {
+			part0 = field("node", "Joint", 1),
+			part1 = field("node", "Joint", 2),
+			c0 = field("value", "Joint", 3),
+			c1 = field("value", "Joint", 4),
+			enabled = { type = "boolean", group = "Joint", order = 5, default = true },
+		}),
 		WeldConstraint = scalar("Structure", {
 			part0 = field("node", "Joint", 1),
 			part1 = field("node", "Joint", 2),
@@ -1531,22 +1538,17 @@ local function create(
 			return attachment
 		end,
 		Bone = function(props: Props, children: { unknown }): unknown
-			local bone = ui.new "Bone"
-			attach(bone, children)
+			local bone = holding("Bone", children)
 			place(props, function(frame: { number })
 				ui.set(bone, "CFrame", ui.values.cframe(frame))
 			end)
 			return bone
 		end,
 		Accessory = function(_props: Props, children: { unknown }): unknown
-			local accessory = ui.new "Accessory"
-			attach(accessory, children)
-			return accessory
+			return holding("Accessory", children)
 		end,
 		WorldModel = function(_props: Props, children: { unknown }): unknown
-			local world = ui.new "WorldModel"
-			attach(world, children)
-			return world
+			return holding("WorldModel", children)
 		end,
 		Atmosphere = plain("Atmosphere", atmosphereBindings),
 		Sky = plain("Sky", skyBindings),
@@ -1606,6 +1608,19 @@ local function create(
 			end
 			link(motor, props, { { "part0", "Part0" }, { "part1", "Part1" } })
 			return motor
+		end,
+		Weld = function(props: Props): unknown
+			local weld = ui.new "Weld"
+			bind(weld, props, weldBindings)
+			for _, key in { "c0", "c1" } do
+				if props[key] ~= nil then
+					place({ transform = props[key] }, function(frame: { number })
+						ui.set(weld, string.upper(key), ui.values.cframe(frame))
+					end)
+				end
+			end
+			link(weld, props, { { "part0", "Part0" }, { "part1", "Part1" } })
+			return weld
 		end,
 		WeldConstraint = function(props: Props): unknown
 			local weld = ui.new "WeldConstraint"
