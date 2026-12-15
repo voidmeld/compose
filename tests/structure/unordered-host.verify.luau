@@ -67,6 +67,42 @@ local function idsUnder(world: Support.World, frame: Compose.Node): { number }
 end
 
 describe("a host that cannot order children", function()
+	it("validates identity permutations before writing indexes and recovers after a duplicate", function()
+		local world = Support.world { ordersChildren = false }
+		local a, b, c, d = {}, {}, {}, {}
+		local list = Compose.cell { a, b, c, d }
+		local positions: { [{}]: Compose.ReadOnlyValue<number> } = {}
+		local dispose = world.runtime.mount(function()
+			return world.create "Frame" {
+				Compose.keyed {
+					from = list,
+					render = function(value: Compose.ReadOnlyValue<{}>, index: Compose.ReadOnlyValue<number>)
+						positions[value:peek()] = index
+						return world.create "Row" { Order = index }
+					end,
+				},
+			}
+		end, world.root)
+		world.host.resetCounts()
+		expect(function()
+			list:set { c, b, a, b }
+		end):toThrow "structure/duplicate-key"
+		expect(world.host.counts().setProperty):toBe(0)
+		list:set { c, b, d, a }
+		expect({ positions[a]:peek(), positions[b]:peek(), positions[c]:peek(), positions[d]:peek() }):toEqual {
+			4,
+			2,
+			1,
+			3,
+		}
+		expect(world.host.counts().createNode):toBe(0)
+		expect(world.host.counts().destroyNode):toBe(0)
+		list:set { b, {}, a, c }
+		expect(world.host.counts().createNode):toBe(1)
+		expect(world.host.counts().destroyNode):toBe(1)
+		dispose()
+	end)
+
 	Test.beforeEach(function()
 		Compose.__resetForTests()
 	end)

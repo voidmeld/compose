@@ -249,58 +249,72 @@ local function keyedRows<V, K, S>(
 				hadFailure = false
 				return
 			end
-			if not ordersChildren and not hadFailure and wanted == previousCount and tracksIndex then
+			if not ordersChildren and not hadFailure and wanted == previousCount and tracksIndex and keyOf == nil then
+				local _, returnedKeys = collect(list, wanted, keys, scratch)
+				local wantedKeys = returnedKeys or keys
+				local rows, offset, byKey, picked = order, base, entries, matched
+				local mark = epoch + 1
+				epoch = mark
+				local moves = 0
+				for index = 1, wanted do
+					local entry = byKey[wantedKeys[index]]
+					if entry == nil or entry.mark == mark then
+						moves = -1
+						break
+					end
+					entry.mark = mark
+					if entry.position ~= offset + index then
+						moves += 1
+						diffIndices[moves] = index
+						picked[moves] = entry
+					end
+				end
+				if moves >= 0 then
+					for at = 1, moves do
+						local index = diffIndices[at]
+						local entry = assert(picked[at])
+						rows[offset + index] = entry
+						entry.position = offset + index
+						if tracks then
+							setSecond(entry, index)
+						end
+					end
+					return
+				end
+			elseif
+				not ordersChildren
+				and not hadFailure
+				and wanted == previousCount
+				and tracksIndex
+				and keyOf ~= nil
+			then
 				local rows, offset, byKey = order, base, entries
 				local staleCount, diffCount = 0, 0
-				if keyOf ~= nil then
-					if offset == 0 then
-						for index = 1, wanted do
-							local entry = rows[index]
-							local item = list[index]
-							local itemKey = keyOf(item, index)
-							local existingKey = entry.key
-							if
-								existingKey == itemKey
-								and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
-							then
-								if entry.item ~= item then
-									staleCount += 1
-									stale[staleCount] = index
-								end
-							else
-								diffCount += 1
-								diffIndices[diffCount] = index
-								diffKeys[diffCount] = itemKey
+				if offset == 0 then
+					for index = 1, wanted do
+						local entry = rows[index]
+						local item = list[index]
+						local itemKey = keyOf(item, index)
+						local existingKey = entry.key
+						if
+							existingKey == itemKey
+							and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
+						then
+							if entry.item ~= item then
+								staleCount += 1
+								stale[staleCount] = index
 							end
-						end
-					else
-						for index = 1, wanted do
-							local entry = rows[offset + index]
-							local item = list[index]
-							local itemKey = keyOf(item, index)
-							local existingKey = entry.key
-							if
-								existingKey == itemKey
-								and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
-							then
-								if entry.item ~= item then
-									staleCount += 1
-									stale[staleCount] = index
-								end
-							else
-								diffCount += 1
-								diffIndices[diffCount] = index
-								diffKeys[diffCount] = itemKey
-							end
+						else
+							diffCount += 1
+							diffIndices[diffCount] = index
+							diffKeys[diffCount] = itemKey
 						end
 					end
 				else
-					local _, returnedKeys = collect(list, wanted, keys, scratch)
-					local wantedKeys = returnedKeys or keys
 					for index = 1, wanted do
 						local entry = rows[offset + index]
 						local item = list[index]
-						local itemKey = wantedKeys[index]
+						local itemKey = keyOf(item, index)
 						local existingKey = entry.key
 						if
 							existingKey == itemKey
