@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.7.6
+
 - A 3D design `MeshPart` reports its load state in the `MeshStatus` attribute (`loading`, `ready` or `fallback`) and takes `fallback`, default `false`. With it, the part shows a massless, welded `Fallback` block of its size, colour and material until its mesh loads, and keeps it when the load fails or no mesh is named. Before, a failed load left an empty part that drew nothing.
 - The 3D design library has a `SurfaceAppearance` kind with `colorMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `color` and `alphaMode`. Its maps accept `asset:` IDs. The design environment's optional `surfaceAppearance(maps)` loads the maps, and `ComposeRoblox.designEnvironment()` supplies it through `AssetService:CreateSurfaceAppearanceAsync`.
 - The 3D design library has a `WeldConstraint` kind whose `part0` and `part1` are node references, like `Motor6D`, with `enabled`, default `true`. `Part`, `MeshPart` and `Seat` take `massless` (`BasePart.Massless`, default `false`), so a document can describe a small fitting welded to a moving rig part.
