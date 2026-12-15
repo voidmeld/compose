@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.3
+
+- Design emits each named row factory once inside page records. Repeated children can now read a plain list input through the generated keyed binding.
+
 ## 0.8.2
 
 - Render native 3D layers with a supplied constructor and bindings. Design documents now support lighting, viewport rigs, effects and weld offsets.
