@@ -1549,13 +1549,30 @@ function source.parse(code: string, library: Library): Types.Document
 			"Root variants keep one direct root name"
 		)
 		if sharedContent then
-			assert(
-				#root.children == 1
-					and root.children[1] == sharedContent
-					and #alternative.children == 1
-					and alternative.children[1] == sharedContent,
-				"Root variants share their content"
-			)
+			local function sharesOnly(current: Node): boolean
+				local cells: { [string]: true } = {}
+				for _, property in current.props do
+					if property.literal ~= nil then
+						Document.cellsOf(property.literal, cells)
+					end
+				end
+				local found = 0
+				for _, child in current.children do
+					if not cells[child.id] then
+						if child ~= sharedContent then
+							return false
+						end
+						found += 1
+					end
+				end
+				return found == 1
+			end
+			assert(sharesOnly(root) and sharesOnly(alternative), "Root variants share their content")
+			for _, child in alternative.children do
+				if child ~= sharedContent then
+					table.insert(root.children, child)
+				end
+			end
 		else
 			variant.children = alternative.children
 		end

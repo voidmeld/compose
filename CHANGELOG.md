@@ -5,6 +5,9 @@ release may change a public contract.
 
 ## Unreleased
 
+- A row function whose variants build different kinds declares the library's return type, so strict analysis accepts it.
+- Root variants that share their content can each hold template props, such as a sheet's `header`.
+
 ## 0.8.0
 
 - `src` now holds only `core`, `roblox` and `design`. Paths that moved:

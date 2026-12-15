@@ -155,6 +155,35 @@ local function canonical(code: string)
 	expect(sortedRequires(code)):toBe(code)
 end
 
+local function variantLibrary(): Design.Library
+	local mixed = table.clone(library)
+	mixed.kinds = table.clone(library.kinds)
+	local sheet: Design.Kind = {
+		fields = { header = { type = "value", luauType = "Target" } },
+		children = "list",
+		call = "UI.Sheet",
+		build = build,
+	}
+	mixed.kinds.Sheet = sheet
+	mixed.prelude = {
+		'local Core = require "../src/core"',
+		"type Target = { name: string }",
+		"type ButtonTarget = { name: string, pressed: boolean }",
+		"type NoticeTarget = { name: string, text: string }",
+		'type Choice = { id: string, kind: "button" | "notice", text: string }',
+		"type Controls = {",
+		"\tBox: (string) -> ({ [number]: (Target | (() -> Target))? }) -> Target,",
+		"\tButton: (string) -> ({ label: Core.Input<string> }) -> ButtonTarget,",
+		"\tNotice: (string) -> ({ text: Core.Input<string> }) -> NoticeTarget,",
+		"\tSheet: (string) -> ({ [number]: (Target | (() -> Target))?, header: Target? }) -> Target,",
+		"\tChoices: (",
+		"\t\tstring",
+		"\t) -> ({ from: Core.Source<{ Choice }>, key: string, render: (Core.ReadOnlyValue<Choice>) -> Target }) -> Target,",
+		"}",
+	}
+	return mixed
+end
+
 describe("Design emitted source", function()
 	it("names the caller input form for computed metric calls", function()
 		local metrics = table.clone(library)
@@ -1146,6 +1175,128 @@ assert(calls == 1)
 				expect(Design.emit(Design.parse(code, library), library, options)):toBe(code)
 				canonical(code)
 				analyze(code)
+			end
+		end
+	end)
+
+	it("annotates a row function whose variants build different kinds so strict analysis accepts it", function()
+		local mixed = variantLibrary()
+		local fields: { Design.ItemField } = {
+			{ id = "id", type = "string" },
+			{ id = "kind", type = "string", options = { "button", "notice" } },
+			{ id = "text", type = "string" },
+		}
+		local value = Design.document.setContract(Design.document.new("Mixed", mixed, "Choices"), mixed, {
+			inputs = { { id = "rows", kind = "readable", type = "list", fields = fields, required = true } },
+			outputs = {},
+		})
+		value = Design.document.bind(value, mixed, "n1", { from = "rows", key = "id" })
+		value = Design.document.insert(value, mixed, "n1", "Button")
+		value = Design.document.change(value, mixed, "n2", "label", { item = "text" })
+		value = Design.document.setRowVariant(value, mixed, "n2", {
+			item = "kind",
+			cases = { { value = "notice", kind = "Notice", props = { text = { item = "text" } }, children = {} } },
+		})
+		for _, rowFunctions in { true, false } do
+			local options: Design.EmitOptions = { rowFunctions = rowFunctions }
+			local code = Design.emit(value, mixed, options)
+			analyze(code)
+			expect(code):toContain "RowsItem>): Target\n"
+			expect(Design.parse(code, mixed)):toEqual(value)
+			expect(Design.emit(Design.parse(code, mixed), mixed, options)):toBe(code)
+			canonical(code)
+		end
+	end)
+
+	it("keeps a template prop on either root when root variants share their content", function()
+		local mixed = variantLibrary()
+		local contract: Design.Contract = {
+			inputs = {
+				{
+					id = "presentation",
+					kind = "value",
+					type = "string",
+					options = { "inline", "sheet" },
+					required = true,
+				},
+			},
+			outputs = {},
+		}
+		for _, sheetFirst in { false, true } do
+			local value = Design.document.setContract(Design.document.new("Shared", mixed, "Sheet"), mixed, contract)
+			local content
+			value, content = Design.document.insert(value, mixed, "n1", "Box")
+			local body, heading
+			value, body = Design.document.insert(value, mixed, content, "Notice")
+			value = Design.document.change(value, mixed, body, "text", { literal = "Body" })
+			value, heading = Design.document.content(value, mixed, "n1", "header", "Notice")
+			value = Design.document.rename(value, mixed, heading, "Heading")
+			value = Design.document.change(value, mixed, heading, "text", { literal = "Title" })
+			local props: { [string]: Design.Value } = {}
+			if not sheetFirst then
+				props = value.root.props
+				value.root.props = {}
+				value.root.kind = "Box"
+			end
+			value = Design.document.setRootVariant(value, mixed, {
+				input = "presentation",
+				value = "sheet",
+				kind = if sheetFirst then "Box" else "Sheet",
+				props = props,
+			})
+			local code = Design.emit(value, mixed)
+			expect(code):toContain 'header = UI.Notice "Heading"'
+			expect(code):toContain "rootContent(),"
+			local parsed = Design.parse(code, mixed)
+			expect(Design.emit(parsed, mixed)):toBe(code)
+			canonical(code)
+			analyze(code)
+			type Built = { kind: string, name: string, children: { Built }, header: Built? }
+			local made: { Built } = {}
+			local function find(value: unknown): Built?
+				for _, record in made do
+					if record == value then
+						return record
+					end
+				end
+				return nil
+			end
+			local recording = table.clone(mixed)
+			recording.kinds = {}
+			for name, kind in mixed.kinds do
+				local copied = table.clone(kind)
+				copied.build = function(
+					built: { [string]: Design.Resolved },
+					children: { unknown },
+					label: string
+				): unknown
+					local nodes: { Built } = {}
+					for _, child in children do
+						local found = find(child)
+						if found then
+							table.insert(nodes, found)
+						end
+					end
+					local header = built.header
+					local record: Built = {
+						kind = name,
+						name = label,
+						children = nodes,
+						header = if header then find(header.value) else nil,
+					}
+					table.insert(made, record)
+					return record
+				end
+				recording.kinds[name] = copied
+			end
+			for _, option in { "inline", "sheet" } do
+				local rendered = assert(find(Design.render(parsed, recording, { inputs = { presentation = option } })))
+				local sheet = (option == "sheet") ~= sheetFirst
+				expect(rendered.kind):toBe(if sheet then "Sheet" else "Box")
+				expect(#rendered.children):toBe(1)
+				expect(rendered.children[1].kind):toBe "Box"
+				local header = rendered.header
+				expect(if header then header.name else nil):toBe(if sheet then "Heading" else nil)
 			end
 		end
 	end)

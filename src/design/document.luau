@@ -893,10 +893,21 @@ function document.validate(value: Document, library: Library): Document
 		)
 		assert(root.bind == nil, "Root variants cannot repeat the root")
 		if variant.children == nil then
-			assert(
-				#root.children == 1 and root.children[1].when == nil,
-				"Root variants without children share one unconditional content node"
-			)
+			local cells: { [string]: true } = {}
+			for _, props in { root.props, variant.props } do
+				for _, property in props do
+					if property.literal ~= nil then
+						cellsOf(property.literal, cells)
+					end
+				end
+			end
+			local shared = 0
+			for _, child in root.children do
+				if not cells[child.id] then
+					shared += if child.when == nil then 1 else 2
+				end
+			end
+			assert(shared == 1, "Root variants without children share one unconditional content node")
 		end
 		local copy = copyDocument(value)
 		local copied = assert(copy.rootVariant)
