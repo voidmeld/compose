@@ -40,6 +40,22 @@ describe("named constructors", function()
 		expect(world.host.liveNodes()):toBe(1)
 	end)
 
+	it("shows how to finish a computed name when a builder escapes the mount", function()
+		local world = Support.world()
+		local name = "Ground"
+		expect(function()
+			Support.invoke(world.runtime.mount, function()
+				return world.runtime.constructors.Part(name)
+			end, world.root)
+		end):toThrow "Control(expression) {}"
+		expect(function()
+			world.runtime.mount(function()
+				return world.runtime.constructors.Model { world.runtime.constructors.Part(name) }
+			end, world.root)
+		end):toThrow "Part(expression) {}"
+		expect(world.host.liveNodes()):toBe(1)
+	end)
+
 	it("caches runtime constructors without allocating nodes", function()
 		local world = Support.world()
 		local Host = world.runtime.constructors
