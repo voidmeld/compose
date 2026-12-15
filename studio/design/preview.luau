@@ -3,7 +3,7 @@
 local Compose = require "../../src/core"
 local Roblox = require "../../src/roblox"
 local Design = require "../../src/design"
-local Editor = require "../../src/design-editor"
+local Editor = require "../../design-editor"
 local Verify = require "@verify/src/core"
 local Host = require "@verify/src/roblox"
 

@@ -11,7 +11,7 @@ An owner releases the nodes and subscriptions when their lifetime ends.
 2. Add `compose = { sourceKind = "github", source = "https://github.com/voidmeld/compose", rev = "<commit>" }`
    to the `dependencies` in your `pkg.luau`, with one exact commit.
 3. Run `lute pkg install --vendor` and add `compose = "./.lpm/compose@<commit>"` to the aliases in `.config.luau`.
-4. Require the public packages, such as `@compose/src/core`.
+4. Require the public packages, such as `@compose/src/core` and the test host `@compose/test-scene`.
 
 ## Build and update a scene
 

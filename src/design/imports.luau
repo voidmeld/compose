@@ -5,13 +5,7 @@ local Types = require "./types"
 local Source = require "./source"
 local Library = require "./library"
 
-export type Import = {
-	source: Core.ReadOnlyValue<string>,
-	call: string,
-	prelude: { string }?,
-	library: Types.Library?,
-	save: ((expected: string, generated: string) -> boolean)?,
-}
+export type Import = Types.Import
 
 local function fieldsOf(contract: Types.Contract, nameInput: string): { [string]: Types.Field }
 	local fields: { [string]: Types.Field } = {}

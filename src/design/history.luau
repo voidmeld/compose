@@ -2,14 +2,7 @@
 
 local Types = require "./types"
 
-export type History = {
-	current: () -> Types.Document,
-	commit: (Types.Document) -> (),
-	undo: () -> boolean,
-	redo: () -> boolean,
-	canUndo: () -> boolean,
-	canRedo: () -> boolean,
-}
+export type History = Types.History
 
 local LIMIT = 100
 

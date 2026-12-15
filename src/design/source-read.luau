@@ -342,6 +342,7 @@ local function inputType(name: string): Types.InputType
 		or name == "list"
 		or name == "record"
 		or name == "slot"
+		or name == "node"
 	then
 		return name
 	end

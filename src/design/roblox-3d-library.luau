@@ -636,6 +636,8 @@ local function schema(): Design.Library
 		readable = "Compose.ReadOnlyValue",
 		cell = "Compose.Cell",
 		newCell = "Compose.cell",
+		show = "Compose.show",
+		keyed = "Compose.keyed",
 		space = "3d",
 		categories = categories(),
 		kinds = definitions,
@@ -900,6 +902,27 @@ local function create(
 		end
 	end
 
+	local followers: { [Compose.Node]: true } = setmetatable({}, { __mode = "k" })
+
+	local function holding(className: string, children: { unknown }): Compose.Node
+		local list: { unknown } = {}
+		for _, child in children do
+			if child ~= nil then
+				table.insert(list, child)
+			end
+		end
+		return ui.runtime.constructors[className](list)
+	end
+
+	local function directed(children: { unknown }): boolean
+		for _, child in children do
+			if type(child) == "function" then
+				return true
+			end
+		end
+		return false
+	end
+
 	local function describe(node: Compose.Node, props: Props)
 		apply(props.attributes, function(value: Design.Literal?)
 			if type(value) ~= "table" then
@@ -951,12 +974,11 @@ local function create(
 		end)
 	end
 
-	local function body(part: Compose.Node, props: Props, children: { unknown })
+	local function body(part: Compose.Node, props: Props)
 		ui.set(part, "Anchored", true)
 		paint(part, props)
 		bind(part, props, physicsBindings)
 		describe(part, props)
-		attach(part, children)
 		place(props, function(frame: { number })
 			ui.set(part, "CFrame", ui.values.cframe(frame))
 		end)
@@ -1041,7 +1063,6 @@ local function create(
 			return model
 		end,
 		Model = function(props: Props, children: { unknown }): unknown
-			local model = ui.new "Model"
 			local primary = ui.new "Part"
 			ui.set(primary, "Name", "Pivot")
 			ui.set(primary, "Anchored", true)
@@ -1049,31 +1070,55 @@ local function create(
 			ui.set(primary, "CanCollide", false)
 			ui.set(primary, "CanQuery", false)
 			ui.set(primary, "Size", ui.values.vector3(0.2, 0.2, 0.2))
-			ui.set(primary, "Parent", model)
+			local model = holding("Model", { primary, table.unpack(children) })
 			ui.set(model, "PrimaryPart", primary)
 			apply(props.streamingMode, function(value: Design.Literal?)
 				ui.set(model, "ModelStreamingMode", enumItem("ModelStreamingMode", value, "Default"))
 			end)
 			describe(model, props)
 			local offsets: { [Compose.Node]: { number } } = {}
-			attach(model, children)
 			for _, part in ui.descendants(model) do
 				if part ~= primary and ui.isA(part, "BasePart") then
 					offsets[part] = ui.components(ui.get(part, "CFrame"))
 				end
 			end
+			local current = Math.frame { X = 0, Y = 0, Z = 0 }
 			place(props, function(frame: { number })
+				current = frame
 				ui.set(primary, "CFrame", ui.values.cframe(frame))
 				for part, offset in offsets do
 					ui.set(part, "CFrame", ui.values.cframe(Math.multiply(frame, offset)))
 				end
 			end)
+			if directed(children) then
+				local function adopt(part: Compose.Node)
+					if offsets[part] == nil and part ~= primary and ui.isA(part, "BasePart") then
+						local offset = ui.components(ui.get(part, "CFrame"))
+						offsets[part] = offset
+						ui.set(part, "CFrame", ui.values.cframe(Math.multiply(current, offset)))
+					end
+				end
+				ui.connect(model, "DescendantAdded", function(added: unknown)
+					local node = UI.node(added)
+					local parent = ui.get(node, "Parent")
+					if
+						offsets[node] ~= nil or (followers[node] and parent ~= nil and offsets[UI.node(parent)] ~= nil)
+					then
+						return
+					end
+					adopt(node)
+					for _, part in ui.descendants(node) do
+						adopt(part)
+					end
+				end)
+				ui.connect(model, "DescendantRemoving", function(removed: unknown)
+					offsets[UI.node(removed)] = nil
+				end)
+			end
 			return model
 		end,
 		Folder = function(_props: Props, children: { unknown }): unknown
-			local folder = ui.new "Folder"
-			attach(folder, children)
-			return folder
+			return holding("Folder", children)
 		end,
 		SpecialMesh = plain("SpecialMesh", {
 			meshId = { property = "MeshId", convert = "string" },
@@ -1089,10 +1134,10 @@ local function create(
 			local part: Compose.Node = if class == "Part"
 					or class == "WedgePart"
 					or class == "CornerWedgePart"
-				then ui.new(class)
-				elseif shape == "Wedge" then ui.new "WedgePart"
-				elseif shape == "CornerWedge" then ui.new "CornerWedgePart"
-				else ui.new "Part"
+				then holding(class, children)
+				elseif shape == "Wedge" then holding("WedgePart", children)
+				elseif shape == "CornerWedge" then holding("CornerWedgePart", children)
+				else holding("Part", children)
 			if ui.isA(part, "Part") then
 				local block = part
 				apply(props.shape, function(value: Design.Literal?)
@@ -1110,11 +1155,11 @@ local function create(
 				end)
 				ui.set(mesh, "Parent", part)
 			end
-			body(part, props, children)
+			body(part, props)
 			return part
 		end,
 		MeshPart = function(props: Props, children: { unknown }): unknown
-			local part = ui.new "MeshPart"
+			local part = holding("MeshPart", children)
 			local load = ui.values.mesh
 			local texture = ""
 			local generation = 0
@@ -1133,6 +1178,7 @@ local function create(
 				ui.set(weld, "Part0", part)
 				ui.set(weld, "Part1", fallback)
 				ui.set(weld, "Parent", fallback)
+				followers[fallback] = true
 				block = fallback
 			end
 			apply(props.meshId, function(value: Design.Literal?)
@@ -1178,7 +1224,7 @@ local function create(
 				pcall(ui.set, part, "TextureID", texture)
 			end)
 			bind(part, props, meshBindings)
-			body(part, props, children)
+			body(part, props)
 			if block then
 				local fallback = block
 				paint(fallback, props)
@@ -1258,17 +1304,16 @@ local function create(
 			return appearance
 		end,
 		Seat = function(props: Props, children: { unknown }): unknown
-			local seat = ui.new "Seat"
+			local seat = holding("Seat", children)
 			apply(props.shape, function(value: Design.Literal?)
 				ui.set(seat, "Shape", enumItem("PartType", value, "Block"))
 			end)
 			bind(seat, props, seatBindings)
-			body(seat, props, children)
+			body(seat, props)
 			return seat
 		end,
 		Attachment = function(props: Props, children: { unknown }): unknown
-			local attachment = ui.new "Attachment"
-			attach(attachment, children)
+			local attachment = holding("Attachment", children)
 			place(props, function(frame: { number })
 				ui.set(attachment, "CFrame", ui.values.cframe(frame))
 			end)

@@ -4,7 +4,8 @@ local Core = require "../core"
 local Types = require "./types"
 local Document = require "./document"
 local Datatype = require "./datatype"
-local Imports = require "./imports"
+
+local importsModule: typeof(require "./imports")? = nil
 
 type ReadOnlyValue<T> = Core.ReadOnlyValue<T>
 type Use = Core.Use
@@ -634,6 +635,8 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		local built: unknown
 		if kind.design then
 			local imported = kind.design
+			local Imports = importsModule or require "./imports"
+			importsModule = Imports
 			local nested = Imports.read(imported, if context then context.use else nil)
 			local called: { [string]: (args: { Literal }) -> () } = {}
 			for _, output in nested.contract.outputs do

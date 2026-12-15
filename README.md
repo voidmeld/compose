@@ -27,7 +27,7 @@ First, build one component with the [quickstart](docs/quickstart.md).
 | Context and animation | Shared resources down the tree, springs and tweens driven by frames | [Context](docs/api.md#context) |
 | Diagnostics | Named errors with a fix, retention and work counters, a scene inspector | [Diagnostics](docs/api.md#diagnostics) |
 | Roblox host | Instances, datatypes, viewport and input bound to the engine | [Roblox](docs/api.md#srcroblox) |
-| Test host | A scene host that runs with no engine, for tests and benchmarks | [Test hosts](docs/api.md#srctest-scene) |
+| Test host | A scene host that runs with no engine, for tests and benchmarks | [Test hosts](docs/api.md#test-scene) |
 | Design | Visual documents that compile to components, and a visual editor for them | [Design](docs/api.md#design), [Design editor](docs/api.md#design-editor) |
 | Authoring | Build-time generation of content, layouts and project trees | [Authoring](docs/api.md#authoring-project-trees) |
 
@@ -37,7 +37,7 @@ A label that follows a counter, mounted on the test host so it needs no engine:
 
 ```luau
 local Compose = require "@compose/src/core"
-local TestScene = require "@compose/src/test-scene"
+local TestScene = require "@compose/test-scene"
 
 local test = TestScene.create()
 local runtime = Compose.createRuntime(test.adapter)
@@ -71,10 +71,11 @@ with real instances. [examples](examples/README.md) has complete programs.
 | --- | --- |
 | [`src/core`](src/core) | State, ownership, scene construction, collections, animation and scheduling. No engine dependency. |
 | [`src/roblox`](src/roblox) | The Roblox host: instances, datatypes, viewport and input. |
-| [`src/test-scene`](src/test-scene) | Test hosts that run without an engine. Not for shipped places. |
+| [`test-scene`](test-scene) | Test hosts that run without an engine. Outside `src`, so a place never ships it. |
 | [`src/design`](src/design) | Design documents, sessions and source files. |
-| [`src/design-editor`](src/design-editor) | The visual editor and its libraries for 2D and 3D scenes. |
+| [`design-editor`](design-editor) | The visual editor and its libraries for 2D and 3D scenes. Outside `src`; a Studio authoring project mounts it beside `src`. |
 | [`authoring`](authoring) | Content checks and file generation at build time. |
+| [`checks`](checks) | The optional consumer lint rule for Lute. Outside `src`, so a place never ships it. |
 
 Core talks to a host through the [host protocol](docs/host-protocol.md); the Roblox host
 is one implementation and the test host is another. Your application supplies its rules,
@@ -102,7 +103,8 @@ return { luau = { aliases = { compose = "./.lpm/compose@<commit>" } } }
 ```
 
 Then require the public roots, such as `@compose/src/core`. For Rojo, mount
-`.lpm/compose@<commit>/src/...` or use the shipped `default.project.json`. The
+`.lpm/compose@<commit>/src` with one `$path`, or use the shipped `default.project.json`.
+`src` holds only the runtime; see [Mount `src`](docs/roblox.md#mount-src). The
 [Compose skill](.agents/skills/compose/SKILL.md) describes adopting it in a repository.
 
 ## Documentation

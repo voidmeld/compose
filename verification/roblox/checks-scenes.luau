@@ -4,7 +4,7 @@
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
 local Design = require "../../src/design"
-local DesignEditor = require "../../src/design-editor"
+local DesignEditor = require "../../design-editor"
 
 type Readable<T> = Compose.ReadOnlyValue<T>
 type Use = Compose.Use

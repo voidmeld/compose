@@ -2,7 +2,7 @@
 
 local Bindings = require "../../src/core/runtime/bindings"
 local Compose = require "../../src/core"
-local TestScene = require "../../src/test-scene"
+local TestScene = require "../../test-scene"
 local Lute = require "@verify/src/lute"
 local Verify = require "@verify/src/core"
 local Test = require "../harness"

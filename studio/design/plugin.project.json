@@ -7,10 +7,8 @@
       "ScriptStore": { "$path": "script-store.luau" },
       "compose": {
         "$className": "Folder",
-        "core": { "$path": "../../src/core" },
-        "roblox": { "$path": "../../src/roblox" },
-        "design": { "$path": "../../src/design" },
-        "design-editor": { "$path": "../../src/design-editor" }
+        "src": { "$path": "../../src" },
+        "design-editor": { "$path": "../../design-editor" }
       }
     }
   }

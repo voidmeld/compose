@@ -27,6 +27,7 @@ return table.freeze {
 	"tests/design/datatype.verify.luau",
 	"tests/design/design.verify.luau",
 	"tests/design/editor.lute.verify.luau",
+	"tests/design/loading.lute.verify.luau",
 	"tests/design/roblox-3d.lute.verify.luau",
 	"tests/design/source.lute.verify.luau",
 	"tests/examples/examples.verify.luau",
@@ -99,5 +100,6 @@ return table.freeze {
 	"tests/tools/readable-types.lute.verify.luau",
 	"tests/tools/required-surface.lute.verify.luau",
 	"tests/tools/retained-performance.lute.verify.luau",
+	"tests/tools/runtime-mount.lute.verify.luau",
 	"tests/tools/temporary-directory.lute.verify.luau",
 }

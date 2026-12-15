@@ -159,7 +159,7 @@ engines that own a checked instance registry. The native engine registers its cr
 for direct access; borrowed references retain checked dynamic access. Engines without these
 capabilities use the checked member boundary.
 Tests can run the real adapter without Roblox.
-[The Roblox tests](../tests/roblox) connect it through [`src/test-scene/roblox.luau`](../src/test-scene/roblox.luau).
+[The Roblox tests](../tests/roblox) connect it through [`test-scene/roblox.luau`](../test-scene/roblox.luau).
 They check event classification, default sampling, connection release and frame animation.
 
 ## The simulated engine
@@ -210,11 +210,36 @@ The CPU gate does not claim an engine run.
 
 ## Deploying
 
-`default.project.json` maps `core`, `roblox`, `design` and `design-editor` into a `compose` folder.
-It excludes the test host from the production artifact.
+`default.project.json` maps `core`, `roblox` and `design` into a `compose` folder, the same
+runtime as `src`.
 
 ```bash
 rojo serve default.project.json
 ```
+
+### Mount `src`
+
+`src` holds only the runtime: `core`, `roblox` and `design`. A game mounts it with one `$path` and
+ships nothing else. The [design editor](design-editor.md) at `design-editor`, the headless test
+scene at `test-scene` and the Lute lint rule at `checks/lint-rules/compose_boundaries.luau` sit
+beside `src`, so a place never contains them. Lute tools require them from the installed package,
+and a Studio authoring project mounts `design-editor` beside `src`.
+
+```json
+{
+  "name": "game",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Compose": { "$path": ".lpm/compose@<tag>/src" }
+    }
+  }
+}
+```
+
+`rojo sourcemap --include-non-scripts` on this project lists only those three folders under
+`Compose`. A package that copies Compose's `src` into its own tree, such as Facet at
+`vendor/compose`, carries only those folders.
+
 Compose uses string requires such as `require("./sibling")` and `require("@self/child")`.
 It requires no aliases or fixed DataModel position.

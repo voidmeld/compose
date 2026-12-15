@@ -6,43 +6,10 @@ local Document = require "./document"
 local History = require "./history"
 
 type Cell<T> = Core.Value<T>
-type SelectionMode = "replace" | "toggle" | "range"
-type Change = Types.Value | ((node: Types.Node) -> Types.Value?)
+type SelectionMode = Types.SelectionMode
+type Change = Types.Change
 
-export type Session = {
-	library: Types.Library,
-	document: Cell<Types.Document>,
-	selected: Cell<string>,
-	selection: Cell<{ string }>,
-	hovered: Cell<string?>,
-	problem: Cell<string?>,
-	canUndo: Cell<boolean>,
-	canRedo: Cell<boolean>,
-	select: (id: string, mode: SelectionMode?) -> (),
-	selectMany: (ids: { string }) -> (),
-	selectRelative: (direction: "parent" | "child" | "next" | "previous") -> (),
-	insert: (kind: string) -> boolean,
-	change: (key: string, value: Change?) -> boolean,
-	changeMany: (changes: { [string]: Types.Value }) -> boolean,
-	rename: (name: string) -> boolean,
-	tag: (tags: { string }?) -> boolean,
-	content: (key: string, kind: string) -> boolean,
-	bind: (bind: Types.Bind?) -> boolean,
-	move: (id: string, destination: string, before: number?) -> boolean,
-	remove: () -> boolean,
-	duplicate: () -> boolean,
-	copy: () -> boolean,
-	paste: () -> boolean,
-	shift: (step: number) -> boolean,
-	wrap: () -> boolean,
-	unwrap: () -> boolean,
-	hide: (id: string, hidden: boolean) -> boolean,
-	lock: (id: string, locked: boolean) -> boolean,
-	setContract: (contract: Types.Contract) -> boolean,
-	replace: (value: Types.Document) -> boolean,
-	undo: () -> boolean,
-	redo: () -> boolean,
-}
+export type Session = Types.Session
 
 return function(library: Types.Library, initial: Types.Document): Session
 	local owner = Core.currentOwner()

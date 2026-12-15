@@ -1,6 +1,6 @@
 --!strict
 
-local Compose = require "../core"
+local Compose = require "../src/core"
 local UI = require "./ui"
 
 export type Value = string | number

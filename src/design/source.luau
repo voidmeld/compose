@@ -233,6 +233,8 @@ local function scalar(library: Library, kind: string): string
 		return "{ [string]: unknown }"
 	elseif kind == "slot" then
 		return `() -> {library.returnType}`
+	elseif kind == "node" then
+		return library.returnType
 	end
 	return "string"
 end

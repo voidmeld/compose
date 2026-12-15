@@ -1,7 +1,7 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../src/test-scene"
+local TestScene = require "../test-scene"
 
 local function numberValue(value: unknown, ...: unknown): number
 	assert(type(value) == "number")

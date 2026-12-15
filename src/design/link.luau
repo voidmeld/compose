@@ -6,15 +6,11 @@ local Source = require "./source"
 local Types = require "./types"
 local Document = require "./document"
 
-export type Status = "synchronized" | "custom" | "conflict"
+export type Status = Types.LinkStatus
 
 export type Store = Types.LinkStore
 
-export type Link = {
-	status: Core.Value<Status>,
-	import: () -> boolean,
-	dispose: () -> (),
-}
+export type Link = Types.Link
 
 local CHANGED = "Conflict: source kept its changes; visual edits remain on stage. Import source to resolve"
 local CUSTOM = "The linked source is custom code. Import a generated design before editing visually"

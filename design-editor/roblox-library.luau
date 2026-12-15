@@ -3,8 +3,8 @@
 local UI = require "./ui"
 local Environment = require "./environment"
 
-local Compose = require "../core"
-local Design = require "../design"
+local Compose = require "../src/core"
+local Design = require "../src/design"
 
 type Resolved = Design.Resolved
 type Props = { [string]: Resolved }

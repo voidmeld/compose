@@ -7,7 +7,7 @@ local process = require "@lute/process"
 local Lute = require "@verify/src/lute"
 local Benchmark = require "@verify/src/benchmark"
 local Compose = require "../src/core"
-local TestScene = require "../src/test-scene"
+local TestScene = require "../test-scene"
 
 type Work = { step: () -> (), dispose: () -> () }
 local origin = time.now()

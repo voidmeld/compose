@@ -5,6 +5,14 @@ release may change a public contract.
 
 ## Unreleased
 
+- `src` now holds only `core`, `roblox` and `design`. Paths that moved:
+  - `src/design-editor` is now `design-editor` (Lute: `@compose/design-editor`). A Studio authoring project mounts it beside `src`; see [Design editor](docs/design-editor.md#vendor-the-module-tree).
+  - `src/test-scene` is now `test-scene` (Lute: `@compose/test-scene`).
+  - `src/checks/lint-rules/compose_boundaries.luau` is now `checks/lint-rules/compose_boundaries.luau`.
+- Requiring `design` no longer loads the source reader and writer, session, history, link and import modules; they load on first use.
+- A 3D design child can carry `when`, and a 3D list container can repeat a row child bound to a list. Live 3D rendering mounts that content.
+- A design input can have `type = "node"`, and a node field such as a 3D `WeldConstraint`'s `part1` can bind it, so a document can weld to a part the caller supplies. `Design.render` takes the binding as `{ node = readable }`.
+
 ## 0.7.6
 
 - A 3D design `MeshPart` reports its load state in the `MeshStatus` attribute (`loading`, `ready` or `fallback`) and takes `fallback`, default `false`. With it, the part shows a massless, welded `Fallback` block of its size, colour and material until its mesh loads, and keeps it when the load fails or no mesh is named. Before, a failed load left an empty part that drew nothing.

@@ -2,8 +2,8 @@
 
 local UI = require "./ui"
 
-local Compose = require "../core"
-local Design = require "../design"
+local Compose = require "../src/core"
+local Design = require "../src/design"
 local Datatype = Design.datatype
 
 local function equalLiteral(left: Design.Literal?, right: Design.Literal?): boolean
@@ -136,11 +136,16 @@ return function(ui: UI.UI)
 				end
 			end
 			visit(value.root)
+			for _, input in value.contract.inputs do
+				if input.type == "node" then
+					table.insert(list, { input = input.id })
+				end
+			end
 			return list
 		end
 		for _, input in value.contract.inputs do
 			local slot = input.type == "slot"
-			if slot == (field.type == "content") then
+			if slot == (field.type == "content") and input.type ~= "node" then
 				table.insert(list, { input = input.id })
 			end
 		end

@@ -8,7 +8,7 @@ Compose is a scene composition library for Luau. It owns finite scene trees thro
 | --- | --- |
 | Compose scenes and manage ownership · [API](docs/api.md), [implementation](src/core/init.luau), [specification](tests/lifecycle/context.verify.luau) | `rg -n "safeArea|sharedModule" src/core/init.luau` |
 | [Author a project](authoring/README.md) · [source](authoring/bake.luau), [check](tests/authoring/bake.lute.verify.luau) | `rg -n "planFor" authoring/bake.luau` |
-| [Edit a design](docs/design-editor.md) · [source](src/design-editor/init.luau), [check](tests/design/editor.lute.verify.luau) | `rg -n "devices" src/design-editor/init.luau` |
+| [Edit a design](docs/design-editor.md) · [source](design-editor/init.luau), [check](tests/design/editor.lute.verify.luau) | `rg -n "devices" design-editor/init.luau` |
 | [Bind engine nodes](docs/roblox.md) · [source](src/roblox/init.luau), [check](tests/roblox/event-ownership.verify.luau) | `rg -n "sharedHost" src/roblox/init.luau` |
 | [Update reactive values](docs/reactive.md) · [source](src/core/init.luau), [check](tests/reactive/contract.verify.luau) | `rg -n "Compose.selector|Compose.sharedCell" docs/reactive.md` |
 | Adopt the library · [quickstart](docs/quickstart.md), [consumer skill](.agents/skills/compose/SKILL.md), [task index](README.md) | `ls examples` |

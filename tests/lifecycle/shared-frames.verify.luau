@@ -1,7 +1,7 @@
 --!strict
 
 local Compose = require "../../src/core"
-local TestScene = require "../../src/test-scene"
+local TestScene = require "../../test-scene"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect

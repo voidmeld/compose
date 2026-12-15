@@ -11,7 +11,7 @@ This page owns the public signatures, the return values and the failure behavior
 | Change scene structure | [Structure](#structure) |
 | Share resources and animate values | [Context](#context) |
 | Diagnose work and retention | [Diagnostics](#diagnostics) |
-| Test without an engine | [Test hosts](#srctest-scene) |
+| Test without an engine | [Test hosts](#test-scene) |
 | Use Roblox | [Roblox adapter](#srcroblox) |
 | Generate build artifacts | [Authoring](#authoring-project-trees) |
 | Author visual documents | [Design](#design) |
@@ -20,8 +20,8 @@ This page owns the public signatures, the return values and the failure behavior
 The examples assume this setup:
 
 ```luau
-local Compose = require(path.to.compose.core)
-local TestScene = require(path.to.compose["test-scene"])
+local Compose = require "@compose/src/core"
+local TestScene = require "@compose/test-scene"
 
 local test = TestScene.create()
 local runtime = Compose.createRuntime(test.adapter)
@@ -1848,7 +1848,7 @@ Returns how many top-level mounts are not yet disposed. A test that asserts this
 
 ---
 
-## `src/test-scene`
+## `test-scene`
 
 ### `TestScene.create`
 
@@ -1881,7 +1881,7 @@ It makes the next `setAttribute` *report* a refusal and not raise, because that 
 
 `create(environment, engine) -> Emulator`
 
-Connects a [Verify Roblox test environment](https://github.com/voidmeld/verify/blob/main/docs/api.md) to the real Roblox adapter, from `src/test-scene/roblox`.
+Connects a [Verify Roblox test environment](https://github.com/voidmeld/verify/blob/main/docs/api.md) to the real Roblox adapter, from `test-scene/roblox`.
 Verify owns the simulated engine: Instances, classes, signals, virtual time, disposal accounting and unsupported-member errors.
 Compose adds operation logging and failure injection.
 Pass the environment and `Verify.environmentEngine(environment)`. Verify supplies datatype conversion without wrapping objects or signals.
@@ -2193,7 +2193,7 @@ The generator refuses a plan and does not emit a tree that breaks at runtime.
 
 ## Design
 
-Require `src/design`. A `Library` provides `name`, `parameter`, `parameterType`, `prelude`, `returnType`, `readable`, `cell` and `kinds`. Each kind declares `fields`, `children`, a source `call` and `build(props, children, name) -> unknown`. Builders use the supplied runtime under the active owner. They own subscriptions and created nodes. Inputs, token tables and mount targets stay borrowed.
+Require `src/design`. It loads only what validating and rendering a document need; `emit`, `parse`, `literal`, `parseLiteral`, `history`, `session`, `link`, `imports` and the document edit calls load their modules on first use. A `Library` provides `name`, `parameter`, `parameterType`, `prelude`, `returnType`, `readable`, `cell` and `kinds`. Each kind declares `fields`, `children`, a source `call` and `build(props, children, name) -> unknown`. Builders use the supplied runtime under the active owner. They own subscriptions and created nodes. Inputs, token tables and mount targets stay borrowed.
 
 `library.containerKind` names the default list container for wrapping. Without it, wrapping uses the root kind, which must accept a list of children. The bundled libraries use `Stack` and `Model`.
 
@@ -2213,7 +2213,7 @@ Require `src/design`. A `Library` provides `name`, `parameter`, `parameterType`,
 
 A field's `type` is `string`, `number`, `boolean`, `choice`, `color`, `vector3`, `value`, `event`, `content`, `node` or `datatype`. `value` accepts plain tables, including attribute maps. `datatype` supplies a name such as `UDim2` or `Enum.AutomaticSize`. The source writer converts these literals into constructor calls. Kind builders interpret literals during direct rendering. `tokens = true` permits token bindings. `luauType` annotates emitted table literals. `perRow` makes a literal a row function. `requires` controls dependent fields. `seeds` provides children on insertion.
 
-A `node` field defaults to `reference = "readable"`, emitting a deferred `function(use)` that asserts the captured value. Set `reference = "native"` for controls that take a native node directly: a `{ node = id }` binding emits `assert(refs.id:peek(), "Node reference is not captured")`. The target must already be captured when that field is evaluated; forward references and ancestors are unavailable then. Native fields reject `nodeFrom` selection. The reader preserves these assertions and byte-exact emission without casts. Direct rendering still supplies `Resolved.node`; the library samples it before calling its native control.
+A `node` field defaults to `reference = "readable"`, emitting a deferred `function(use)` that asserts the captured value. Set `reference = "native"` for controls that take a native node directly: a `{ node = id }` binding emits `assert(refs.id:peek(), "Node reference is not captured")`. The target must already be captured when that field is evaluated; forward references and ancestors are unavailable then. Native fields reject `nodeFrom` selection. The reader preserves these assertions and byte-exact emission without casts. Direct rendering still supplies `Resolved.node`; the library samples it before calling its native control. A `node` field can also bind an input whose `type` is `node`, so a document can reference a node the caller supplies, such as a part of a rig loaded at runtime. The input's `kind` is `value` or `readable`, it carries no `preview`, `fields` or `options`, and a native field needs a `value` input. Emission writes `props.<input>`, typed as the library's `returnType` unless `luauType` names another type. Direct rendering passes the binding through, so bind it with `{ node = readable }`. An unbound node input leaves the field unset, and the design editor draws the rest of the design. Node inputs cannot be state, item fields or output arguments, and other fields cannot bind them.
 
 A `Value` holds exactly one of `literal`, `input`, `item`, `output`, `token`, `state`, `node`, `nodeFrom` or `play`. Event outputs can provide fixed `args` and current item `fields`. A `content` field binds a slot input or a content subtree. `Bind` is `{ from, key, row?}`. `from` names a list input or the enclosing row's list field. `key` names its stable key. `row` selects the template child. Row variants of different kinds can share a `nameField`; each selected root reads that same field directly. Other children stay beside the repeated content. Template kinds receive `rows` and `template` values through the properties named by `source` and `template`.
 
@@ -2229,7 +2229,7 @@ Numeric datatype literals are component arrays. Each component accepts a number 
 
 `Kind.selectionTarget(built, use) -> unknown` is an optional editor hook. Return the current visual GuiObject for the object returned by `build`, or `nil` when no surface is presented. Read live target state with `use` so outlines update when a portal opens, closes or replaces its surface. The editor reads native bounds and hides outlines for detached or hidden targets outside its stage. Kinds without this hook use their built object. The hook does not change emitted source or authored node references.
 
-`Contract` is `{ inputs: { Input }, outputs: { Output } }`. An input has `id`, `kind` (`value`, `readable` or `cell`), `type`, optional plain-data `preview`, `required`, `fields` and `luauType`. Input types are `string`, `number`, `boolean`, `color`, `image`, `list`, `record` and `slot`. List and record `fields` recursively declare `{ id, type, fields?, luauType?, options?}`. String item fields can declare at least two distinct nonempty enum options, which emit a string literal union and cannot override `luauType`. Emitted list items and nested records retain these shapes.
+`Contract` is `{ inputs: { Input }, outputs: { Output } }`. An input has `id`, `kind` (`value`, `readable` or `cell`), `type`, optional plain-data `preview`, `required`, `fields` and `luauType`. Input types are `string`, `number`, `boolean`, `color`, `image`, `list`, `record`, `slot` and `node`. List and record `fields` recursively declare `{ id, type, fields?, luauType?, options?}`. String item fields can declare at least two distinct nonempty enum options, which emit a string literal union and cannot override `luauType`. Emitted list items and nested records retain these shapes.
 
 `luauType` overrides the emitted base type of an input or item field. It accepts identifiers and qualified type names, such as `UDim2` and `Controls.Geometry`. `kind` still wraps that type in the library's readable or cell type. Named imports can come from the library prelude or static `local Name = require(...)` declarations before the Design header. Parsing retains additional declarations in `Document.typeImports`; copying, editing and emission preserve them without duplicating imports supplied by the library or emit prelude. Imports accept string module paths, named paths with literal string indexing, and `game:GetService("Service")` paths. Computed module paths are custom code. This annotation does not convert previews or runtime values. Slot inputs require `kind = "value"` and emit `() -> <luauType or library.returnType>`; an optional slot makes the factory optional. This permits native model factories inside a UI Design without changing its return type. Validation rejects invalid type paths.
 
@@ -2347,7 +2347,7 @@ A design names content it does not hold, such as a mesh, texture, clip or sound,
 
 `create(library: Design.Library, initial: Design.Document, parent: Compose.Node, options: Options) -> Editor`
 
-Require `src/design-editor`.
+Require `design-editor`.
 `Options` requires `runtime: Compose.Runtime` and `environment: Environment`.
 `devices` selects named profiles from `DesignEditor.devices.all`.
 `device` names the initial profile.
@@ -2442,7 +2442,7 @@ Returns the 2D kinds `Frame`, `Stack`, `Text`, `Button`, `Image` and `List`. Bui
 
 `roblox3DLibrary(runtime: Compose.Runtime, environment: Environment, sequences: DesignEditor.Sequences?) -> Design.Library`
 
-Returns the 3D kinds `Model`, `Folder`, `Part`, `MeshPart`, `Seat`, `Attachment`, `PointLight`, `SpotLight`, `SurfaceLight`, `Decal`, `Texture`, `SurfaceAppearance`, `ParticleEmitter`, `Beam`, `Fire`, `Smoke`, `Sparkles`, `Sound`, `Motor6D`, `WeldConstraint` and `AnimationController` with `space = "3d"`. A `Motor6D` joins its `part0` and `part1` nodes at `C0` and `C1` frames given by `c0Position`, `c0Rotation`, `c1Position` and `c1Rotation`; an `AnimationController` comes with its `Animator`, so a design can be an animated rig. A `WeldConstraint` joins its `part0` and `part1` nodes, connected on the next host frame, and carries `enabled`. `Part`, `MeshPart` and `Seat` carry `canCollide`, `canQuery`, `canTouch`, `castShadow`, `anchored`, which defaults to `true`, and `massless`, which defaults to `false`; `Model`, `Part`, `MeshPart` and `Seat` carry `attributes`. Their `material` offers every `Enum.Material` item a part takes, which is every item except `Air` and `Water`; the builder applies only those items and uses `SmoothPlastic` for any other value. A `Seat` builds a native `Seat` with the `Part` placement, shape, surface and physics fields and `disabled`, which defaults to `false`; its occupant is runtime state and stays out of the document. A `MeshPart` writes its `MeshStatus` attribute: `loading` while its mesh loads, `ready` once applied, and `fallback` when it has no mesh or the load fails. With `fallback = true`, it shows a child `Fallback` block of its size, colour and material whenever the status is not `ready`; the block is massless, welded to the part, and neither collides, queries nor touches. A `SurfaceAppearance` under a `MeshPart` takes `colorMap`, `normalMap`, `roughnessMap` and `metalnessMap` URIs, which accept `asset:` IDs, plus `color` and `alphaMode`. With the environment's `surfaceAppearance`, it loads its maps on the next host frame, adopts the loaded appearance in its place and releases it with the build. Attachments retain their children. Beam `attachment0` and `attachment1` are node references connected on the next host frame; its width, curve, texture, light and sequence fields use the native Beam properties. Sequence and range properties of `ParticleEmitter` and `Beam` apply only when `sequences` supplies `numberSequence`, `colorSequence` and `numberRange` constructors. Its ownership and runtime requirements match `robloxLibrary`.
+Returns the 3D kinds `Model`, `Folder`, `Part`, `MeshPart`, `Seat`, `Attachment`, `PointLight`, `SpotLight`, `SurfaceLight`, `Decal`, `Texture`, `SurfaceAppearance`, `ParticleEmitter`, `Beam`, `Fire`, `Smoke`, `Sparkles`, `Sound`, `Motor6D`, `WeldConstraint` and `AnimationController` with `space = "3d"`. A `Motor6D` joins its `part0` and `part1` nodes at `C0` and `C1` frames given by `c0Position`, `c0Rotation`, `c1Position` and `c1Rotation`; an `AnimationController` comes with its `Animator`, so a design can be an animated rig. A `WeldConstraint` joins its `part0` and `part1` nodes, connected on the next host frame, and carries `enabled`. A joint or beam reference can bind a `node` input, so a document can weld its parts to a part the caller supplies at render time. `Part`, `MeshPart` and `Seat` carry `canCollide`, `canQuery`, `canTouch`, `castShadow`, `anchored`, which defaults to `true`, and `massless`, which defaults to `false`; `Model`, `Part`, `MeshPart` and `Seat` carry `attributes`. Their `material` offers every `Enum.Material` item a part takes, which is every item except `Air` and `Water`; the builder applies only those items and uses `SmoothPlastic` for any other value. A `Seat` builds a native `Seat` with the `Part` placement, shape, surface and physics fields and `disabled`, which defaults to `false`; its occupant is runtime state and stays out of the document. A `MeshPart` writes its `MeshStatus` attribute: `loading` while its mesh loads, `ready` once applied, and `fallback` when it has no mesh or the load fails. With `fallback = true`, it shows a child `Fallback` block of its size, colour and material whenever the status is not `ready`; the block is massless, welded to the part, and neither collides, queries nor touches. A `SurfaceAppearance` under a `MeshPart` takes `colorMap`, `normalMap`, `roughnessMap` and `metalnessMap` URIs, which accept `asset:` IDs, plus `color` and `alphaMode`. With the environment's `surfaceAppearance`, it loads its maps on the next host frame, adopts the loaded appearance in its place and releases it with the build. Attachments retain their children. The library declares `show = "Compose.show"` and `keyed = "Compose.keyed"`, so a child can carry `when` and a `Model` or other list container can repeat a row child bound to a list. `Model`, `Folder`, `Part`, `MeshPart`, `Seat` and `Attachment` pass their children to the runtime constructor. So `Design.render` with `bindings` mounts the `Compose.show` and `Compose.keyed` content that it produces. A `Model` places the parts that such content mounts later at its own frame, as it places its other parts. Beam `attachment0` and `attachment1` are node references connected on the next host frame; its width, curve, texture, light and sequence fields use the native Beam properties. Sequence and range properties of `ParticleEmitter` and `Beam` apply only when `sequences` supplies `numberSequence`, `colorSequence` and `numberRange` constructors. Its ownership and runtime requirements match `robloxLibrary`.
 
 ### `DesignEditor.roblox3DSchema`
 
@@ -2469,6 +2469,6 @@ and any foreign-call exemptions. Findings include their source lines.
 
 ## Optional consumer lint
 
-Register `src/checks/lint-rules/compose_boundaries.luau` under the installed package in Lute's `rulepaths` to enforce a shared presentation root and document-authored scenes. Scope the rule to presentation code. Keep the runtime bootstrap, document builders, editor and simulation clocks outside that scope.
+Register `checks/lint-rules/compose_boundaries.luau` under the installed package in Lute's `rulepaths` to enforce a shared presentation root and document-authored scenes. Scope the rule to presentation code. Keep the runtime bootstrap, document builders, editor and simulation clocks outside that scope.
 
 The rule flags common runtime and root creation calls, direct frame and tween APIs and references to UI or world constructors through `Instance.new`, `runtime.create` and host tables. Use the existing root, `runtime.scheduler`, `runtime.motion` and `Design.document.render`. A policy wrapper can group findings by `category` (`root`, `frame`, `tween`, `UI`, `3D`) and path. Static spelling checks cannot count live roots or resolve computed class names.

@@ -1,8 +1,8 @@
 --!strict
 
 local Design = require "../../src/design"
-local DesignEditor = require "../../src/design-editor"
-local EditorUI = require "../../src/design-editor/ui"
+local DesignEditor = require "../../design-editor"
+local EditorUI = require "../../design-editor/ui"
 local Compose = require "../../src/core"
 local Support = require "./editor-support"
 local Test = require "../harness"
@@ -3178,6 +3178,118 @@ describe("host-neutral design editor", function()
 		local source = Design.emit(editor.session.document:peek(), w.library)
 		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
 		editor.dispose()
+		w.close()
+	end)
+
+	it("welds a rendered fitting to a part outside the document through a node input", function()
+		local w = Support.world "3d"
+		local document = Design.document.setContract(w.document, w.library, {
+			inputs = { { id = "host", kind = "readable", type = "node" } },
+			outputs = {},
+		})
+		local weld
+		document, weld = Design.document.insert(document, w.library, w.first, "WeldConstraint")
+		document = Design.document.change(document, w.library, w.first, "anchored", { literal = false })
+		document = Design.document.change(document, w.library, weld, "part0", { node = w.first })
+		document = Design.document.change(document, w.library, weld, "part1", { input = "host" })
+		local rig = w.env.createInstance "Part"
+		rig.Name = "Head"
+		rig.Parent = w.env.root
+		local host = Compose.cell<<unknown>>(rig)
+		local stop, root = w.runtime.mount(function(): Compose.Node
+			return Support.node(Design.render(document, w.library, { bindings = { host = { node = host } } }))
+		end, w.screen)
+		w.settle()
+		local model = Support.instance(root)
+		local joint = assert(model:FindFirstChildWhichIsA("WeldConstraint", true))
+		expect(joint.Part0):toBe(assert(joint.Parent))
+		expect(joint.Part1):toBe(rig)
+		expect(rig.Parent):toBe(w.env.root)
+		local editor = DesignEditor.create(w.library, document, w.screen, {
+			runtime = w.runtime,
+			environment = w.environment,
+		})
+		w.settle()
+		local scene = assert(editor.canvas.current().scene)
+		local fitting = Support.instance(scene.nodes[w.first])
+		local unbound = assert(fitting:FindFirstChildWhichIsA "WeldConstraint")
+		expect(unbound.Part0):toBe(fitting)
+		expect(unbound.Part1):toBeNil()
+		editor.dispose()
+		stop()
+		expect(rig.Parent):toBe(w.env.root)
+		w.close()
+	end)
+
+	it("renders a live 3D scene whose model shows a conditional part and a bound list of parts", function()
+		local w = Support.world "3d"
+		local document = Design.document.setContract(w.document, w.library, {
+			inputs = {
+				{ id = "lit", kind = "readable", type = "boolean" },
+				{ id = "rows", kind = "readable", type = "list", fields = { { id = "id", type = "string" } } },
+			},
+			outputs = {},
+		})
+		local root = document.root.id
+		local lamp, crate, fitting
+		document, lamp = Design.document.insert(document, w.library, root, "Part")
+		document, crate = Design.document.insert(document, w.library, root, "Part")
+		document, fitting = Design.document.insert(document, w.library, w.first, "Part")
+		document = Design.document.rename(document, w.library, lamp, "Lamp")
+		document = Design.document.rename(document, w.library, fitting, "Fitting")
+		document = Design.document.change(document, w.library, root, "position", { literal = { 10, 0, 0 } })
+		document = Design.document.change(document, w.library, lamp, "position", { literal = { 0, 1, 0 } })
+		document = Design.document.change(document, w.library, crate, "position", { literal = { 0, 0, 2 } })
+		document = Design.document.change(document, w.library, fitting, "position", { literal = { 0, 4, 0 } })
+		document = Design.document.showWhen(document, w.library, lamp, "lit")
+		document = Design.document.showWhen(document, w.library, fitting, "lit")
+		document = Design.document.bind(document, w.library, root, { from = "rows", key = "id", row = crate })
+		for _, child in document.root.children do
+			if child.id == crate then
+				child.nameField = "id"
+			end
+		end
+		Design.document.validate(document, w.library)
+		local source = Design.emit(document, w.library)
+		expect(string.find(source, "Compose.show(props.lit", 1, true) ~= nil):toBe(true)
+		expect(string.find(source, "Compose.keyed {", 1, true) ~= nil):toBe(true)
+		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		local lit = Compose.cell<<Design.Literal?>>(true)
+		local rows = Compose.cell<<{ Design.Row }>> { { id = "first" } }
+		local bindings: { [string]: Design.Resolved } = { lit = { readable = lit }, rows = { rows = rows } }
+		local stop, mounted = w.runtime.mount(function(): Compose.Node
+			return Support.node(Design.render(document, w.library, { bindings = bindings }))
+		end, w.screen)
+		w.settle()
+		local model = Support.instance(mounted)
+		local function position(name: string): { number }?
+			local found = model:FindFirstChild(name, true)
+			if found == nil then
+				return nil
+			end
+			local at = w.read(found, "Position")
+			return { w.number(at, "X"), w.number(at, "Y"), w.number(at, "Z") }
+		end
+		expect(position "Lamp"):toEqual { 10, 1, 0 }
+		expect(position "Fitting"):toEqual { 10, 4, 0 }
+		expect(position "first"):toEqual { 10, 0, 2 }
+		lit:set(false)
+		w.settle()
+		expect(position "Lamp"):toBeNil()
+		expect(position "Fitting"):toBeNil()
+		lit:set(true)
+		rows:set { { id = "first" }, { id = "second" } }
+		w.settle()
+		expect(position "Lamp"):toEqual { 10, 1, 0 }
+		expect(position "Fitting"):toEqual { 10, 4, 0 }
+		expect(position "second"):toEqual { 10, 0, 2 }
+		rows:set { { id = "second" } }
+		w.settle()
+		expect(position "first"):toBeNil()
+		expect(position "second"):toEqual { 10, 0, 2 }
+		stop()
+		w.settle()
+		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
 		w.close()
 	end)
 

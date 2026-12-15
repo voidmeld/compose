@@ -1,7 +1,7 @@
 --!strict
 
-local Compose = require "./core"
-local Dynamic = require "./core/dynamic"
+local Compose = require "./src/core"
+local Dynamic = require "./src/core/dynamic"
 
 type Node = Compose.Node
 
