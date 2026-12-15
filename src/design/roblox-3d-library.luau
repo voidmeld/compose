@@ -1519,17 +1519,13 @@ local function create(
 			place(props, function(frame: { number })
 				ui.set(attachment, "CFrame", ui.values.cframe(frame))
 			end)
-			bind(
-				attachment,
-				props,
-				{
-					axis = { property = "Axis", convert = "vector3" },
-					worldPosition = {
-						property = "WorldPosition",
-						convert = "vector3",
-					},
-				}
-			)
+			bind(attachment, props, {
+				axis = { property = "Axis", convert = "vector3" },
+				worldPosition = {
+					property = "WorldPosition",
+					convert = "vector3",
+				},
+			})
 			return attachment
 		end,
 		Bone = function(props: Props, children: { unknown }): unknown

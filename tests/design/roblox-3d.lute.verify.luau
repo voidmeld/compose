@@ -12,25 +12,24 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 describe("the 3D design library in the design folder", function()
 	it("round-trips lighting, viewport and effect nodes with editable fields", function()
 		local schema = Roblox3D.schema()
-		for kind, key in
-			{
-				Atmosphere = "density",
-				Sky = "skyboxUp",
-				Clouds = "cover",
-				BloomEffect = "threshold",
-				SunRaysEffect = "spread",
-				ColorCorrectionEffect = "tintColor",
-				DepthOfFieldEffect = "farIntensity",
-				Camera = "fieldOfView",
-				Bone = "transform",
-				Trail = "widthScale",
-				Highlight = "fillColor",
-				ParticleEmitter = "flipbookLayout",
-				Beam = "brightness",
-				Attachment = "axis",
-				Part = "reflectance",
-			}
-		do
+		local checks: { [string]: string } = {
+			Atmosphere = "density",
+			Sky = "skyboxUp",
+			Clouds = "cover",
+			BloomEffect = "threshold",
+			SunRaysEffect = "spread",
+			ColorCorrectionEffect = "tintColor",
+			DepthOfFieldEffect = "farIntensity",
+			Camera = "fieldOfView",
+			Bone = "transform",
+			Trail = "widthScale",
+			Highlight = "fillColor",
+			ParticleEmitter = "flipbookLayout",
+			Beam = "brightness",
+			Attachment = "axis",
+			Part = "reflectance",
+		}
+		for kind, key in checks do
 			local document = Design.document.new("Preview", schema, "WorldModel")
 			document = Design.document.insert(document, schema, document.root.id, kind)
 			expect(schema.kinds[kind].fields[key] ~= nil):toBe(true)
