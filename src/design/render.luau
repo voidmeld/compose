@@ -49,9 +49,31 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 			type(selected) == "string" and table.find(assert(declared.options), selected) ~= nil,
 			"A root variant needs an enum option"
 		)
-		if selected == variant.value then
-			value = table.clone(value)
-			value.root = table.clone(value.root)
+		local chosen = selected == variant.value
+		value = table.clone(value)
+		value.root = table.clone(value.root)
+		if variant.children == nil then
+			local own: { [string]: true } = {}
+			local other: { [string]: true } = {}
+			for _, property in (if chosen then variant.props else value.root.props) do
+				if property.literal ~= nil then
+					Document.cellsOf(property.literal, own)
+				end
+			end
+			for _, property in (if chosen then value.root.props else variant.props) do
+				if property.literal ~= nil then
+					Document.cellsOf(property.literal, other)
+				end
+			end
+			local children: { Types.Node } = {}
+			for _, child in value.root.children do
+				if own[child.id] or not other[child.id] then
+					table.insert(children, child)
+				end
+			end
+			value.root.children = children
+		end
+		if chosen then
 			value.root.kind = variant.kind
 			value.root.props = variant.props
 			value.root.children = variant.children or value.root.children

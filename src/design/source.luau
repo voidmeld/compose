@@ -519,13 +519,43 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	collect(value.root)
 	local variant = value.rootVariant
 	local alternative: Node? = nil
+	local base = value.root
+	local shared: Node? = nil
 	if variant then
-		alternative = table.clone(value.root)
-		alternative.kind = variant.kind
-		alternative.props = variant.props
-		alternative.children = variant.children or value.root.children
-		nameNodes(alternative)
-		collect(alternative)
+		local made = table.clone(value.root)
+		made.kind = variant.kind
+		made.props = variant.props
+		made.children = variant.children or value.root.children
+		if variant.children == nil then
+			local function cellsIn(props: { [string]: Value }): { [string]: true }
+				local found: { [string]: true } = {}
+				for _, property in props do
+					if property.literal ~= nil then
+						Document.cellsOf(property.literal, found)
+					end
+				end
+				return found
+			end
+			local rootCells, variantCells = cellsIn(value.root.props), cellsIn(variant.props)
+			local function keep(own: { [string]: true }, other: { [string]: true }): { Node }
+				local list: { Node } = {}
+				for _, child in value.root.children do
+					if own[child.id] or not other[child.id] then
+						table.insert(list, child)
+					end
+					if not own[child.id] and not other[child.id] then
+						shared = child
+					end
+				end
+				return list
+			end
+			base = table.clone(value.root)
+			base.children = keep(rootCells, variantCells)
+			made.children = keep(variantCells, rootCells)
+		end
+		alternative = made
+		nameNodes(made)
+		collect(made)
 	end
 	table.sort(referencedIds)
 	local rowFunctions = options ~= nil and options.rowFunctions == true
@@ -686,11 +716,20 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				else ""
 			return declaration .. table.concat(branches, "") .. `{tabs(level + 1)}return {body}`
 		end
+		local returns = ""
+		local variants = template.rowVariant
+		if variants then
+			for _, case in variants.cases do
+				if case.kind ~= template.kind then
+					returns = `: {library.returnType}`
+				end
+			end
+		end
 		if not rowFunctions then
-			written = `function({parameter})\n{rowBody(depth)}\n{tabs(depth)}end`
+			written = `function({parameter}){returns}\n{rowBody(depth)}\n{tabs(depth)}end`
 		else
 			local name = unique(rowBase(template))
-			table.insert(rowDefinitions, `\tlocal function {name}({parameter})\n{rowBody(1)}\n\tend`)
+			table.insert(rowDefinitions, `\tlocal function {name}({parameter}){returns}\n{rowBody(1)}\n\tend`)
 			written = name
 		end
 		table.remove(scopes)
@@ -1137,11 +1176,11 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	end
 	local contentSource: string? = nil
 	if variant and variant.children == nil then
-		local content = value.root.children[1]
+		local content = assert(shared, "Root variants share one content node")
 		contentSource = emit(content, 2)
 		sharedContent = content
 	end
-	local rootSource = emit(value.root, 1)
+	local rootSource = emit(base, 1)
 	local alternativeSource = if alternative then emit(alternative, 2) else nil
 	for index, line in rowTypeLines do
 		table.insert(lines, rowTypesAt + 2 * index - 2, line)
