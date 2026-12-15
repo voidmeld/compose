@@ -105,8 +105,9 @@ describe("the 3D design library in the design folder", function()
 		document = Design.document.change(document, schema, joint, "part1", { node = visor })
 		document = Design.document.change(document, schema, joint, "enabled", { literal = false })
 		expect(Design.document.validate(document, schema).root.id):toBe(document.root.id)
+		local weldId: string = joint
 		expect(function()
-			Design.document.change(document, schema, joint, "part0", { node = "missing" })
+			Design.document.change(document, schema, weldId, "part0", { node = "missing" })
 		end):toThrow "missing"
 		local source = Design.emit(document, schema)
 		expect(string.find(source, "Design.WeldConstraint", 1, true) ~= nil):toBe(true)
@@ -141,8 +142,9 @@ describe("the 3D design library in the design folder", function()
 			Design.document.change(document, schema, surface, "normalMap", { literal = "asset:props.crate.normal" })
 		document = Design.document.change(document, schema, surface, "alphaMode", { literal = "Transparency" })
 		document = Design.document.change(document, schema, surface, "color", { literal = "#E0C090" })
+		local surfaceId: string = surface
 		expect(function()
-			Design.document.change(document, schema, surface, "alphaMode", { literal = "Glass" })
+			Design.document.change(document, schema, surfaceId, "alphaMode", { literal = "Glass" })
 		end):toThrow "alphaMode must be one of its options"
 		Design.document.validate(document, schema)
 		local needs = Design.assets.needs(document, { meshId = "mesh", colorMap = "texture", normalMap = "texture" })
