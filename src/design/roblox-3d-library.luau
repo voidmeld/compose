@@ -91,6 +91,13 @@ local RENDER_FIDELITY = { "Automatic", "Precise", "Performance" }
 local EMITTER_SHAPES = { "Box", "Sphere", "Cylinder", "Disc" }
 local EMITTER_STYLES = { "Volume", "Surface" }
 local EMITTER_ORIENTATIONS = { "FacingCamera", "FacingCameraWorldUp", "VelocityParallel", "VelocityPerpendicular" }
+local ALPHA_MODES = { "Overlay", "Transparency", "Opaque", "TintMask" }
+local MAPS = {
+	{ "colorMap", "ColorMap" },
+	{ "normalMap", "NormalMap" },
+	{ "roughnessMap", "RoughnessMap" },
+	{ "metalnessMap", "MetalnessMap" },
+}
 
 local placement: { [string]: Design.Field } = {
 	position = { type = "vector3", group = "Transform", order = 1 },
@@ -116,6 +123,7 @@ local physics: { [string]: Design.Field } = {
 	canTouch = { type = "boolean", group = "Physics", order = 3, default = true },
 	castShadow = { type = "boolean", group = "Physics", order = 4, default = true },
 	anchored = { type = "boolean", group = "Physics", order = 5, default = true },
+	massless = { type = "boolean", group = "Physics", order = 6, default = false },
 }
 
 local attributes: { [string]: Design.Field } = {
@@ -128,6 +136,7 @@ local physicsBindings: Bindings = {
 	canTouch = { property = "CanTouch", convert = "boolean" },
 	castShadow = { property = "CastShadow", convert = "boolean" },
 	anchored = { property = "Anchored", convert = "boolean" },
+	massless = { property = "Massless", convert = "boolean" },
 }
 
 local surface: { [string]: Design.Field } = {
@@ -353,6 +362,7 @@ local function kinds(): { [string]: Design.Kind }
 					textureId = field("string", "Mesh", 2),
 					collisionFidelity = field("choice", "Mesh", 3, FIDELITY),
 					renderFidelity = field("choice", "Mesh", 4, RENDER_FIDELITY),
+					fallback = { type = "boolean", group = "Mesh", order = 5, default = false },
 				})
 			),
 			defaults = partDefaults,
@@ -398,6 +408,14 @@ local function kinds(): { [string]: Design.Kind }
 			face = field("choice", "Light", 5, FACES),
 			angle = field("number", "Light", 6),
 		},
+		SurfaceAppearance = scalar("Surface", {
+			colorMap = field("string", "Maps", 1),
+			normalMap = field("string", "Maps", 2),
+			roughnessMap = field("string", "Maps", 3),
+			metalnessMap = field("string", "Maps", 4),
+			color = field("color", "Appearance", 1),
+			alphaMode = field("choice", "Appearance", 2, ALPHA_MODES),
+		}),
 		Decal = surfaceImage {},
 		Texture = surfaceImage {
 			tileU = field("number", "Image", 5),
@@ -453,6 +471,11 @@ local function kinds(): { [string]: Design.Kind }
 			c0Rotation = field("vector3", "Joint", 4),
 			c1Position = field("vector3", "Joint", 5),
 			c1Rotation = field("vector3", "Joint", 6),
+		}),
+		WeldConstraint = scalar("Structure", {
+			part0 = field("node", "Joint", 1),
+			part1 = field("node", "Joint", 2),
+			enabled = { type = "boolean", group = "Joint", order = 3, default = true },
 		}),
 		AnimationController = scalar("Structure", {}),
 		Fire = scalar("Effect", {
@@ -583,6 +606,15 @@ local soundBindings: Bindings = {
 local meshBindings: Bindings = {
 	collisionFidelity = { property = "CollisionFidelity", convert = "string", enum = "CollisionFidelity" },
 	renderFidelity = { property = "RenderFidelity", convert = "string", enum = "RenderFidelity" },
+}
+
+local weldBindings: Bindings = {
+	enabled = { property = "Enabled", convert = "boolean" },
+}
+
+local appearanceBindings: Bindings = {
+	color = { property = "Color", convert = "color" },
+	alphaMode = { property = "AlphaMode", convert = "string", enum = "AlphaMode" },
 }
 
 local seatBindings: Bindings = {
@@ -883,8 +915,7 @@ local function create(
 		end)
 	end
 
-	local function body(part: Compose.Node, props: Props, children: { unknown })
-		ui.set(part, "Anchored", true)
+	local function paint(part: Compose.Node, props: Props)
 		apply(props.topSurface, function(value: Design.Literal?)
 			ui.set(part, "TopSurface", enumItem("SurfaceType", value, "Smooth"))
 		end)
@@ -918,12 +949,29 @@ local function create(
 		apply(props.materialVariant, function(value: Design.Literal?)
 			ui.set(part, "MaterialVariant", text(value) or "")
 		end)
+	end
+
+	local function body(part: Compose.Node, props: Props, children: { unknown })
+		ui.set(part, "Anchored", true)
+		paint(part, props)
 		bind(part, props, physicsBindings)
 		describe(part, props)
 		attach(part, children)
 		place(props, function(frame: { number })
 			ui.set(part, "CFrame", ui.values.cframe(frame))
 		end)
+	end
+
+	local function link(node: Compose.Node, props: Props, keys: { { string } })
+		for _, key in keys do
+			local resolved = props[key[1]]
+			local reference = if resolved then resolved.node else nil
+			if reference then
+				ui.runtime.scheduler().after(0, function()
+					ui.runtime.decorate(node, { [key[2]] = reference })
+				end)
+			end
+		end
 	end
 
 	local function plain(className: string, bindings: Bindings): Build
@@ -1069,25 +1117,60 @@ local function create(
 			local part = ui.new "MeshPart"
 			local load = ui.values.mesh
 			local texture = ""
+			local generation = 0
+			local status = Compose.cell(if props.meshId then "loading" else "fallback")
+			ui.runtime.decorate(part, { Attributes = { MeshStatus = status } })
+			local block: Compose.Node? = nil
+			if props.fallback then
+				local fallback = ui.new "Part"
+				ui.set(fallback, "Name", "Fallback")
+				ui.set(fallback, "Anchored", false)
+				ui.set(fallback, "Massless", true)
+				ui.set(fallback, "CanCollide", false)
+				ui.set(fallback, "CanQuery", false)
+				ui.set(fallback, "CanTouch", false)
+				local weld = ui.new "WeldConstraint"
+				ui.set(weld, "Part0", part)
+				ui.set(weld, "Part1", fallback)
+				ui.set(weld, "Parent", fallback)
+				block = fallback
+			end
 			apply(props.meshId, function(value: Design.Literal?)
 				local uri = text(value) or ""
+				generation += 1
 				if load == nil or uri == "" then
-					pcall(ui.set, part, "MeshId", uri)
+					local written = pcall(ui.set, part, "MeshId", uri)
+					status:set(if written and uri ~= "" then "ready" else "fallback")
 					return
 				end
-				local owner = assert(Compose.currentOwner())
+				status:set "loading"
+				local current = generation
 				local loader: (string) -> unknown = load
-				ui.runtime.scheduler(owner).after(0, function()
+				ui.runtime.scheduler().after(0, function()
+					if current ~= generation then
+						return
+					end
 					local loaded, source = pcall(loader, uri)
-					if loaded and source ~= nil then
-						pcall(function()
-							ui.call(part, "ApplyMesh", source)
-						end)
-						pcall(ui.set, part, "TextureID", texture)
+					if loaded and source ~= nil and current ~= generation then
 						pcall(function()
 							ui.call(source, "Destroy")
 						end)
 					end
+					if current ~= generation then
+						return
+					end
+					if not loaded or source == nil then
+						status:set "fallback"
+						return
+					end
+					local applied = pcall(function()
+						ui.call(part, "ApplyMesh", source)
+					end)
+					pcall(ui.set, part, "TextureID", texture)
+					pcall(function()
+						ui.call(source, "Destroy")
+					end)
+					status:set(if applied then "ready" else "fallback")
 				end)
 			end)
 			apply(props.textureId, function(value: Design.Literal?)
@@ -1096,7 +1179,83 @@ local function create(
 			end)
 			bind(part, props, meshBindings)
 			body(part, props, children)
+			if block then
+				local fallback = block
+				paint(fallback, props)
+				local wanted = Compose.cell(false)
+				apply(props.fallback, function(value: Design.Literal?)
+					wanted:set(value == true)
+				end)
+				Compose.watch(function(use: Compose.Use)
+					local shown = use(wanted) and use(status) ~= "ready"
+					if shown then
+						ui.set(fallback, "CFrame", ui.get(part, "CFrame"))
+					end
+					ui.set(fallback, "Parent", if shown then part else nil)
+				end)
+			end
 			return part
+		end,
+		SurfaceAppearance = function(props: Props, _children: { unknown }, label: string): unknown
+			local appearance = ui.new "SurfaceAppearance"
+			local load = ui.values.surfaceAppearance
+			local owner = assert(Compose.currentOwner())
+			local timers = ui.runtime.scheduler()
+			local maps: { [string]: string } = {}
+			local current = appearance
+			local held: Compose.Owner? = nil
+			local generation = 0
+			bind(appearance, props, appearanceBindings)
+			for _, map in MAPS do
+				apply(props[map[1]], function(value: Design.Literal?)
+					local uri = text(value) or ""
+					maps[map[2]] = if uri ~= "" then uri else nil
+					if load == nil then
+						pcall(ui.set, appearance, map[2], uri)
+						return
+					end
+					generation += 1
+					local requested = generation
+					local loader: ({ [string]: string }) -> unknown = load
+					timers.replace("maps", 0, function()
+						local parent = ui.get(current, "Parent")
+						local previous = held
+						local request = table.clone(maps)
+						if next(request) == nil then
+							ui.set(current, "Parent", nil)
+							ui.set(appearance, "Parent", parent)
+							current, held = appearance, nil
+						else
+							local loaded, made = pcall(loader, request)
+							if not loaded or made == nil then
+								return
+							end
+							if requested ~= generation then
+								pcall(function()
+									ui.call(made, "Destroy")
+								end)
+								return
+							end
+							parent = ui.get(current, "Parent")
+							previous = held
+							local scope = Compose.owner.createChild(owner)
+							Compose.withOwner(scope, function()
+								local adopted = ui.runtime.adopt(ui.node(made))
+								ui.set(adopted, "Name", label)
+								bind(adopted, props, appearanceBindings)
+								ui.set(current, "Parent", nil)
+								ui.set(adopted, "Parent", parent)
+								current = adopted
+							end)
+							held = scope
+						end
+						if previous then
+							Compose.owner.dispose(previous)
+						end
+					end)
+				end)
+			end
+			return appearance
 		end,
 		Seat = function(props: Props, children: { unknown }): unknown
 			local seat = ui.new "Seat"
@@ -1122,19 +1281,7 @@ local function create(
 		Beam = function(props: Props): unknown
 			local beam = ui.new "Beam"
 			bind(beam, props, beamBindings)
-			for _, key in { "attachment0", "attachment1" } do
-				local resolved = props[key]
-				local reference = if resolved then resolved.node else nil
-				if reference then
-					local property = if key == "attachment0" then "Attachment0" else "Attachment1"
-					local owner = assert(Compose.currentOwner())
-					ui.runtime.scheduler(owner).after(0, function()
-						Compose.withOwner(owner, function()
-							ui.runtime.decorate(beam, { [property] = reference })
-						end)
-					end)
-				end
-			end
+			link(beam, props, { { "attachment0", "Attachment0" }, { "attachment1", "Attachment1" } })
 			return beam
 		end,
 		Motor6D = function(props: Props): unknown
@@ -1163,20 +1310,14 @@ local function create(
 					update()
 				end)
 			end
-			for _, key in { "part0", "part1" } do
-				local resolved = props[key]
-				local reference = if resolved then resolved.node else nil
-				if reference then
-					local property = if key == "part0" then "Part0" else "Part1"
-					local owner = assert(Compose.currentOwner())
-					ui.runtime.scheduler(owner).after(0, function()
-						Compose.withOwner(owner, function()
-							ui.runtime.decorate(motor, { [property] = reference })
-						end)
-					end)
-				end
-			end
+			link(motor, props, { { "part0", "Part0" }, { "part1", "Part1" } })
 			return motor
+		end,
+		WeldConstraint = function(props: Props): unknown
+			local weld = ui.new "WeldConstraint"
+			bind(weld, props, weldBindings)
+			link(weld, props, { { "part0", "Part0" }, { "part1", "Part1" } })
+			return weld
 		end,
 		AnimationController = function(): unknown
 			local controller = ui.new "AnimationController"

@@ -3021,6 +3021,166 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("draws a welded fallback block until a design mesh loads and keeps it when the load fails", function()
+		local w = Support.world "3d"
+		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown) end)
+		local editor: DesignEditor.Editor
+		local id = ""
+		local failing = false
+		local seen: { { unknown } } = {}
+		w.environment.values.mesh = function(_uri: string): unknown
+			local part = Support.instance(assert(editor.canvas.current().scene).nodes[id])
+			table.insert(seen, { part:GetAttribute "MeshStatus", part:FindFirstChild "Fallback" ~= nil })
+			if failing then
+				error "mesh unavailable"
+			end
+			return w.env.createInstance "MeshPart"
+		end
+		editor = w.mount()
+		editor.session.select(w.first)
+		expect(editor.session.insert "MeshPart"):toBe(true)
+		id = assert(editor.session.selected:peek())
+		editor.session.change("size", { literal = { 2, 3, 4 } })
+		editor.session.change("color", { literal = "#336699" })
+		editor.session.change("material", { literal = "Wood" })
+		editor.session.change("fallback", { literal = true })
+		w.settle()
+		local function built()
+			return Support.instance(assert(editor.canvas.current().scene).nodes[id])
+		end
+		expect(built():GetAttribute "MeshStatus"):toBe "fallback"
+		expect(built():FindFirstChild "Fallback" ~= nil):toBe(true)
+		editor.session.change("meshId", { literal = "generated-mesh" })
+		w.settle()
+		expect(seen[#seen]):toEqual { "loading", true }
+		expect(built():GetAttribute "MeshStatus"):toBe "ready"
+		expect(built():FindFirstChild "Fallback"):toBeNil()
+		failing = true
+		editor.session.change("meshId", { literal = "missing-mesh" })
+		w.settle()
+		local part = built()
+		expect(part:GetAttribute "MeshStatus"):toBe "fallback"
+		local block = assert(part:FindFirstChild "Fallback")
+		expect(block.ClassName):toBe "Part"
+		expect(tostring(block.Size)):toBe(tostring(w.values.Vector3.new(2, 3, 4)))
+		expect(tostring(block.Color)):toBe(tostring(w.values.Color3.fromRGB(51, 102, 153)))
+		expect(tostring(block.Material)):toBe "Enum.Material.Wood"
+		expect(block.CFrame):toBe(part.CFrame)
+		expect(block.Anchored):toBe(false)
+		expect(block.Massless):toBe(true)
+		expect(block.CanCollide):toBe(false)
+		expect(block.CanQuery):toBe(false)
+		expect(block.CanTouch):toBe(false)
+		local weld = assert(block:FindFirstChildWhichIsA "WeldConstraint")
+		expect(weld.Part0):toBe(part)
+		expect(weld.Part1):toBe(block)
+		editor.session.change("fallback", { literal = false })
+		w.settle()
+		expect(built():FindFirstChild "Fallback"):toBeNil()
+		editor.dispose()
+		w.close()
+	end)
+
+	it("builds a surface appearance's colour and alpha mode without a loader", function()
+		local w = Support.world "3d"
+		local editor = w.mount()
+		editor.session.select(w.first)
+		expect(editor.session.insert "MeshPart"):toBe(true)
+		local mesh = assert(editor.session.selected:peek())
+		expect(editor.session.insert "SurfaceAppearance"):toBe(true)
+		editor.session.change("colorMap", { literal = "generated-color" })
+		editor.session.change("normalMap", { literal = "generated-normal" })
+		editor.session.change("color", { literal = "#FF8000" })
+		editor.session.change("alphaMode", { literal = "Transparency" })
+		w.settle()
+		local part = Support.instance(assert(editor.canvas.current().scene).nodes[mesh])
+		local appearance = assert(part:FindFirstChildWhichIsA "SurfaceAppearance")
+		expect(appearance.Name):toBe "SurfaceAppearance"
+		expect(tostring(appearance.Color)):toBe(tostring(w.values.Color3.fromRGB(255, 128, 0)))
+		expect(tostring(appearance.AlphaMode)):toBe "Enum.AlphaMode.Transparency"
+		local source = Design.emit(editor.session.document:peek(), w.library)
+		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		editor.dispose()
+		w.close()
+	end)
+
+	it("loads surface appearance maps through the environment and adopts the loaded appearance", function()
+		local w = Support.world "3d"
+		local requests: { { [string]: string } } = {}
+		local made: { unknown } = {}
+		w.environment.values.surfaceAppearance = function(maps: { [string]: string }): unknown
+			table.insert(requests, maps)
+			local appearance = w.env.createInstance "SurfaceAppearance"
+			table.insert(made, appearance)
+			return appearance
+		end
+		local editor = w.mount()
+		editor.session.select(w.first)
+		expect(editor.session.insert "MeshPart"):toBe(true)
+		local mesh = assert(editor.session.selected:peek())
+		expect(editor.session.insert "SurfaceAppearance"):toBe(true)
+		editor.session.change("colorMap", { literal = "generated-color" })
+		editor.session.change("metalnessMap", { literal = "generated-metalness" })
+		editor.session.change("alphaMode", { literal = "Opaque" })
+		w.settle()
+		local scene = assert(editor.canvas.current().scene)
+		local part = Support.instance(scene.nodes[mesh])
+		local count = 0
+		for _, child in part:GetChildren() do
+			if child.ClassName == "SurfaceAppearance" then
+				count += 1
+			end
+		end
+		expect(count):toBe(1)
+		local loaded = assert(part:FindFirstChildWhichIsA "SurfaceAppearance")
+		expect(loaded):toBe(Support.instance(made[#made]))
+		expect(loaded.Name):toBe "SurfaceAppearance"
+		expect(tostring(loaded.AlphaMode)):toBe "Enum.AlphaMode.Opaque"
+		expect(requests[#requests]):toEqual { ColorMap = "generated-color", MetalnessMap = "generated-metalness" }
+		editor.dispose()
+		expect(loaded.Parent):toBeNil()
+		w.close()
+	end)
+
+	it("welds a massless unanchored fitting to a part through node references", function()
+		local w = Support.world "3d"
+		local document, visor = Design.document.insert(w.document, w.library, w.document.root.id, "Part")
+		local weld
+		document, weld = Design.document.insert(document, w.library, visor, "WeldConstraint")
+		document = Design.document.rename(document, w.library, visor, "Visor")
+		document = Design.document.rename(document, w.library, weld, "VisorWeld")
+		document = Design.document.change(document, w.library, visor, "size", { literal = { 0.2, 0.2, 0.2 } })
+		document = Design.document.change(document, w.library, visor, "anchored", { literal = false })
+		document = Design.document.change(document, w.library, visor, "canCollide", { literal = false })
+		document = Design.document.change(document, w.library, visor, "massless", { literal = true })
+		document = Design.document.change(document, w.library, weld, "part0", { node = w.first })
+		document = Design.document.change(document, w.library, weld, "part1", { node = visor })
+		local editor = DesignEditor.create(w.library, document, w.screen, {
+			runtime = w.runtime,
+			environment = w.environment,
+		})
+		w.settle()
+		local head = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
+		local fitting = assert(assert(head.Parent):FindFirstChild "Visor")
+		local joint = assert(fitting:FindFirstChildWhichIsA "WeldConstraint")
+		expect(joint.Name):toBe "VisorWeld"
+		expect(joint.Part0):toBe(head)
+		expect(joint.Part1):toBe(fitting)
+		expect(joint.Enabled):toBe(true)
+		expect(fitting.Massless):toBe(true)
+		expect(fitting.Anchored):toBe(false)
+		expect(head.Massless):toBe(false)
+		editor.session.select(weld)
+		editor.session.change("enabled", { literal = false })
+		w.settle()
+		local rebuilt = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
+		expect(assert(assert(rebuilt.Parent):FindFirstChild("VisorWeld", true)).Enabled):toBe(false)
+		local source = Design.emit(editor.session.document:peek(), w.library)
+		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		editor.dispose()
+		w.close()
+	end)
+
 	it("tiles and offsets a texture on a 3D part", function()
 		local w = Support.world "3d"
 		local editor = w.mount()

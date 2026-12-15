@@ -81,6 +81,84 @@ describe("the 3D design library in the design folder", function()
 		expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
 	end)
 
+	it("declares massless on Part, MeshPart and Seat and a WeldConstraint with node references", function()
+		local schema = Roblox3D.schema()
+		for _, name in { "Part", "MeshPart", "Seat" } do
+			local massless = schema.kinds[name].fields.massless
+			expect(massless.type):toBe "boolean"
+			expect(massless.group):toBe "Physics"
+			expect(massless.default):toBe(false)
+		end
+		local weld = schema.kinds.WeldConstraint
+		expect(weld.children):toBe "none"
+		expect(weld.fields.part0):toEqual(schema.kinds.Motor6D.fields.part0)
+		expect(weld.fields.part1):toEqual(schema.kinds.Motor6D.fields.part1)
+		expect(weld.fields.enabled.default):toBe(true)
+		local document = Design.document.new("Probe", schema, "Model")
+		local head, visor, joint
+		document, head = Design.document.insert(document, schema, document.root.id, "Part")
+		document, visor = Design.document.insert(document, schema, head, "Part")
+		document, joint = Design.document.insert(document, schema, visor, "WeldConstraint")
+		document = Design.document.change(document, schema, visor, "anchored", { literal = false })
+		document = Design.document.change(document, schema, visor, "massless", { literal = true })
+		document = Design.document.change(document, schema, joint, "part0", { node = head })
+		document = Design.document.change(document, schema, joint, "part1", { node = visor })
+		document = Design.document.change(document, schema, joint, "enabled", { literal = false })
+		expect(Design.document.validate(document, schema).root.id):toBe(document.root.id)
+		local weldId: string = joint
+		expect(function()
+			Design.document.change(document, schema, weldId, "part0", { node = "missing" })
+		end):toThrow "missing"
+		local source = Design.emit(document, schema)
+		expect(string.find(source, "Design.WeldConstraint", 1, true) ~= nil):toBe(true)
+		expect(string.find(source, "massless = true", 1, true) ~= nil):toBe(true)
+		expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
+	end)
+
+	it("declares a mesh fallback and a SurfaceAppearance whose maps take semantic asset IDs", function()
+		local schema = Roblox3D.schema()
+		local fallback = schema.kinds.MeshPart.fields.fallback
+		expect(fallback.type):toBe "boolean"
+		expect(fallback.group):toBe "Mesh"
+		expect(fallback.default):toBe(false)
+		expect(schema.kinds.Part.fields.fallback):toBeNil()
+		local appearance = schema.kinds.SurfaceAppearance
+		expect(appearance.category):toBe "Surface"
+		expect(appearance.children):toBe "none"
+		for order, key in { "colorMap", "normalMap", "roughnessMap", "metalnessMap" } do
+			expect(appearance.fields[key]):toEqual { type = "string", group = "Maps", order = order }
+		end
+		expect(appearance.fields.color.type):toBe "color"
+		expect(appearance.fields.alphaMode.options):toEqual { "Overlay", "Transparency", "Opaque", "TintMask" }
+		local document = Design.document.new("Probe", schema, "Model")
+		local mesh, surface
+		document, mesh = Design.document.insert(document, schema, document.root.id, "MeshPart")
+		document = Design.document.change(document, schema, mesh, "meshId", { literal = "asset:props.crate" })
+		document = Design.document.change(document, schema, mesh, "fallback", { literal = true })
+		document, surface = Design.document.insert(document, schema, mesh, "SurfaceAppearance")
+		document =
+			Design.document.change(document, schema, surface, "colorMap", { literal = "asset:props.crate.color" })
+		document =
+			Design.document.change(document, schema, surface, "normalMap", { literal = "asset:props.crate.normal" })
+		document = Design.document.change(document, schema, surface, "alphaMode", { literal = "Transparency" })
+		document = Design.document.change(document, schema, surface, "color", { literal = "#E0C090" })
+		local surfaceId: string = surface
+		expect(function()
+			Design.document.change(document, schema, surfaceId, "alphaMode", { literal = "Glass" })
+		end):toThrow "alphaMode must be one of its options"
+		Design.document.validate(document, schema)
+		local needs = Design.assets.needs(document, { meshId = "mesh", colorMap = "texture", normalMap = "texture" })
+		expect(#needs):toBe(3)
+		expect(needs[1].id):toBe "props.crate"
+		expect(needs[2].id):toBe "props.crate.color"
+		expect(needs[2].kind):toBe "texture"
+		expect(needs[2].nodeKind):toBe "SurfaceAppearance"
+		expect(needs[3].field):toBe "normalMap"
+		local source = Design.emit(document, schema)
+		expect(string.find(source, "Design.SurfaceAppearance", 1, true) ~= nil):toBe(true)
+		expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
+	end)
+
 	it("is not loaded by the design module itself", function()
 		expect(string.find(fs.readFileToString "src/design/init.luau", "roblox-3d-library", 1, true)):toBe(nil)
 	end)
