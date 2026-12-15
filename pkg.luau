@@ -3,7 +3,7 @@
 return {
 	package = {
 		name = "voidmeld/compose",
-		version = "0.7.3",
+		version = "0.7.4",
 		files = {
 			"src/**",
 			"authoring/**",
