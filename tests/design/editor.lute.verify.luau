@@ -1190,6 +1190,7 @@ describe("host-neutral design editor", function()
 		document = Design.document.change(document, w.library, motor, "part1", { node = arm })
 		document = Design.document.change(document, w.library, motor, "c0Position", { literal = { 1.5, 0.5, 0 } })
 		document = Design.document.change(document, w.library, motor, "c1Rotation", { literal = { 0, 90, 0 } })
+		document = Design.document.change(document, w.library, arm, "anchored", { literal = false })
 		local editor = DesignEditor.create(w.library, document, w.screen, {
 			runtime = w.runtime,
 			environment = w.environment,
@@ -1203,6 +1204,8 @@ describe("host-neutral design editor", function()
 		expect(built.Name):toBe "RightShoulder"
 		expect(built.Part0):toBe(torso)
 		expect(built.Part1):toBe(upper)
+		expect(upper.Anchored):toBe(false)
+		expect(torso.Anchored):toBe(true)
 		expect(built.C0):toBe(w.values.CFrame.new(1.5, 0.5, 0))
 		expect(built.C1 ~= w.values.CFrame.new(0, 0, 0)):toBe(true)
 		local animated = assert(model:FindFirstChildWhichIsA "AnimationController")
