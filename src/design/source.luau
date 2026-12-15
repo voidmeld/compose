@@ -1127,7 +1127,12 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 					local keyedCall = assert(library.keyed)
 					local field = tabs(depth + 2)
 					table.insert(body, `{inner}{keyedCall} ` .. "{")
-					table.insert(body, `{field}from = {sourceOf(bind.from, depth + 2)},`)
+					local input = Document.input(value, bind.from)
+					local source = sourceOf(bind.from, depth + 2)
+					if input and input.kind == "value" then
+						source = returning("", source, depth + 2)
+					end
+					table.insert(body, `{field}from = {source},`)
 					table.insert(body, `{field}key = {keyFunction(child, bind, depth + 2)},`)
 					table.insert(body, `{field}render = {rowFunction(child, depth + 2, bind.from)},`)
 					table.insert(body, `{inner}},`)

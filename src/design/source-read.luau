@@ -1372,9 +1372,21 @@ function source.parse(code: string, library: Library): Types.Document
 					take "{"
 					take "from"
 					take "="
-					local listValue = assert(value(), "A keyed list reads a list")
-					local list =
-						assert(listValue.input or listValue.item, "A keyed list reads a list input or item field")
+					local list: string
+					if peek() == "function" and peek(2) == ")" then
+						take "function"
+						take "("
+						take ")"
+						take "return"
+						take "props"
+						take "."
+						list = name()
+						take "end"
+					else
+						local listValue = assert(value(), "A keyed list reads a list")
+						list =
+							assert(listValue.input or listValue.item, "A keyed list reads a list input or item field")
+					end
 					take ","
 					take "key"
 					take "="
