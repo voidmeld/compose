@@ -5,6 +5,7 @@ release may change a public contract.
 
 ## Unreleased
 
+- A 3D design child can carry `when`, and a 3D `Model` or other list container can repeat a row child bound to a list input. The 3D library declares `show` and `keyed`, and its `Model`, `Folder`, `Part`, `MeshPart`, `Seat` and `Attachment` builders pass their children to the runtime constructor, so `Design.render` with `bindings` mounts the `Compose.show` and `Compose.keyed` content and a `Model` places parts mounted later at its frame. Before, validation refused `when` and bound children in a 3D document, and live rendering would have handed the directives to the host as nodes, so conditional structure in a live scene needed an `Array` with `rowVariant` cases.
 - A design input can have `type = "node"`, and a `node` field such as a 3D `WeldConstraint`'s `part0` and `part1` can bind it. A document can then weld its parts to a part that the caller supplies, such as the `Head` of a rig loaded at runtime: `Design.render` takes the binding as `{ node = readable }`. Before, `Design.document.validate` refused any input on a node field with `part1 references another node`, so such a weld had to be built by hand. An unbound node input leaves the joint unconnected, and the design editor draws the rest of the design.
 
 ## 0.7.6
