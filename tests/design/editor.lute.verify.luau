@@ -2931,6 +2931,53 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("builds every material option on a 3D part", function()
+		local w = Support.world "3d"
+		local editor = w.mount()
+		editor.session.select(w.first)
+		for _, material in assert(w.library.kinds.Part.fields.material.options) do
+			editor.session.change("material", { literal = material })
+			w.settle()
+			local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
+			expect(tostring(part.Material)):toBe(`Enum.Material.{material}`)
+		end
+		editor.dispose()
+		w.close()
+	end)
+
+	it("builds a 3D seat with the part body, a shape and a disabled flag", function()
+		local w = Support.world "3d"
+		local editor = w.mount()
+		editor.session.select(w.first)
+		expect(editor.session.insert "Seat"):toBe(true)
+		local id = assert(editor.session.selected:peek())
+		editor.session.change("size", { literal = { 3, 1, 2 } })
+		editor.session.change("material", { literal = "Leather" })
+		editor.session.change("color", { literal = "#804020" })
+		editor.session.change("transparency", { literal = 0.25 })
+		editor.session.change("canCollide", { literal = false })
+		editor.session.change("shape", { literal = "Cylinder" })
+		w.settle()
+		local seat = Support.instance(assert(editor.canvas.current().scene).nodes[id])
+		expect(seat.ClassName):toBe "Seat"
+		expect(seat.Disabled):toBe(false)
+		expect(seat.Anchored):toBe(true)
+		expect(seat.CanCollide):toBe(false)
+		expect(seat.Transparency):toBe(0.25)
+		expect(tostring(seat.Material)):toBe "Enum.Material.Leather"
+		expect(tostring(seat.Shape)):toBe "Enum.PartType.Cylinder"
+		expect(tostring(seat.Size)):toBe(tostring(w.values.Vector3.new(3, 1, 2)))
+		expect(tostring(seat.Color)):toBe(tostring(w.values.Color3.fromRGB(128, 64, 32)))
+		editor.session.change("disabled", { literal = true })
+		w.settle()
+		expect(Support.instance(assert(editor.canvas.current().scene).nodes[id]).Disabled):toBe(true)
+		local source = Design.emit(editor.session.document:peek(), w.library)
+		expect(string.find(source, "Design.Seat", 1, true) ~= nil):toBe(true)
+		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		editor.dispose()
+		w.close()
+	end)
+
 	it("loads a design mesh through the environment and applies it after the build", function()
 		local w = Support.world "3d"
 		local applied = 0
