@@ -48,13 +48,14 @@ describe("the 3D design library in the design folder", function()
 			build,
 			"Decal",
 			"Mark",
-			{ image = "texture", transparency = 0.4 },
+			{ image = "texture", transparency = 0.4, parent },
 			{ Parent = parent, child }
 		)
 		expect(mark.kind):toBe "Decal"
 		expect(mark.name):toBe "Mark"
 		expect(mark.props.Parent):toBe(parent)
 		expect(mark.props[1]):toBe(child)
+		expect(mark.props[2]):toBe(parent)
 		expect(mark.props.Texture):toBe "texture"
 		expect(mark.props.Transparency):toBe(0.4)
 		local wedge = Roblox3D.renderLayer(build, "Part", "Roof", { partClass = "WedgePart", transform = parent })

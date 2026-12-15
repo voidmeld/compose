@@ -547,6 +547,7 @@ local function kinds(): { [string]: Design.Kind }
 			enabled = { type = "boolean", group = "Emission", order = 11, default = true },
 		}),
 		Beam = scalar("Effect", {
+			zOffset = field("number", "Appearance", 10),
 			brightness = field("number", "Beam", 1),
 			attachment0 = field("node", "Beam", 1),
 			attachment1 = field("node", "Beam", 2),
@@ -663,6 +664,7 @@ local emitterBindings: Bindings = {
 }
 
 local beamBindings: Bindings = {
+	zOffset = { property = "ZOffset", convert = "number" },
 	brightness = { property = "Brightness", convert = "nonNegative" },
 	width0 = { property = "Width0", convert = "nonNegative" },
 	width1 = { property = "Width1", convert = "nonNegative" },
@@ -1686,6 +1688,7 @@ local function renderLayer<T>(
 	)
 	local props: Compose.Props = if bindings then table.clone(bindings) else {}
 	local aliases = nativeAliases[kind]
+	local childCount = #props
 	local class = kind
 	if kind == "Part" then
 		local selected = fields.partClass
@@ -1706,7 +1709,7 @@ local function renderLayer<T>(
 	end
 	for key, value in fields do
 		if type(key) == "number" then
-			props[key] = value
+			props[childCount + key] = value
 			continue
 		end
 		assert(definition.fields[key], kind .. " has no field " .. key)
