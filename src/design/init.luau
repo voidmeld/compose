@@ -11,12 +11,8 @@ local Source = require "@self/source"
 local Types = require "@self/types"
 local Datatype = require "@self/datatype"
 local Imports = require "@self/imports"
-local Roblox3DLibrary = require "@self/roblox-3d-library"
-local SceneEnvironment = require "@self/environment"
 
 export type Literal = Types.Literal
-export type Sequences = Roblox3DLibrary.Sequences
-export type Environment = SceneEnvironment.Environment
 export type DatatypeComponent = Types.DatatypeComponent
 export type Value = Types.Value
 export type ActionArgument = Types.ActionArgument
@@ -64,8 +60,6 @@ return {
 	session = Session,
 	link = Link,
 	extend = Library.extend,
-	roblox3DLibrary = Roblox3DLibrary.create,
-	roblox3DSchema = Roblox3DLibrary.schema,
 	imports = Imports.extend,
 	emit = Source.emit,
 	parse = Source.parse,

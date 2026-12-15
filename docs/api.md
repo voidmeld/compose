@@ -2288,17 +2288,9 @@ Supplying `bindings`, including an empty table, enables live conditional childre
 
 `extend(library, { kinds, prelude? }) -> Library` adds kinds and deduplicates prelude lines; duplicate kinds refuse.
 
-### `Design.roblox3DLibrary`
+### `design/roblox-3d-library`
 
-`roblox3DLibrary(runtime: Compose.Runtime, environment: Design.Environment, sequences: Design.Sequences?) -> Design.Library`
-
-The same function as [`DesignEditor.roblox3DLibrary`](#designeditorroblox3dlibrary). A game that renders 3D design documents uses these and loads nothing from `design-editor`. `Design.Environment` and `Design.Sequences` are the same types as `DesignEditor.Environment` and `DesignEditor.Sequences`.
-
-### `Design.roblox3DSchema`
-
-`roblox3DSchema() -> Design.Library`
-
-The same function as [`DesignEditor.roblox3DSchema`](#designeditorroblox3dschema). It loads nothing from `design-editor`.
+`require(<compose>/src/design/roblox-3d-library)` returns `{ create, schema }`, the same functions as [`DesignEditor.roblox3DLibrary`](#designeditorroblox3dlibrary) and `DesignEditor.roblox3DSchema`, with the types `Sequences` and `Environment` (from `design/environment`). `create(runtime: Compose.Runtime, environment: Environment, sequences: Sequences?) -> Design.Library` builds the 3D library; `schema() -> Design.Library` builds the schema without a runtime. A game that renders 3D design documents requires this module and loads nothing from `design-editor`. The `design` module does not load it, so games that never render 3D pay nothing for it.
 
 ### `Design.imports`
 

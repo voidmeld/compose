@@ -5,7 +5,7 @@ release may change a public contract.
 
 ## Unreleased
 
-- `Design.roblox3DLibrary` and `Design.roblox3DSchema` are the 3D design library and its schema, with the types `Design.Environment` and `Design.Sequences`. A game that renders 3D design documents no longer loads anything from `design-editor`. `DesignEditor.roblox3DLibrary`, `DesignEditor.roblox3DSchema` and the `design-editor/roblox-3d-library` module path still work and return the same functions.
+- The 3D design library and its schema live at `design/roblox-3d-library` (`{ create, schema }`, with `Sequences` and `design/environment`). A game that renders 3D design documents requires it and loads nothing from `design-editor`; the `design` module does not load it. `DesignEditor.roblox3DLibrary` and `DesignEditor.roblox3DSchema` keep working.
 
 ## 0.7.3
 
