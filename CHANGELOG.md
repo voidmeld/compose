@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.7.2
+
+- A shared frame keeps its own list of listeners and its own place in it. Before, when a frame listener yielded, such as a mesh loading in a running game, a later frame could run and compact the shared list underneath the suspended frame. The suspended frame then skipped live listeners or read missing ones and raised errors while disposing owners.
+
 ## 0.7.1
 
 - A 3D `Part` and `MeshPart` take `anchored`, default `true`. A rig's limbs set it to `false` so their `Motor6D` joints can move them.

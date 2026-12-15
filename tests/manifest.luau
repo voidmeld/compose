@@ -31,6 +31,7 @@ return table.freeze {
 	"tests/examples/examples.verify.luau",
 	"tests/geometry/geometry.verify.luau",
 	"tests/lifecycle/context.verify.luau",
+	"tests/lifecycle/frames.verify.luau",
 	"tests/lifecycle/handles.verify.luau",
 	"tests/lifecycle/inspect.verify.luau",
 	"tests/lifecycle/keyed-cache.verify.luau",
