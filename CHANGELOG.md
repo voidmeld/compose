@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.0
+
 - `src` now holds only `core`, `roblox` and `design`. Paths that moved:
   - `src/design-editor` is now `design-editor` (Lute: `@compose/design-editor`). A Studio authoring project mounts it beside `src`; see [Design editor](docs/design-editor.md#vendor-the-module-tree).
   - `src/test-scene` is now `test-scene` (Lute: `@compose/test-scene`).
