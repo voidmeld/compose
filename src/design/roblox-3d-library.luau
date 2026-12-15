@@ -1435,7 +1435,21 @@ local function create(
 				pcall(ui.set, part, "TextureID", texture)
 			end)
 			bind(part, props, meshBindings)
-			body(part, props)
+			local surface = props
+			if load and props.meshId then
+				local transparency = props.transparency
+				surface = table.clone(props)
+				surface.transparency = {
+					readable = Compose.formula(function(use: Compose.Use): Design.Literal?
+						if use(status) == "loading" then
+							return 1
+						end
+						local live = if transparency then transparency.readable else nil
+						return if live then use(live) elseif transparency then transparency.literal else 0
+					end),
+				}
+			end
+			body(part, surface)
 			if block then
 				local fallback = block
 				paint(fallback, props)
