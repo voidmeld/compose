@@ -154,6 +154,7 @@ export type DesignValues = {
 	cframe: (components: { number }) -> unknown,
 	raycastParams: (include: boolean, nodes: { unknown }) -> unknown,
 	mesh: ((uri: string) -> unknown)?,
+	surfaceAppearance: ((maps: { [string]: string }) -> unknown)?,
 }
 
 local function designEnvironment(read: (unknown, string) -> unknown)
@@ -203,6 +204,13 @@ local function designEnvironment(read: (unknown, string) -> unknown)
 		mesh = function(uri: string): unknown
 			local made = invoke(read, dataModel:GetService "AssetService", "CreateMeshPartAsync", contents.fromUri(uri))
 			return made
+		end,
+		surfaceAppearance = function(maps: { [string]: string }): unknown
+			local content: { [string]: unknown } = {}
+			for key, uri in maps do
+				content[key] = contents.fromUri(uri)
+			end
+			return invoke(read, dataModel:GetService "AssetService", "CreateSurfaceAppearanceAsync", content)
 		end,
 	}
 	return {

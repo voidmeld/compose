@@ -11,6 +11,7 @@ export type Values = {
 	cframe: (components: { number }) -> unknown,
 	raycastParams: (include: boolean, instances: { unknown }) -> unknown,
 	mesh: ((uri: string) -> unknown)?,
+	surfaceAppearance: ((maps: { [string]: string }) -> unknown)?,
 }
 
 export type Environment = {
