@@ -763,31 +763,26 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		if #keys == 0 then
 			return "{}"
 		end
-		local prefixes: { string } = {}
-		for index, key in keys do
-			prefixes[index] = prefix(key, index)
-		end
-		local flat: { string } = {}
+		local fields: { string } = {}
+		local indent = tabs(depth + 1)
 		local fits = true
 		for index, key in keys do
-			local piece = layout(current[key], depth, 0)
-			if string.find(piece, "\n", 1, true) then
+			local label = prefix(key, index)
+			local width = (depth + 1) * 4 + #label + 1
+			fields[index] = label .. layout(current[key], depth + 1, width)
+			if string.find(fields[index], "\n", 1, true) then
 				fits = false
-				break
 			end
-			flat[index] = prefixes[index] .. piece
 		end
 		if fits then
-			local single = "{ " .. table.concat(flat, ", ") .. " }"
+			local single = "{ " .. table.concat(fields, ", ") .. " }"
 			if used + #single <= WIDTH then
 				return single
 			end
 		end
 		local lines = { "{" }
-		for index, key in keys do
-			local prefix = prefixes[index]
-			local width = (depth + 1) * 4 + #prefix + 1
-			table.insert(lines, `{tabs(depth + 1)}{prefix}{layout(current[key], depth + 1, width)},`)
+		for _, field in fields do
+			table.insert(lines, indent .. field .. ",")
 		end
 		table.insert(lines, tabs(depth) .. "}")
 		return table.concat(lines, "\n")
@@ -1132,7 +1127,12 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 					local keyedCall = assert(library.keyed)
 					local field = tabs(depth + 2)
 					table.insert(body, `{inner}{keyedCall} ` .. "{")
-					table.insert(body, `{field}from = {sourceOf(bind.from, depth + 2)},`)
+					local input = Document.input(value, bind.from)
+					local source = sourceOf(bind.from, depth + 2)
+					if input and input.kind == "value" then
+						source = returning("", source, depth + 2)
+					end
+					table.insert(body, `{field}from = {source},`)
 					table.insert(body, `{field}key = {keyFunction(child, bind, depth + 2)},`)
 					table.insert(body, `{field}render = {rowFunction(child, depth + 2, bind.from)},`)
 					table.insert(body, `{inner}},`)

@@ -25,8 +25,9 @@ local library: Design.Library = {
 		"type Row = { id: string }",
 		"type Page = { id: string, rows: { Row } }",
 		"type Dimension = { x: number, y: number }",
+		"type Child = Target | Core.Directive | (() -> Target)",
 		"type Controls = {",
-		"\tBox: (string) -> ({ [number]: (Target | (() -> Target))?, Size: Core.Input<Dimension>? }) -> Target,",
+		"\tBox: (string) -> ({ [number]: Child?, Size: Core.Input<Dimension>? }) -> Target,",
 		"\tButton: (string) -> ({ label: Core.Input<string> }) -> Target,",
 		"\tNotice: (string) -> ({ text: Core.Input<string> }) -> Target,",
 		"\tBook: (string) -> ({ pages: { PageRecord } }) -> Target,",
@@ -1370,6 +1371,69 @@ assert(calls == 1)
 		expect(function()
 			Design.document.validate(bad, typed)
 		end):toThrow()
+	end)
+
+	it("passes a plain list to keyed through a readable body", function()
+		local typed = table.clone(library)
+		typed.keyed = "Core.keyed"
+		local value = Design.document.setContract(Design.document.new("List", typed, "Box"), typed, {
+			inputs = {
+				{
+					id = "items",
+					kind = "value",
+					type = "list",
+					fields = { { id = "id", type = "string" } },
+					required = true,
+				},
+			},
+			outputs = {},
+		})
+		value = Design.document.insert(value, typed, "n1", "Box")
+		value = Design.document.bind(value, typed, "n1", { from = "items", key = "id" })
+		for _, named in { false, true } do
+			local options: Design.EmitOptions = { rowFunctions = named }
+			local code = Design.emit(value, typed, options)
+			expect(string.find(code, "from = function()", 1, true) ~= nil):toBe(true)
+			expect(Design.emit(Design.parse(code, typed), typed, options)):toBe(code)
+			canonical(code)
+			analyze(code)
+		end
+	end)
+
+	it("emits one named row for a list inside a page factory", function()
+		local value = Design.document.setContract(Design.document.new("Catalog", library, "Book"), library, {
+			inputs = {
+				{
+					id = "items",
+					kind = "readable",
+					type = "list",
+					fields = { { id = "id", type = "string" } },
+					required = true,
+				},
+			},
+			outputs = {},
+		})
+		value.root.children = {
+			{
+				id = "n2",
+				name = "Content",
+				kind = "Rows",
+				props = {},
+				bind = { from = "items", key = "id" },
+				children = { { id = "n3", name = "Entry", kind = "Box", props = {}, children = {} } },
+			},
+		}
+		value.nextId = 4
+		value = Design.document.change(value, library, "n1", "pages", {
+			literal = { { label = "Entries", content = { ["$template"] = "n2" } } },
+		})
+		local options: Design.EmitOptions = { rowFunctions = true }
+		local code = Design.emit(value, library, options)
+		local _, count = string.gsub(code, "local function EntryRow", "")
+		expect(count):toBe(1)
+		expect(Design.emit(Design.parse(code, library), library, options)):toBe(code)
+		canonical(code)
+		analyze(code)
 	end)
 
 	it("strictly types input labels beside document owned page factories", function()
