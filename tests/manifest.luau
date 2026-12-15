@@ -99,5 +99,6 @@ return table.freeze {
 	"tests/tools/readable-types.lute.verify.luau",
 	"tests/tools/required-surface.lute.verify.luau",
 	"tests/tools/retained-performance.lute.verify.luau",
+	"tests/tools/runtime-mount.lute.verify.luau",
 	"tests/tools/temporary-directory.lute.verify.luau",
 }

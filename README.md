@@ -102,7 +102,8 @@ return { luau = { aliases = { compose = "./.lpm/compose@<commit>" } } }
 ```
 
 Then require the public roots, such as `@compose/src/core`. For Rojo, mount
-`.lpm/compose@<commit>/src/...` or use the shipped `default.project.json`. The
+`.lpm/compose@<commit>/src/...` or use the shipped `default.project.json`. To mount `src`
+whole without its lint rule and test scene, see [Mount only the runtime](docs/roblox.md#mount-only-the-runtime). The
 [Compose skill](.agents/skills/compose/SKILL.md) describes adopting it in a repository.
 
 ## Documentation
