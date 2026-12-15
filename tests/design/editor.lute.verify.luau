@@ -2945,6 +2945,32 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("applies effect and post-processing fields to native preview nodes", function()
+		local w = Support.world "3d"
+		local editor = w.mount()
+		for _, row in
+			{
+				{ "Highlight", "fillTransparency", "FillTransparency" },
+				{ "Trail", "lifetime", "Lifetime" },
+				{ "ColorCorrectionEffect", "saturation", "Saturation" },
+				{ "BloomEffect", "threshold", "Threshold" },
+				{ "Atmosphere", "density", "Density" },
+				{ "ParticleEmitter", "brightness", "Brightness" },
+			}
+		do
+			editor.session.select(w.first)
+			expect(editor.session.insert(row[1])):toBe(true)
+			editor.session.change(row[2], { literal = 0.5 })
+			w.settle()
+			local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
+			local node = assert(part:FindFirstChildWhichIsA(row[1]))
+			expect(node.ClassName):toBe(row[1])
+			expect(node[row[3]]):toBe(0.5)
+		end
+		editor.dispose()
+		w.close()
+	end)
+
 	it("builds a 3D seat with the part body, a shape and a disabled flag", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
