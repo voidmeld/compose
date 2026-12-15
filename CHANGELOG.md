@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.4
+
+- Hide the empty mesh part while a mesh loads. An optional fallback block remains visible during loading.
+
 ## 0.8.3
 
 - Design emits each named row factory once inside page records. Repeated children can now read a plain list input through the generated keyed binding.

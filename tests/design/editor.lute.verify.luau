@@ -3026,6 +3026,60 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("hides the empty mesh while loading and restores authored transparency on success", function()
+		local w = Support.world "3d"
+		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown) end)
+		local editor: DesignEditor.Editor
+		local id = ""
+		local during: unknown = nil
+		w.environment.values.mesh = function(_uri: string): unknown
+			local part = Support.instance(assert(editor.canvas.current().scene).nodes[id])
+			during = part.Transparency
+			return w.env.createInstance "MeshPart"
+		end
+		editor = w.mount()
+		editor.session.select(w.first)
+		expect(editor.session.insert "MeshPart"):toBe(true)
+		id = assert(editor.session.selected:peek())
+		editor.session.change("transparency", { literal = 0.25 })
+		editor.session.change("meshId", { literal = "generated-mesh" })
+		w.settle()
+		expect(during):toBe(1)
+		local part = Support.instance(assert(editor.canvas.current().scene).nodes[id])
+		expect(part.Transparency):toBe(0.25)
+		editor.dispose()
+		w.close()
+	end)
+
+	it("uses the latest live transparency after a mesh loads", function()
+		local w = Support.world "3d"
+		local fade = Compose.cell<<Design.Literal?>>(0.2)
+		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown) end)
+		w.environment.values.mesh = function(_uri: string): unknown
+			fade:set(0.6)
+			return w.env.createInstance "MeshPart"
+		end
+		local document = Design.document.setContract(w.document, w.library, {
+			inputs = { { id = "fade", kind = "readable", type = "number" } },
+			outputs = {},
+		})
+		local id
+		document, id = Design.document.insert(document, w.library, document.root.id, "MeshPart")
+		document = Design.document.change(document, w.library, id, "transparency", { input = "fade" })
+		document = Design.document.change(document, w.library, id, "meshId", { literal = "generated-mesh" })
+		local stop, mounted = w.runtime.mount(function(): Compose.Node
+			return Support.node(Design.render(document, w.library, { bindings = { fade = { readable = fade } } }))
+		end, w.screen)
+		w.settle()
+		local part = assert(Support.instance(mounted):FindFirstChildWhichIsA "MeshPart")
+		expect(part.Transparency):toBe(0.6)
+		fade:set(0.3)
+		w.settle()
+		expect(part.Transparency):toBe(0.3)
+		stop()
+		w.close()
+	end)
+
 	it("keeps a design texture on a mesh part after its mesh loads", function()
 		local w = Support.world "3d"
 		w.env.fake("MeshPart.ApplyMesh", function(object: unknown, _source: unknown)
@@ -3080,12 +3134,14 @@ describe("host-neutral design editor", function()
 		w.settle()
 		expect(seen[#seen]):toEqual { "loading", true }
 		expect(built():GetAttribute "MeshStatus"):toBe "ready"
+		expect(built().Transparency):toBe(0)
 		expect(built():FindFirstChild "Fallback"):toBeNil()
 		failing = true
 		editor.session.change("meshId", { literal = "missing-mesh" })
 		w.settle()
 		local part = built()
 		expect(part:GetAttribute "MeshStatus"):toBe "fallback"
+		expect(part.Transparency):toBe(0)
 		local block = assert(part:FindFirstChild "Fallback")
 		expect(block.ClassName):toBe "Part"
 		expect(tostring(block.Size)):toBe(tostring(w.values.Vector3.new(2, 3, 4)))
