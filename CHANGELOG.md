@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+- The design editor draws a design whose required slot input or node-selecting input nothing binds. An unbound required slot input shows a placeholder labelled with its input ID, and an unbound `nodeFrom` input selects its first shown candidate when its preview names none. Before, the stage raised `A required slot child needs a factory` or `Node reference is not captured` and drew nothing. Rendering outside the editor is unchanged.
+
 ## 0.7.2
 
 - A shared frame keeps its own list of listeners and its own place in it. Before, when a frame listener yielded, such as a mesh loading in a running game, a later frame could run and compact the shared list underneath the suspended frame. The suspended frame then skipped live listeners or read missing ones and raised errors while disposing owners.

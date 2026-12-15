@@ -262,6 +262,14 @@ plain value of a sample readable or row source; changing that sample rebuilds th
 Readable and cell inputs keep their reactive bindings. The same rules apply to 2D and 3D
 stages, device frames and draft comparisons.
 
+The editor previews inputs that no binding, `inputs` entry, `slots` factory or `slotSamples`
+factory supplies. Such a required slot input renders a placeholder named
+`SlotPlaceholder_<input>`: a translucent frame labelled with the input ID in UI stages, or a
+translucent 4-stud part in 3D stages. Such a text input that selects a node through
+`nodeFrom` uses its `preview` when that names a shown candidate; otherwise it selects the first
+shown candidate. The rest of the design then draws. Placeholders exist only in the editor; they
+do not change the session document, source link, undo history or `Design.render`.
+
 The **Actual size** control sets the current UI frame to one logical pixel per host GUI pixel. Each device
 remembers this mode across device switches, grid changes and editor resizing. **Fit size** returns that
 frame to fitting the available room. Fit clears the mode on visible frames; a zoom clears it on the
