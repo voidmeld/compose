@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+- `Design.roblox3DLibrary` and `Design.roblox3DSchema` are the 3D design library and its schema, with the types `Design.Environment` and `Design.Sequences`. A game that renders 3D design documents no longer loads anything from `design-editor`. `DesignEditor.roblox3DLibrary`, `DesignEditor.roblox3DSchema` and the `design-editor/roblox-3d-library` module path still work and return the same functions.
+
 ## 0.7.3
 
 - The design editor draws a design whose required slot input or node-selecting input nothing binds. An unbound required slot input shows a placeholder labelled with its input ID, and an unbound `nodeFrom` input selects its first shown candidate when its preview names none. Before, the stage raised `A required slot child needs a factory` or `Node reference is not captured` and drew nothing. Rendering outside the editor is unchanged.

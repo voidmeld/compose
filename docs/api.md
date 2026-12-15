@@ -2288,6 +2288,18 @@ Supplying `bindings`, including an empty table, enables live conditional childre
 
 `extend(library, { kinds, prelude? }) -> Library` adds kinds and deduplicates prelude lines; duplicate kinds refuse.
 
+### `Design.roblox3DLibrary`
+
+`roblox3DLibrary(runtime: Compose.Runtime, environment: Design.Environment, sequences: Design.Sequences?) -> Design.Library`
+
+The same function as [`DesignEditor.roblox3DLibrary`](#designeditorroblox3dlibrary). A game that renders 3D design documents uses these and loads nothing from `design-editor`. `Design.Environment` and `Design.Sequences` are the same types as `DesignEditor.Environment` and `DesignEditor.Sequences`.
+
+### `Design.roblox3DSchema`
+
+`roblox3DSchema() -> Design.Library`
+
+The same function as [`DesignEditor.roblox3DSchema`](#designeditorroblox3dschema). It loads nothing from `design-editor`.
+
 ### `Design.imports`
 
 `imports(base, { [kindName]: Import }) -> Library` adds reusable Design kinds. An `Import` supplies `source: Compose.ReadOnlyValue<string>`, `call`, optional `library` (defaults to `base`), `prelude` and `save(expected, generated) -> boolean`. `call` names a component with the standard `(controls, Props)` signature; its require belongs in `prelude`. Each source must parse independently and bind its root name to a required string value input. Other inputs become fields, slot inputs become named content fields, and outputs become event fields. Value/readable/cell input bindings retain their declared types and input kinds; a cell can supply a readable. Prepare reactive values in the caller.
