@@ -5,6 +5,11 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.2
+
+- Render native 3D layers with a supplied constructor and bindings. Design documents now support lighting, viewport rigs, effects and weld offsets.
+- Plain property bindings with one listener write directly again. Mapped bindings still apply their transform and check the live property before skipping a repeated value.
+
 ## 0.8.1
 
 - A row function whose variants build different kinds declares the library's return type, so strict analysis accepts it.
