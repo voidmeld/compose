@@ -196,6 +196,6 @@ A complete host must also release descendants and support repeated cleanup safel
 
 ## Testing a host
 
-Use [`src/test-scene`](../src/test-scene) as a reference.
+Use [`test-scene`](../test-scene) as a reference.
 Adapt the [runtime tests](../tests/runtime) and [lifecycle tests](../tests/lifecycle) to your host.
 Start with failures. `test.failNext(operation)` shows how to test error reporting and cleanup.

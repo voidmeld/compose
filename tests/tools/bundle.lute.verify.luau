@@ -3,7 +3,7 @@
 local Compose = require "../../src/core"
 local Test = require "../harness"
 local Support = require "../support"
-local TestScene = require "../../src/test-scene"
+local TestScene = require "../../test-scene"
 local fs = require "@std/fs"
 local luau = require "@lute/luau"
 local process = require "@lute/process"

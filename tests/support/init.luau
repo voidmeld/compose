@@ -1,7 +1,7 @@
 --!strict
 local Compose = require "../src/core"
-local RobloxEmulator = require "../src/test-scene/roblox"
-local TestScene = require "../src/test-scene"
+local RobloxEmulator = require "../test-scene/roblox"
+local TestScene = require "../test-scene"
 local VerifyRoblox = require "@verify/src/roblox"
 local Records = require "../tools/lib/records"
 local ReactiveNodes = require "../src/core/reactive/node"

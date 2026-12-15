@@ -8,14 +8,15 @@ local Walk = require "@verify/src/checks/walk"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local MOUNTED = "packages/facet/vendor/compose"
+local MOUNTED = ".lpm/compose/src"
 
 local function documented(): string
 	local guide = fs.readFileToString "docs/roblox.md"
-	return assert(
-		string.match(guide, "### Mount only the runtime.-```json\n(.-)\n```"),
-		"docs/roblox.md shows the runtime mount project"
+	local project = assert(
+		string.match(guide, "### Mount `src`.-```json\n(.-)\n```"),
+		"docs/roblox.md shows the project that mounts src"
 	)
+	return (string.gsub(project, "%.lpm/compose@<tag>/src", MOUNTED))
 end
 
 local function sourcemap(project: string): string
@@ -36,36 +37,26 @@ local function sourcemap(project: string): string
 	end)
 end
 
-local function mounted(map: string): { [string]: true }
-	local found: { [string]: true } = {}
-	for name in string.gmatch(map, MOUNTED .. '/([^/"]+)') do
-		found[name] = true
-	end
-	return found
-end
-
-describe("the documented runtime mount", function()
-	it("leaves only the runtime surfaces of src in a place", function()
+describe("the documented mount of src", function()
+	it("puts only the runtime surfaces in a place", function()
 		local map = sourcemap(documented())
-		expect(mounted(map)):toEqual { core = true, roblox = true, design = true, ["design-editor"] = true }
-		expect(string.find(map, '"name":"checks"', 1, true)):toBeNil()
-		expect(string.find(map, '"name":"test-scene"', 1, true)):toBeNil()
+		local found: { [string]: true } = {}
+		for name in string.gmatch(map, '%.lpm/compose/src/([^/"]+)') do
+			found[name] = true
+		end
+		expect(found):toEqual { core = true, roblox = true, design = true, ["design-editor"] = true }
+		for _, name in { "checks", "test-scene", "lint-rules" } do
+			expect(string.find(map, `"name":"{name}"`, 1, true)):toBeNil()
+		end
 		expect(string.find(map, MOUNTED .. "/core/init.luau", 1, true) ~= nil):toBe(true)
 	end)
 
-	it("ships the lint rule and test scene when the project ignores nothing", function()
-		local project = string.gsub(documented(), '"globIgnorePaths": %b[],%s*', "")
-		local map = sourcemap(project)
-		expect(mounted(map).checks):toBe(true)
-		expect(mounted(map)["test-scene"]):toBe(true)
-	end)
-
-	it("keeps the test scene module when the project ignores only the folder contents", function()
-		local project = string.gsub(documented(), '%s*"[^"]*/checks",', "")
-		project = string.gsub(project, '%s*"[^"]*/test%-scene",', "")
-		local map = sourcemap(project)
-		expect(string.find(map, '"name":"test-scene"', 1, true) ~= nil):toBe(true)
-		expect(string.find(map, MOUNTED .. "/test-scene/roblox.luau", 1, true)):toBeNil()
+	it("keeps the test scene and the lint rule beside src", function()
+		expect(fs.exists "src/test-scene"):toBe(false)
+		expect(fs.exists "src/checks"):toBe(false)
+		expect(fs.exists "test-scene/init.luau"):toBe(true)
+		expect(fs.exists "test-scene/roblox.luau"):toBe(true)
+		expect(fs.exists "checks/lint-rules/compose_boundaries.luau"):toBe(true)
 	end)
 end)
 

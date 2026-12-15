@@ -1,8 +1,8 @@
 --!strict
 
-local Compose = require "../core"
-local ComposeRoblox = require "../roblox"
-local Dynamic = require "../core/dynamic"
+local Compose = require "../src/core"
+local ComposeRoblox = require "../src/roblox"
+local Dynamic = require "../src/core/dynamic"
 
 export type Operation =
 	"createNode"

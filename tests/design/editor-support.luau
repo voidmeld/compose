@@ -5,7 +5,7 @@ local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
 local Design = require "../../src/design"
 local Editor = require "../../src/design-editor"
-local Emulator = require "../../src/test-scene/roblox"
+local Emulator = require "../../test-scene/roblox"
 local VerifyRoblox = require "@verify/src/roblox"
 local Lute = require "@verify/src/lute"
 

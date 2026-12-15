@@ -11,7 +11,7 @@ This page owns the public signatures, the return values and the failure behavior
 | Change scene structure | [Structure](#structure) |
 | Share resources and animate values | [Context](#context) |
 | Diagnose work and retention | [Diagnostics](#diagnostics) |
-| Test without an engine | [Test hosts](#srctest-scene) |
+| Test without an engine | [Test hosts](#test-scene) |
 | Use Roblox | [Roblox adapter](#srcroblox) |
 | Generate build artifacts | [Authoring](#authoring-project-trees) |
 | Author visual documents | [Design](#design) |
@@ -20,8 +20,8 @@ This page owns the public signatures, the return values and the failure behavior
 The examples assume this setup:
 
 ```luau
-local Compose = require(path.to.compose.core)
-local TestScene = require(path.to.compose["test-scene"])
+local Compose = require "@compose/src/core"
+local TestScene = require "@compose/test-scene"
 
 local test = TestScene.create()
 local runtime = Compose.createRuntime(test.adapter)
@@ -1848,7 +1848,7 @@ Returns how many top-level mounts are not yet disposed. A test that asserts this
 
 ---
 
-## `src/test-scene`
+## `test-scene`
 
 ### `TestScene.create`
 
@@ -1881,7 +1881,7 @@ It makes the next `setAttribute` *report* a refusal and not raise, because that 
 
 `create(environment, engine) -> Emulator`
 
-Connects a [Verify Roblox test environment](https://github.com/voidmeld/verify/blob/main/docs/api.md) to the real Roblox adapter, from `src/test-scene/roblox`.
+Connects a [Verify Roblox test environment](https://github.com/voidmeld/verify/blob/main/docs/api.md) to the real Roblox adapter, from `test-scene/roblox`.
 Verify owns the simulated engine: Instances, classes, signals, virtual time, disposal accounting and unsupported-member errors.
 Compose adds operation logging and failure injection.
 Pass the environment and `Verify.environmentEngine(environment)`. Verify supplies datatype conversion without wrapping objects or signals.
@@ -2469,6 +2469,6 @@ and any foreign-call exemptions. Findings include their source lines.
 
 ## Optional consumer lint
 
-Register `src/checks/lint-rules/compose_boundaries.luau` under the installed package in Lute's `rulepaths` to enforce a shared presentation root and document-authored scenes. Scope the rule to presentation code. Keep the runtime bootstrap, document builders, editor and simulation clocks outside that scope.
+Register `checks/lint-rules/compose_boundaries.luau` under the installed package in Lute's `rulepaths` to enforce a shared presentation root and document-authored scenes. Scope the rule to presentation code. Keep the runtime bootstrap, document builders, editor and simulation clocks outside that scope.
 
 The rule flags common runtime and root creation calls, direct frame and tween APIs and references to UI or world constructors through `Instance.new`, `runtime.create` and host tables. Use the existing root, `runtime.scheduler`, `runtime.motion` and `Design.document.render`. A policy wrapper can group findings by `category` (`root`, `frame`, `tween`, `UI`, `3D`) and path. Static spelling checks cannot count live roots or resolve computed class names.

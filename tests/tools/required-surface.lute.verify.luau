@@ -17,7 +17,7 @@ local function fixture(body: (string) -> number): number
 				"tools",
 				"docs",
 				"src/core",
-				"src/test-scene",
+				"test-scene",
 				"src/roblox",
 				"src/design",
 				"src/design-editor",
@@ -39,11 +39,11 @@ local function fixture(body: (string) -> number): number
 		for _, path in
 			{
 				"src/core/init",
-				"src/test-scene/init",
+				"test-scene/init",
 				"src/roblox/init",
 				"src/design/init",
 				"src/design-editor/init",
-				"src/test-scene/roblox",
+				"test-scene/roblox",
 				"authoring/init",
 			}
 		do

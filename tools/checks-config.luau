@@ -63,7 +63,17 @@ local config: {
 			justifiedSuffixes = { ".sh" },
 		},
 		comments = {
-			roots = { "authoring", "bench", "examples", "src", "tests", "tools", "verification" },
+			roots = {
+				"authoring",
+				"bench",
+				"checks",
+				"examples",
+				"src",
+				"test-scene",
+				"tests",
+				"tools",
+				"verification",
+			},
 			files = { "pkg.luau", "pkg.lock.luau", ".config.luau", "lint.config.luau" },
 			configFiles = { ".styluaignore", "rokit.toml", "stylua.toml" },
 			allowed = { "^%-%-![A-Za-z]+", "^%-%-# selene" },
@@ -86,9 +96,9 @@ local config: {
 				},
 				{
 					prefix = "TestScene",
-					entry = "src/test-scene/init.luau",
+					entry = "test-scene/init.luau",
 					load = function(): unknown
-						return require "../src/test-scene"
+						return require "../test-scene"
 					end,
 				},
 				{
@@ -114,9 +124,9 @@ local config: {
 				},
 				{
 					prefix = "RobloxEmulator",
-					entry = "src/test-scene/roblox.luau",
+					entry = "test-scene/roblox.luau",
 					load = function(): unknown
-						return require "../src/test-scene/roblox"
+						return require "../test-scene/roblox"
 					end,
 				},
 				{

@@ -1,7 +1,7 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../src/test-scene"
+local TestScene = require "../test-scene"
 
 type Member = { id: number, name: string, pose: number, fade: number, tint: number }
 

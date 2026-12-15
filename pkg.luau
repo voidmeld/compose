@@ -7,6 +7,8 @@ return {
 		files = {
 			"src/**",
 			"authoring/**",
+			"checks/**",
+			"test-scene/**",
 			"docs/**",
 			"/.agents/skills/compose/**",
 			"/default.project.json",
@@ -22,8 +24,8 @@ return {
 			exports = {
 				Compose = "src/core",
 				ComposeRoblox = "src/roblox",
-				TestScene = "src/test-scene",
-				RobloxEmulator = "src/test-scene/roblox.luau",
+				TestScene = "test-scene",
+				RobloxEmulator = "test-scene/roblox.luau",
 				Design = "src/design",
 				DesignEditor = "src/design-editor",
 				Author = "authoring",

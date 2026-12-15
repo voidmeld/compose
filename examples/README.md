@@ -25,10 +25,10 @@ lute run tools/gate.luau --file tests/examples/examples.verify.luau
 | [`root-scope.luau`](root-scope.luau) | Explicit ownership at an entry point: a long-lived process root and a scoped boot-job root. |
 | [`roblox-emulator.luau`](roblox-emulator.luau) | The Instance-shaped emulator. A component reaches an instance through a ref, calls methods on it, loads an animation track and unwinds a failed mount, all with no Roblox present. |
 
-All examples except the last use [`../src/test-scene`](../src/test-scene). Its nodes are frozen empty tables without members.
+All examples except the last use [`../test-scene`](../test-scene). Its nodes are frozen empty tables without members.
 These examples use only the host protocol. They can target [`../src/roblox`](../src/roblox) if you change the adapter of the runtime.
 
-`roblox-emulator.luau` uses [`../src/test-scene/roblox.luau`](../src/test-scene/roblox.luau).
+`roblox-emulator.luau` uses [`../test-scene/roblox.luau`](../test-scene/roblox.luau).
 Its nodes have Instance-style properties and methods. The component calls those methods through a ref without running Roblox.
 
 ```luau

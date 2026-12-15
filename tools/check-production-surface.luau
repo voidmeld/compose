@@ -9,7 +9,8 @@ local walk = require "@verify/src/checks/walk"
 local OUT = "build/production"
 local PROJECT = "default.project.json"
 
-local EXCLUDED_ROOTS = { ".lute", ".lpm", "vendor", "tests", "bench", "verification", "examples" }
+local EXCLUDED_ROOTS =
+	{ ".lute", ".lpm", "vendor", "tests", "bench", "verification", "examples", "checks", "test-scene" }
 
 type Artefact = {
 	name: string,

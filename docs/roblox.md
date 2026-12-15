@@ -159,7 +159,7 @@ engines that own a checked instance registry. The native engine registers its cr
 for direct access; borrowed references retain checked dynamic access. Engines without these
 capabilities use the checked member boundary.
 Tests can run the real adapter without Roblox.
-[The Roblox tests](../tests/roblox) connect it through [`src/test-scene/roblox.luau`](../src/test-scene/roblox.luau).
+[The Roblox tests](../tests/roblox) connect it through [`test-scene/roblox.luau`](../test-scene/roblox.luau).
 They check event classification, default sampling, connection release and frame animation.
 
 ## The simulated engine
@@ -217,42 +217,28 @@ It excludes the test host from the production artifact.
 rojo serve default.project.json
 ```
 
-### Mount only the runtime
+### Mount `src`
 
-`src` also holds two development modules that a game never requires: the Lute lint rule at
-`src/checks/lint-rules/compose_boundaries.luau` and the headless test scene at `src/test-scene`.
-Lute tools keep requiring them at those paths. A game that mounts `src` with one `$path` leaves them
-out of its place with `globIgnorePaths`. Ignore each folder and its contents; `**` alone leaves the
-test scene's `init.luau` and an empty `checks` folder in the place.
-
-This project mounts Facet from `packages/facet`, which carries Compose's `src` at `vendor/compose`:
+`src` holds only the runtime: `core`, `roblox`, `design` and `design-editor`. A game mounts it
+with one `$path` and ships nothing else. The headless test scene at `test-scene` and the Lute lint
+rule at `checks/lint-rules/compose_boundaries.luau` sit beside `src`, so a place never contains
+them. Lute tools require them from the installed package.
 
 ```json
 {
   "name": "game",
-  "globIgnorePaths": [
-    "packages/facet/vendor/compose/checks",
-    "packages/facet/vendor/compose/checks/**",
-    "packages/facet/vendor/compose/test-scene",
-    "packages/facet/vendor/compose/test-scene/**"
-  ],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "Packages": {
-        "$className": "Folder",
-        "Facet": { "$path": "packages/facet" }
-      }
+      "Compose": { "$path": ".lpm/compose@<tag>/src" }
     }
   }
 }
 ```
 
-`globIgnorePaths` is relative to the project file. For another mount, such as
-`.lpm/compose@<tag>/src`, replace `packages/facet/vendor/compose` with the folder that the project
-mounts. `rojo sourcemap --include-non-scripts` then lists only `core`, `roblox`, `design` and
-`design-editor` under that folder. A project that mounts Compose directly can instead mount the
-package's `default.project.json` with `"$path"`.
+`rojo sourcemap --include-non-scripts` on this project lists only those four folders under
+`Compose`. A package that copies Compose's `src` into its own tree, such as Facet at
+`vendor/compose`, carries only those folders.
 
 Compose uses string requires such as `require("./sibling")` and `require("@self/child")`.
 It requires no aliases or fixed DataModel position.

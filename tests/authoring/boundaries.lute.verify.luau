@@ -1,7 +1,7 @@
 --!strict
 
 local parser = require "@std/syntax/parser"
-local Rule = require "../../src/checks/lint-rules/compose_boundaries"
+local Rule = require "../../checks/lint-rules/compose_boundaries"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
