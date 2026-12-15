@@ -1372,6 +1372,42 @@ assert(calls == 1)
 		end):toThrow()
 	end)
 
+	it("emits one named row for a list inside a page factory", function()
+		local value = Design.document.setContract(Design.document.new("Catalog", library, "Book"), library, {
+			inputs = {
+				{
+					id = "items",
+					kind = "readable",
+					type = "list",
+					fields = { { id = "id", type = "string" } },
+					required = true,
+				},
+			},
+			outputs = {},
+		})
+		value.root.children = {
+			{
+				id = "n2",
+				name = "Content",
+				kind = "Rows",
+				props = {},
+				bind = { from = "items", key = "id" },
+				children = { { id = "n3", name = "Entry", kind = "Box", props = {}, children = {} } },
+			},
+		}
+		value.nextId = 4
+		value = Design.document.change(value, library, "n1", "pages", {
+			literal = { { label = "Entries", content = { ["$template"] = "n2" } } },
+		})
+		local options: Design.EmitOptions = { rowFunctions = true }
+		local code = Design.emit(value, library, options)
+		local _, count = string.gsub(code, "local function EntryRow", "")
+		expect(count):toBe(1)
+		expect(Design.emit(Design.parse(code, library), library, options)):toBe(code)
+		canonical(code)
+		analyze(code)
+	end)
+
 	it("strictly types input labels beside document owned page factories", function()
 		local value = Design.document.setContract(Design.document.new("Pages", library, "Book"), library, {
 			inputs = { { id = "title", kind = "value", type = "string", required = true } },
