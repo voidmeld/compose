@@ -2,15 +2,28 @@
 
 local Assets = require "@self/assets"
 local Document = require "@self/document"
-local History = require "@self/history"
 local Library = require "@self/library"
-local Link = require "@self/link"
 local Render = require "@self/render"
-local Session = require "@self/session"
-local Source = require "@self/source"
 local Types = require "@self/types"
 local Datatype = require "@self/datatype"
-local Imports = require "@self/imports"
+
+type SourceModule = typeof(require "@self/source")
+type HistoryModule = typeof(require "@self/history")
+type SessionModule = typeof(require "@self/session")
+type LinkModule = typeof(require "@self/link")
+type ImportsModule = typeof(require "@self/imports")
+
+local sourceModule: SourceModule? = nil
+local historyModule: HistoryModule? = nil
+local sessionModule: SessionModule? = nil
+local linkModule: LinkModule? = nil
+local importsModule: ImportsModule? = nil
+
+local function source(): SourceModule
+	local loaded = sourceModule or require "@self/source"
+	sourceModule = loaded
+	return loaded
+end
 
 export type Literal = Types.Literal
 export type DatatypeComponent = Types.DatatypeComponent
@@ -41,28 +54,52 @@ export type AssetResolve = Assets.Resolve
 export type RootVariant = Types.RootVariant
 export type RowVariant = Types.RowVariant
 export type VariantCase = Types.VariantCase
-export type History = History.History
+export type History = Types.History
 export type Extension = Library.Extension
-export type Import = Imports.Import
-export type EmitOptions = Source.EmitOptions
+export type Import = Types.Import
+export type EmitOptions = Types.EmitOptions
 export type RenderContext = Render.Context
-export type Session = Session.Session
-export type Link = Link.Link
-export type LinkStore = Link.Store
-export type LinkStatus = Link.Status
+export type Session = Types.Session
+export type Link = Types.Link
+export type LinkStore = Types.LinkStore
+export type LinkStatus = Types.LinkStatus
 
 return {
 	assets = Assets,
 	document = Document,
 	datatype = Datatype,
-	history = History,
+	history = function(initial: Types.Document): Types.History
+		local loaded = historyModule or require "@self/history"
+		historyModule = loaded
+		return loaded(initial)
+	end,
 	render = Render,
-	session = Session,
-	link = Link,
+	session = function(library: Types.Library, initial: Types.Document): Types.Session
+		local loaded = sessionModule or require "@self/session"
+		sessionModule = loaded
+		return loaded(library, initial)
+	end,
+	link = function(session: Types.Session, store: Types.LinkStore): Types.Link
+		local loaded = linkModule or require "@self/link"
+		linkModule = loaded
+		return loaded(session, store)
+	end,
 	extend = Library.extend,
-	imports = Imports.extend,
-	emit = Source.emit,
-	parse = Source.parse,
-	literal = Source.literal,
-	parseLiteral = Source.parseLiteral,
+	imports = function(base: Types.Library, imports: { [string]: Types.Import }): Types.Library
+		local loaded = importsModule or require "@self/imports"
+		importsModule = loaded
+		return loaded.extend(base, imports)
+	end,
+	emit = function(value: Types.Document, library: Types.Library, options: Types.EmitOptions?): string
+		return source().emit(value, library, options)
+	end,
+	parse = function(code: string, library: Types.Library): Types.Document
+		return source().parse(code, library)
+	end,
+	literal = function(value: Types.Literal): string
+		return source().literal(value)
+	end,
+	parseLiteral = function(code: string): Types.Literal
+		return source().parseLiteral(code)
+	end,
 }

@@ -1,6 +1,7 @@
 # Design editor
 
-The visual editor is in `src/design-editor`.
+The visual editor is in `design-editor`, beside `src`. A shipped game mounts only `src`; a Studio
+authoring project mounts `design-editor` beside it.
 Its toolbar, layers, inspector, stage and status bar use the supplied runtime.
 All node operations go through that runtime's host.
 The editor does not create engine instances or look up ambient services.
@@ -8,8 +9,8 @@ The editor does not create engine instances or look up ambient services.
 ## Mount on Roblox
 
 ```luau
-local ComposeRoblox = require(ReplicatedStorage.compose.roblox)
-local Design = require(ReplicatedStorage.compose.design)
+local ComposeRoblox = require(ReplicatedStorage.compose.src.roblox)
+local Design = require(ReplicatedStorage.compose.src.design)
 local DesignEditor = require(ReplicatedStorage.compose["design-editor"])
 
 local runtime = ComposeRoblox.createRuntime()
@@ -400,11 +401,27 @@ Provide `theme` to expose shared colour, type and spacing fields. Reactive field
 
 ## Vendor the module tree
 
-Keep `core`, `design` and `design-editor` as siblings.
-Include `roblox` for its host or environment factory.
-Copy the contents of `src` to preserve these paths.
-Editor imports have no `src` prefix and do not reach `studio`.
-Use the public `design-editor` entry point.
+The editor requires `../src/core` and `../src/design`, so keep `design-editor` beside `src` in the
+place as in the repository. Include `roblox` in `src` for its host or environment factory. Editor
+imports do not reach `studio`. Use the public `design-editor` entry point.
+
+A Studio authoring project mounts both folders under one parent:
+
+```json
+{
+  "name": "authoring",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "compose": {
+        "$className": "Folder",
+        "src": { "$path": ".lpm/compose@<tag>/src" },
+        "design-editor": { "$path": ".lpm/compose@<tag>/design-editor" }
+      }
+    }
+  }
+}
+```
 
 Provide a runtime and environment explicitly.
 The environment provides value constructors, service lookup and method calls for opaque nodes and datatypes.

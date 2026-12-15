@@ -210,8 +210,8 @@ The CPU gate does not claim an engine run.
 
 ## Deploying
 
-`default.project.json` maps `core`, `roblox`, `design` and `design-editor` into a `compose` folder.
-It excludes the test host from the production artifact.
+`default.project.json` maps `core`, `roblox` and `design` into a `compose` folder, the same
+runtime as `src`.
 
 ```bash
 rojo serve default.project.json
@@ -219,10 +219,11 @@ rojo serve default.project.json
 
 ### Mount `src`
 
-`src` holds only the runtime: `core`, `roblox`, `design` and `design-editor`. A game mounts it
-with one `$path` and ships nothing else. The headless test scene at `test-scene` and the Lute lint
-rule at `checks/lint-rules/compose_boundaries.luau` sit beside `src`, so a place never contains
-them. Lute tools require them from the installed package.
+`src` holds only the runtime: `core`, `roblox` and `design`. A game mounts it with one `$path` and
+ships nothing else. The [design editor](design-editor.md) at `design-editor`, the headless test
+scene at `test-scene` and the Lute lint rule at `checks/lint-rules/compose_boundaries.luau` sit
+beside `src`, so a place never contains them. Lute tools require them from the installed package,
+and a Studio authoring project mounts `design-editor` beside `src`.
 
 ```json
 {
@@ -236,7 +237,7 @@ them. Lute tools require them from the installed package.
 }
 ```
 
-`rojo sourcemap --include-non-scripts` on this project lists only those four folders under
+`rojo sourcemap --include-non-scripts` on this project lists only those three folders under
 `Compose`. A package that copies Compose's `src` into its own tree, such as Facet at
 `vendor/compose`, carries only those folders.
 

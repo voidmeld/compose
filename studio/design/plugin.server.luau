@@ -1,7 +1,7 @@
 --!strict
 
 local ScriptStore = require(script.ScriptStore)
-local ComposeRoblox = require(script.compose.roblox)
+local ComposeRoblox = require(script.compose.src.roblox)
 local DesignEditor = require(script.compose["design-editor"])
 
 local selection = game:GetService "Selection"

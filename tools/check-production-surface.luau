@@ -10,7 +10,7 @@ local OUT = "build/production"
 local PROJECT = "default.project.json"
 
 local EXCLUDED_ROOTS =
-	{ ".lute", ".lpm", "vendor", "tests", "bench", "verification", "examples", "checks", "test-scene" }
+	{ ".lute", ".lpm", "vendor", "tests", "bench", "verification", "examples", "checks", "test-scene", "design-editor" }
 
 type Artefact = {
 	name: string,

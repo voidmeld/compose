@@ -1,6 +1,6 @@
 --!strict
 
-local UI = require "../design/ui"
+local UI = require "../src/design/ui"
 
 export type Point = UI.Point
 export type Vector = UI.Vector

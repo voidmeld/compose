@@ -1,8 +1,8 @@
 --!strict
 
-local Compose = require "./core"
-local Design = require "./design"
-local DesignTypes = require "./design/types"
+local Compose = require "./src/core"
+local Design = require "./src/design"
+local DesignTypes = require "./src/design/types"
 local Environment = require "@self/environment"
 local Editor = require "@self/editor"
 local UI = require "@self/ui"

@@ -1,8 +1,8 @@
 --!strict
 
 local Design = require "../../src/design"
-local DesignEditor = require "../../src/design-editor"
-local EditorUI = require "../../src/design-editor/ui"
+local DesignEditor = require "../../design-editor"
+local EditorUI = require "../../design-editor/ui"
 local Compose = require "../../src/core"
 local Support = require "./editor-support"
 local Test = require "../harness"

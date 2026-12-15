@@ -41,12 +41,12 @@ local function build(strip: boolean): unknown
 end
 
 describe("bundle", function()
-	it("loads the design editor after vendoring packages without their src prefix", function()
+	it("loads the design editor vendored beside src", function()
 		TemporaryDirectory.run(TemporaryDirectory.root(), "compose-design-vendor", function(root)
 			fs.writeStringToFile(root .. "/rokit.toml", fs.readFileToString "rokit.toml")
-			for _, package in { "core", "design", "design-editor" } do
-				for _, source in Walk.paths("src/" .. package, { ".luau" }) do
-					local target = root .. "/" .. string.sub(source, 5)
+			for _, package in { "src/core", "src/design", "design-editor" } do
+				for _, source in Walk.paths(package, { ".luau" }) do
+					local target = root .. "/" .. source
 					fs.createDirectory(assert(string.match(target, "^(.*)/[^/]+$")), { makeParents = true })
 					fs.writeStringToFile(target, fs.readFileToString(source))
 				end
@@ -55,8 +55,8 @@ describe("bundle", function()
 				root .. "/consumer.luau",
 				[[
 --!strict
-local Compose = require "./core"
-local Design = require "./design"
+local Compose = require "./src/core"
+local Design = require "./src/design"
 local Editor = require "./design-editor"
 assert(type(Compose.createRuntime) == "function")
 assert(type(Design.document.new) == "function")

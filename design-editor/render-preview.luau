@@ -1,7 +1,7 @@
 --!strict
 
-local Compose = require "../core"
-local Design = require "../design"
+local Compose = require "../src/core"
+local Design = require "../src/design"
 
 export type RenderPreview = (
 	document: Design.Document,

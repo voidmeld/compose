@@ -39,7 +39,7 @@ target tools/agentic.policy
 target authoring/README.md
 target authoring/bake.luau
 target tests/authoring/bake.lute.verify.luau
-target src/design-editor/init.luau
+target design-editor/init.luau
 target tests/design/editor.lute.verify.luau
 target src/roblox/init.luau
 target tests/roblox/event-ownership.verify.luau

@@ -15,10 +15,34 @@ local IDENTIFIER = "^%l[%w]*$"
 local OUTPUT = "^on%u[%w]*$"
 local TOKEN = "^%a[%w]*$"
 
-local Copy = require "./document-copy"
-local copyLiteral, copyValue, copyNode = Copy.literal, Copy.value, Copy.node
-local copyContract, copyState, copySequences = Copy.contract, Copy.state, Copy.sequences
-local copyDocument = Copy.document
+type Copies = typeof(require "./document-copy")
+local copiesModule: Copies? = nil
+local function copies(): Copies
+	local loaded = copiesModule or require "./document-copy"
+	copiesModule = loaded
+	return loaded
+end
+local function copyLiteral(value: Literal): Literal
+	return copies().literal(value)
+end
+local function copyValue(value: Value): Value
+	return copies().value(value)
+end
+local function copyNode(node: Node): Node
+	return copies().node(node)
+end
+local function copyContract(contract: Types.Contract): Types.Contract
+	return copies().contract(contract)
+end
+local function copyState(state: { Types.State }?): { Types.State }?
+	return copies().state(state)
+end
+local function copySequences(sequences: { Types.Sequence }?): { Types.Sequence }?
+	return copies().sequences(sequences)
+end
+local function copyDocument(value: Document): Document
+	return copies().document(value)
+end
 local document = { copy = copyDocument, copyNode = copyNode }
 
 local function plain(value: Literal, depth: number): boolean

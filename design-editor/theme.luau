@@ -2,7 +2,7 @@
 
 local UI = require "./ui"
 
-local Compose = require "../core"
+local Compose = require "../src/core"
 
 return function(ui: UI.UI)
 	local Theme = {}

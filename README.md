@@ -73,7 +73,7 @@ with real instances. [examples](examples/README.md) has complete programs.
 | [`src/roblox`](src/roblox) | The Roblox host: instances, datatypes, viewport and input. |
 | [`test-scene`](test-scene) | Test hosts that run without an engine. Outside `src`, so a place never ships it. |
 | [`src/design`](src/design) | Design documents, sessions and source files. |
-| [`src/design-editor`](src/design-editor) | The visual editor and its libraries for 2D and 3D scenes. |
+| [`design-editor`](design-editor) | The visual editor and its libraries for 2D and 3D scenes. Outside `src`; a Studio authoring project mounts it beside `src`. |
 | [`authoring`](authoring) | Content checks and file generation at build time. |
 | [`checks`](checks) | The optional consumer lint rule for Lute. Outside `src`, so a place never ships it. |
 

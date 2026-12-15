@@ -67,6 +67,7 @@ local config: {
 				"authoring",
 				"bench",
 				"checks",
+				"design-editor",
 				"examples",
 				"src",
 				"test-scene",
@@ -117,9 +118,9 @@ local config: {
 				},
 				{
 					prefix = "DesignEditor",
-					entry = "src/design-editor/init.luau",
+					entry = "design-editor/init.luau",
 					load = function(): unknown
-						return require "../src/design-editor"
+						return require "../design-editor"
 					end,
 				},
 				{

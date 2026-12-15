@@ -2,8 +2,8 @@
 
 local UI = require "./ui"
 
-local Compose = require "../core"
-local Design = require "../design"
+local Compose = require "../src/core"
+local Design = require "../src/design"
 local Datatype = Design.datatype
 
 local function equalLiteral(left: Design.Literal?, right: Design.Literal?): boolean

@@ -2,7 +2,7 @@
 
 local Design = require "../../src/design"
 local Roblox3D = require "../../src/design/roblox-3d-library"
-local DesignEditor = require "../../src/design-editor"
+local DesignEditor = require "../../design-editor"
 local Test = require "../harness"
 local Lute = require "@verify/src/lute"
 local fs = require "@std/fs"

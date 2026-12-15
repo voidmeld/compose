@@ -2,7 +2,7 @@
 
 local Core = require "../../src/core"
 local Design = require "../../src/design"
-local DesignEditor = require "../../src/design-editor"
+local DesignEditor = require "../../design-editor"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect

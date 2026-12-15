@@ -1,6 +1,6 @@
 --!strict
 
-local Compose = require "../core"
+local Compose = require "../src/core"
 local Devices = require "./devices"
 local UI = require "./ui"
 

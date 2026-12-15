@@ -1,6 +1,6 @@
 --!strict
 
-local Math = require "../design/math"
+local Math = require "../src/design/math"
 
 export type Point = Math.Point
 export type Vector = Math.Vector

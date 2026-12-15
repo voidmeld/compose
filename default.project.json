@@ -4,7 +4,6 @@
     "$className": "Folder",
     "core": { "$path": "src/core" },
     "roblox": { "$path": "src/roblox" },
-    "design": { "$path": "src/design" },
-    "design-editor": { "$path": "src/design-editor" }
+    "design": { "$path": "src/design" }
   }
 }

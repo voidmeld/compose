@@ -44,16 +44,18 @@ describe("the documented mount of src", function()
 		for name in string.gmatch(map, '%.lpm/compose/src/([^/"]+)') do
 			found[name] = true
 		end
-		expect(found):toEqual { core = true, roblox = true, design = true, ["design-editor"] = true }
-		for _, name in { "checks", "test-scene", "lint-rules" } do
+		expect(found):toEqual { core = true, roblox = true, design = true }
+		for _, name in { "checks", "test-scene", "lint-rules", "design-editor" } do
 			expect(string.find(map, `"name":"{name}"`, 1, true)):toBeNil()
 		end
 		expect(string.find(map, MOUNTED .. "/core/init.luau", 1, true) ~= nil):toBe(true)
 	end)
 
-	it("keeps the test scene and the lint rule beside src", function()
+	it("keeps the design editor, the test scene and the lint rule beside src", function()
+		expect(fs.exists "src/design-editor"):toBe(false)
 		expect(fs.exists "src/test-scene"):toBe(false)
 		expect(fs.exists "src/checks"):toBe(false)
+		expect(fs.exists "design-editor/init.luau"):toBe(true)
 		expect(fs.exists "test-scene/init.luau"):toBe(true)
 		expect(fs.exists "test-scene/roblox.luau"):toBe(true)
 		expect(fs.exists "checks/lint-rules/compose_boundaries.luau"):toBe(true)

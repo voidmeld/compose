@@ -264,4 +264,67 @@ export type Kit = {
 	edit: (parent: unknown, name: string, link: LinkStore?) -> OpenDesign,
 }
 
+export type History = {
+	current: () -> Document,
+	commit: (Document) -> (),
+	undo: () -> boolean,
+	redo: () -> boolean,
+	canUndo: () -> boolean,
+	canRedo: () -> boolean,
+}
+
+export type SelectionMode = "replace" | "toggle" | "range"
+export type Change = Value | ((node: Node) -> Value?)
+
+export type Session = {
+	library: Library,
+	document: Core.Value<Document>,
+	selected: Core.Value<string>,
+	selection: Core.Value<{ string }>,
+	hovered: Core.Value<string?>,
+	problem: Core.Value<string?>,
+	canUndo: Core.Value<boolean>,
+	canRedo: Core.Value<boolean>,
+	select: (id: string, mode: SelectionMode?) -> (),
+	selectMany: (ids: { string }) -> (),
+	selectRelative: (direction: "parent" | "child" | "next" | "previous") -> (),
+	insert: (kind: string) -> boolean,
+	change: (key: string, value: Change?) -> boolean,
+	changeMany: (changes: { [string]: Value }) -> boolean,
+	rename: (name: string) -> boolean,
+	tag: (tags: { string }?) -> boolean,
+	content: (key: string, kind: string) -> boolean,
+	bind: (bind: Bind?) -> boolean,
+	move: (id: string, destination: string, before: number?) -> boolean,
+	remove: () -> boolean,
+	duplicate: () -> boolean,
+	copy: () -> boolean,
+	paste: () -> boolean,
+	shift: (step: number) -> boolean,
+	wrap: () -> boolean,
+	unwrap: () -> boolean,
+	hide: (id: string, hidden: boolean) -> boolean,
+	lock: (id: string, locked: boolean) -> boolean,
+	setContract: (contract: Contract) -> boolean,
+	replace: (value: Document) -> boolean,
+	undo: () -> boolean,
+	redo: () -> boolean,
+}
+
+export type LinkStatus = "synchronized" | "custom" | "conflict"
+
+export type Link = {
+	status: Core.Value<LinkStatus>,
+	import: () -> boolean,
+	dispose: () -> (),
+}
+
+export type Import = {
+	source: Core.ReadOnlyValue<string>,
+	call: string,
+	prelude: { string }?,
+	library: Library?,
+	save: ((expected: string, generated: string) -> boolean)?,
+}
+
 return {}

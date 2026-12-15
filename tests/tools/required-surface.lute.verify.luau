@@ -20,7 +20,7 @@ local function fixture(body: (string) -> number): number
 				"test-scene",
 				"src/roblox",
 				"src/design",
-				"src/design-editor",
+				"design-editor",
 				"authoring",
 			}
 		do
@@ -42,7 +42,7 @@ local function fixture(body: (string) -> number): number
 				"test-scene/init",
 				"src/roblox/init",
 				"src/design/init",
-				"src/design-editor/init",
+				"design-editor/init",
 				"test-scene/roblox",
 				"authoring/init",
 			}
