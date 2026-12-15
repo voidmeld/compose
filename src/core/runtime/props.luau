@@ -310,7 +310,11 @@ local function bindFunction(
 	local written: unknown = UNWRITTEN
 	local watcher = Owner.effectHeld(owner, function(use: Types.Use)
 		local current = source(use)
-		if PropClass.unchanged(written, current, UNWRITTEN, liveRead, node, name) then
+		if
+			current == written
+			and liveRead ~= nil
+			and PropClass.unchanged(written, current, UNWRITTEN, liveRead, node, name)
+		then
 			return
 		end
 		written = current

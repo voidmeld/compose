@@ -1029,7 +1029,14 @@ function LISTENER.run(leader: Node)
 		local version = producer.version
 		if listener ~= nil and leader.version ~= version then
 			leader.version = version
-			if leader.subject ~= nil then
+			local subject = leader.subject
+			local write = leader.write
+			if write ~= nil then
+				local key = leader.fastKey
+				if subject ~= nil and key ~= nil then
+					write(subject, key, producer.value)
+				end
+			elseif subject ~= nil then
 				listener(producer.value, leader)
 			else
 				listener(producer.value)
@@ -1062,7 +1069,14 @@ function CELL_LISTENER.run(leader: Node)
 		local version = producer.version
 		if listener ~= nil and leaderVer ~= version then
 			leader.version = version
-			if leader.subject ~= nil then
+			local subject = leader.subject
+			local write = leader.write
+			if write ~= nil then
+				local key = leader.fastKey
+				if subject ~= nil and key ~= nil then
+					write(subject, key, producer.value)
+				end
+			elseif subject ~= nil then
 				listener(producer.value, leader)
 			else
 				listener(producer.value)
@@ -1092,7 +1106,12 @@ local function propFactory(run: (Node) -> (), mapped: boolean)
 					return
 				end
 				value = transform(value)
-				if PropClass.unchanged(edge.written, value, unwritten, liveRead, subject, key) then
+				local written = edge.written
+				if
+					value == written
+					and liveRead ~= nil
+					and PropClass.unchanged(written, value, unwritten, liveRead, subject, key)
+				then
 					return
 				end
 				edge.written = value
