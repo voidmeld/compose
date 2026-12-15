@@ -617,6 +617,28 @@ return function(ui: UI.UI)
 			Compose.cleanup(release)
 			return box
 		end
+		local function slotPlaceholder(input: string): unknown
+			local create = runtime.constructors
+			return create.Frame {
+				Name = `SlotPlaceholder_{input}`,
+				Size = ui.values.udim2(1, 0, 1, 0),
+				BackgroundColor3 = Theme.color.accent,
+				BackgroundTransparency = 0.85,
+				BorderSizePixel = 0,
+				create.UISizeConstraint { MinSize = ui.values.vector2(120, 40) },
+				create.UIStroke { Color = Theme.color.accent, Thickness = 1 },
+				create.TextLabel {
+					Name = "SlotName",
+					Size = ui.values.udim2(1, 0, 1, 0),
+					BackgroundTransparency = 1,
+					FontFace = Theme.font.medium,
+					Text = input,
+					TextColor3 = Theme.color.accent,
+					TextSize = Theme.size.text,
+					TextWrapped = true,
+				},
+			}
+		end
 		local started = false
 		local players: { [string]: Design.Player } = {}
 		local root = Compose.createRootOwner(function()
@@ -639,15 +661,22 @@ return function(ui: UI.UI)
 						if options.renderPreview then
 							preview, bindings = options.renderPreview(value, library, use)
 						end
+						local inputs, slots = RenderPreview.placeholders(
+							preview,
+							bindings,
+							options.inputs,
+							options.slots,
+							slotPlaceholder
+						)
 						return Design.render(preview, library, {
 							use = use,
 							exclude = function(node: Design.Node): boolean
 								return node.hidden == true
 							end,
-							inputs = options.inputs,
+							inputs = inputs,
 							bindings = RenderPreview.bindings(preview, bindings, use),
 							outputs = options.outputs,
-							slots = options.slots,
+							slots = slots,
 							token = options.token,
 							resolveToken = options.resolveToken,
 							players = function(made: { [string]: Design.Player })

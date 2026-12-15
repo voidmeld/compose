@@ -358,6 +358,16 @@ return function(ui: UI.UI)
 			return if hit then nodeOf(ui.optionalNode(ui.get(hit, "Instance"))) else nil
 		end
 		local refreshSelection: () -> () = function() end
+		local function slotPlaceholder(input: string): unknown
+			return runtime.constructors.Part {
+				Name = `SlotPlaceholder_{input}`,
+				Anchored = true,
+				CanCollide = false,
+				Size = ui.values.vector3(4, 4, 4),
+				Color = Theme.color.accent,
+				Transparency = 0.6,
+			}
+		end
 		local root = Compose.createRootOwner(function()
 			Compose.watch(function(use: Compose.Use)
 				local value = use(session.document)
@@ -370,15 +380,17 @@ return function(ui: UI.UI)
 					if options.renderPreview then
 						preview, bindings = options.renderPreview(value, library, use)
 					end
+					local inputs, slots =
+						RenderPreview.placeholders(preview, bindings, options.inputs, options.slots, slotPlaceholder)
 					return ui.node(Design.render(preview, library, {
 						use = use,
 						exclude = function(node: Design.Node): boolean
 							return node.hidden == true
 						end,
-						inputs = options.inputs,
+						inputs = inputs,
 						bindings = RenderPreview.bindings(preview, bindings, use),
 						outputs = options.outputs,
-						slots = options.slots,
+						slots = slots,
 						players = function(made: { [string]: Design.Player })
 							players = made
 						end,

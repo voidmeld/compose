@@ -794,6 +794,94 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("previews an unbound required slot input with a placeholder and draws the rest in UI and 3D", function()
+		for _, space in { "2d", "3d" } do
+			local w = Support.world(space)
+			local value = Design.document.setContract(w.document, w.library, {
+				inputs = { { id = "body", kind = "value", type = "slot", required = true } },
+				outputs = {},
+			})
+			value = Design.document.insertSlot(value, w.library, "n1", "body")
+			local editor = w.mount { document = value }
+			w.settle()
+			local frame = editor.canvas.current()
+			local nodes = assert(frame.stage or frame.scene).nodes
+			expect(nodes[w.first] ~= nil):toBe(true)
+			local placeholder = assert(Support.instance(nodes.n1):FindFirstChild "SlotPlaceholder_body")
+			if space == "2d" then
+				expect(w.find(placeholder, "SlotName").Text):toBe "body"
+			end
+			expect(editor.session.problem:peek()):toBeNil()
+			expect(editor.session.canUndo:peek()):toBe(false)
+			expect(Design.emit(editor.session.document:peek(), w.library)):toBe(Design.emit(value, w.library))
+			editor.dispose()
+			w.settle()
+			expect(w.env.liveObjects()):toBe(w.objectsBefore)
+			w.close()
+		end
+	end)
+
+	it("previews an unbound node input with its first shown candidate and draws the rest", function()
+		local w = Support.world()
+		local follow: Design.Kind = {
+			fields = { target = { type = "node" } },
+			children = "none",
+			call = "UI.Follow",
+			build = function(props, _children, name)
+				local target = assert(props.target.node):peek()
+				return w.runtime.create "Frame" {
+					Name = name,
+					Attributes = { Target = Support.instance(target).Name },
+				}
+			end,
+		}
+		local library = Design.extend(w.library, { kinds = { Follow = follow } })
+		local function mounted(preview: string?): (DesignEditor.Editor, Design.Document, string)
+			local value = Design.document.setContract(w.document, library, {
+				inputs = { { id = "source", kind = "readable", type = "string", required = true, preview = preview } },
+				outputs = {},
+			})
+			value = Design.document.rename(value, library, w.first, "Stage")
+			value = Design.document.rename(value, library, w.second, "Rewards")
+			local follower
+			value, follower = Design.document.insert(value, library, "n1", "Follow")
+			value = Design.document.change(
+				value,
+				library,
+				follower,
+				"target",
+				{ nodeFrom = "source", nodes = { w.first, w.second } }
+			)
+			local editor = DesignEditor.create(library, value, w.screen, {
+				runtime = w.runtime,
+				environment = w.environment,
+				stageSize = { X = 480, Y = 320 },
+			})
+			w.settle()
+			return editor, value, follower
+		end
+		for _, case in { { nil, "Stage" }, { "Missing", "Stage" }, { "Rewards", "Rewards" } } do
+			local editor, value, follower = mounted(case[1])
+			local nodes = assert(editor.stage).nodes
+			expect(Support.instance(nodes[follower]):GetAttribute "Target"):toBe(case[2])
+			expect(nodes[w.first] ~= nil and nodes[w.second] ~= nil):toBe(true)
+			expect(editor.session.problem:peek()):toBeNil()
+			expect(editor.session.canUndo:peek()):toBe(false)
+			expect(editor.session.document:peek()):toEqual(value)
+			if case[1] == nil then
+				expect(editor.session.hide(w.first, true)):toBe(true)
+				w.settle()
+				nodes = assert(editor.stage).nodes
+				expect(Support.instance(nodes[follower]):GetAttribute "Target"):toBe "Rewards"
+				expect(editor.session.problem:peek()):toBeNil()
+			end
+			editor.dispose()
+			w.settle()
+		end
+		expect(w.env.liveObjects()):toBe(w.objectsBefore)
+		w.close()
+	end)
+
 	it("projects imported layer collectors with the active frame library", function()
 		local w = Support.world(nil, true)
 		local base = Design.extend(w.library, {
