@@ -2193,7 +2193,7 @@ The generator refuses a plan and does not emit a tree that breaks at runtime.
 
 ## Design
 
-Require `src/design`. It loads only what validating and rendering a document need; `emit`, `parse`, `literal`, `parseLiteral`, `history`, `session`, `link`, `imports` and the document edit calls load their modules on first use. A `Library` provides `name`, `parameter`, `parameterType`, `prelude`, `returnType`, `readable`, `cell` and `kinds`. Each kind declares `fields`, `children`, a source `call` and `build(props, children, name) -> unknown`. Builders use the supplied runtime under the active owner. They own subscriptions and created nodes. Inputs, token tables and mount targets stay borrowed.
+Require `src/design`. It loads only what validating and rendering a document need; `emit`, `parse`, `parseScene`, `literal`, `parseLiteral`, `history`, `session`, `link`, `imports` and the document edit calls load their modules on first use. A `Library` provides `name`, `parameter`, `parameterType`, `prelude`, `returnType`, `readable`, `cell` and `kinds`. Each kind declares `fields`, `children`, a source `call` and `build(props, children, name) -> unknown`. Builders use the supplied runtime under the active owner. They own subscriptions and created nodes. Inputs, token tables and mount targets stay borrowed.
 
 `library.containerKind` names the default list container for wrapping. Without it, wrapping uses the root kind, which must accept a list of children. The bundled libraries use `Stack` and `Model`.
 
@@ -2271,6 +2271,17 @@ It accepts `UDim2.new`, `UDim2.fromOffset`, `UDim2.fromScale`, `UDim.new` and ve
 ### `Design.literal`
 
 `literal(value: Literal) -> string` writes plain data as a deterministic Luau literal.
+
+### `Design.parseScene`
+
+`parseScene(source, library) -> Document` reads a literal Roblox3D scene for preview.
+Pass the 3D library or its schema. The module can return the table directly or
+return a local immediately after its literal initializer. A qualified type name
+on the local is optional. The reader skips the prelude without executing it.
+Use double-quoted strings, plain data and literal, input, item, node or token
+properties. Rows and root variants keep their preview values and child trees.
+An unsupported property binding, a tag, a computed value or a document that
+fails validation raises an error. This reader does not provide a source writer.
 
 ### `Design.parseLiteral`
 

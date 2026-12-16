@@ -11,7 +11,7 @@ type Library = Types.Library
 type Value = Types.Value
 type Record = { [string | number]: Literal }
 
-local source = { parse = Read.parse, parseLiteral = Read.parseLiteral }
+local source = { parse = Read.parse, parseScene = Read.parseScene, parseLiteral = Read.parseLiteral }
 
 local function before(a: string | number, b: string | number): boolean
 	if type(a) == "number" and type(b) == "number" then

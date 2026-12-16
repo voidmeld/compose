@@ -459,6 +459,139 @@ local function contractOf(header: Record): Types.Contract
 	return { inputs = inputs, outputs = outputs }
 end
 
+local function optional(record: Record, key: string): string?
+	return if record[key] == nil then nil else text(record, key)
+end
+
+local function sceneProps(record: Record): { [string]: Value }
+	local fields = record.props
+	assert(type(fields) == "table", "Scene nodes need props")
+	local props: { [string]: Value } = {}
+	for key, entry in fields do
+		assert(type(key) == "string" and type(entry) == "table", "Invalid scene property")
+		for field in entry do
+			assert(
+				field == "literal" or field == "input" or field == "item" or field == "node" or field == "token",
+				`Unsupported scene property binding {field}`
+			)
+		end
+		props[key] = {
+			literal = entry.literal,
+			input = optional(entry, "input"),
+			item = optional(entry, "item"),
+			node = optional(entry, "node"),
+			token = optional(entry, "token"),
+		}
+	end
+	return props
+end
+
+local sceneNode: (Record) -> Node
+local function sceneChildren(record: Record): { Node }
+	local children: { Node } = {}
+	for _, child in list(record, "children") do
+		table.insert(children, sceneNode(child))
+	end
+	return children
+end
+
+function sceneNode(record: Record): Node
+	local bind = record.bind
+	local row = record.rowVariant
+	local variant: Types.RowVariant? = nil
+	if row ~= nil then
+		assert(type(row) == "table", "Invalid scene row variant")
+		local cases: { Types.VariantCase } = {}
+		for _, case in list(row, "cases") do
+			table.insert(cases, {
+				value = text(case, "value"),
+				kind = text(case, "kind"),
+				props = sceneProps(case),
+				children = sceneChildren(case),
+			})
+		end
+		variant = { item = text(row, "item"), cases = cases }
+	end
+	assert(bind == nil or type(bind) == "table", "Invalid scene binding")
+	assert(record.tags == nil and record.tagBinding == nil, "Scene tags are not supported in a literal preview")
+	return {
+		id = text(record, "id"),
+		name = text(record, "name"),
+		kind = text(record, "kind"),
+		props = sceneProps(record),
+		children = sceneChildren(record),
+		nameField = optional(record, "nameField"),
+		nameInput = optional(record, "nameInput"),
+		when = optional(record, "when"),
+		slot = optional(record, "slot"),
+		hidden = if record.hidden == true then true else nil,
+		locked = if record.locked == true then true else nil,
+		bind = if bind
+			then { from = text(bind, "from"), key = text(bind, "key"), row = optional(bind, "row") }
+			else nil,
+		rowVariant = variant,
+	}
+end
+
+local function returnedTable(tokens: { Token }): Record
+	local last = #tokens
+	local start = last - 1
+	if tokens[start] and tokens[start].text == "return" and tokens[last].kind == "name" then
+		local name = tokens[last].text
+		last -= 2
+		while start > 1 and tokens[start].text ~= "local" do
+			start -= 1
+		end
+		assert(tokens[start].text == "local" and tokens[start + 1].text == name, "Expected a returned scene local")
+		start += 2
+		if tokens[start].text == ":" then
+			start += 1
+			while start < last and (tokens[start].kind == "name" or tokens[start].text == ".") do
+				start += 1
+			end
+		end
+		assert(tokens[start].text == "=", "Expected a scene initializer")
+	else
+		while start > 1 and tokens[start].text ~= "return" do
+			start -= 1
+		end
+		assert(tokens[start] and tokens[start].text == "return", "Expected a returned scene table")
+	end
+	local value, after = readLiteral(tokens, start + 1)
+	assert(after == last + 1 and type(value) == "table", "Expected a single scene literal")
+	return value
+end
+
+function source.parseScene(code: string, library: Library): Types.Document
+	local data = returnedTable(tokenize(code))
+	assert(data.schema == "compose-design/1" and data.library == "Roblox3D", "Expected a Roblox3D design")
+	local root, nextId = data.root, data.nextId
+	assert(type(root) == "table" and type(nextId) == "number", "Missing scene root or nextId")
+	local other = data.rootVariant
+	local variant: Types.RootVariant? = nil
+	if other ~= nil then
+		assert(type(other) == "table", "Invalid scene root variant")
+		variant = {
+			input = text(other, "input"),
+			value = text(other, "value"),
+			kind = text(other, "kind"),
+			props = sceneProps(other),
+			children = if other.children ~= nil then sceneChildren(other) else nil,
+		}
+	end
+	return Document.validate({
+		schema = "compose-design/1",
+		name = text(data, "name"),
+		library = "Roblox3D",
+		nextId = nextId,
+		contract = contractOf(data),
+		state = stateFrom(data),
+		sequences = sequencesFrom(data),
+		root = sceneNode(root),
+		rootVariant = variant,
+	}, library)
+end
+
 local function editorNodes(node: Node, path: string, visit: (Node, string) -> ())
 	visit(node, path)
 	local content: { [string]: string } = {}

@@ -99,6 +99,9 @@ return {
 	literal = function(value: Types.Literal): string
 		return source().literal(value)
 	end,
+	parseScene = function(code: string, library: Types.Library): Types.Document
+		return source().parseScene(code, library)
+	end,
 	parseLiteral = function(code: string): Types.Literal
 		return source().parseLiteral(code)
 	end,

@@ -379,10 +379,17 @@ The **Design** button opens the design module selected in Explorer.
 With no selected design, it opens `ReplicatedStorage.Designs.Screen`.
 It creates that module if necessary.
 Selecting another design switches the open editor to it.
-The source store links editor changes and module changes in both directions.
+For emitted components the source store links editor changes and module changes in both directions.
 This includes source changes from Rojo, an agent or the script editor.
 
-The plugin uses the first package kit it finds.
+Select a ModuleScript that returns a [literal Roblox3D scene](api.md#designparsescene)
+to open a separate 3D preview. The plugin reads the current editor text
+without requiring that module. It uses a private viewport and camera.
+The title says **Roblox3D preview (unsaved)**. Changes on this stage are
+temporary. Close and reopen the preview to read changed source. The plugin
+never replaces the literal with a generated component.
+
+For UI components the plugin uses the first package kit it finds.
 A game whose own kit sits beside a package kit, such as Facet's, sets the
 `ComposeDesignKit` attribute to `true` on its kit module.
 The plugin opens a marked kit before any unmarked one.
