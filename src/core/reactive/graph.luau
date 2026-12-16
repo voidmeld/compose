@@ -107,7 +107,6 @@ end
 
 local function promoteFirst(producer: Node, direct: Node): Node
 	local promoted: Node = { producer, direct, nil, nil }
-	promoted[3] = promoted
 	producer.first = promoted
 	return promoted
 end
@@ -116,7 +115,6 @@ local function append(producer: Node, edge: Node)
 	local first = producer.first
 	if first == nil then
 		producer.first = edge
-		edge[3] = edge
 		if observing > 0 then
 			local observed = observations[producer]
 			if observed then
@@ -133,10 +131,8 @@ local function append(producer: Node, edge: Node)
 	elseif first.listenerGroup and (edge[2] ~= nil or edge.reactor ~= first.reactor) then
 		first.listenerGroup = false
 	end
-	local last = first[3]
-	if last ~= nil then
-		last[4] = edge
-	end
+	local last = first[3] or first
+	last[4] = edge
 	edge[3] = last
 	first[3] = edge
 end
@@ -154,8 +150,7 @@ local function subscribe(producer: Node, consumer: Node): Node?
 		return nil
 	end
 	if first == nil then
-		local edge: Node = { producer, consumer, nil, nil }
-		edge[3] = edge
+		local edge: Node = { producer, consumer }
 		producer.first = edge
 		if observing > 0 then
 			local observed = observations[producer]
@@ -174,10 +169,8 @@ local function subscribe(producer: Node, consumer: Node): Node?
 		first.listenerGroup = false
 	end
 	local edge: Node = { producer, consumer, nil, nil }
-	local last = first[3]
-	if last ~= nil then
-		last[4] = edge
-	end
+	local last = first[3] or first
+	last[4] = edge
 	edge[3] = last
 	first[3] = edge
 	return edge
@@ -195,7 +188,7 @@ local function detach(edge: Node)
 	if edge == first then
 		producer.first = following
 		if following ~= nil then
-			following[3] = previous
+			following[3] = if following == previous then nil else previous
 			if following[2] == nil then
 				following.listenerGroup = edge.listenerGroup == true
 			end
@@ -207,11 +200,15 @@ local function detach(edge: Node)
 		if following ~= nil then
 			following[3] = previous
 		elseif first ~= nil then
-			first[3] = previous
+			first[3] = if first == previous then nil else previous
 		end
 	end
-	edge[3] = nil
-	edge[4] = nil
+	if previous ~= nil then
+		edge[3] = nil
+	end
+	if following ~= nil then
+		edge[4] = nil
+	end
 	if observing > 0 and producer.first == nil then
 		local observed = observations[producer]
 		if observed then
