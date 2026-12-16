@@ -30,7 +30,21 @@ local function share(frames: Host.Frames, reactor: Reactor.Reactor): Host.Frames
 			release()
 		end
 	end
-	local function dispatch(delta: number, failures: { unknown })
+	local pendingFailures: { unknown }? = nil
+	local function dispatch(delta: number)
+		local total = #listeners
+		if total == 1 then
+			local only = listeners[1]
+			if only ~= nil and only.live then
+				local ok, problem: unknown = pcall(only.body, delta)
+				if not ok then
+					local failures = pendingFailures or {}
+					pendingFailures = failures
+					table.insert(failures, problem)
+				end
+			end
+			return
+		end
 		local snapshot = table.clone(listeners)
 		local position = 0
 		local function sweep()
@@ -47,8 +61,17 @@ local function share(frames: Host.Frames, reactor: Reactor.Reactor): Host.Frames
 			if ran then
 				break
 			end
+			local failures = pendingFailures or {}
+			pendingFailures = failures
 			table.insert(failures, problem)
 		end
+	end
+	local currentDelta = 0
+	local function runDispatch()
+		dispatch(currentDelta)
+	end
+	local function runBatched()
+		Reactor.batch(reactor, runDispatch)
 	end
 	return {
 		now = frames.now,
@@ -57,19 +80,25 @@ local function share(frames: Host.Frames, reactor: Reactor.Reactor): Host.Frames
 			table.insert(listeners, entry)
 			if stop == nil then
 				stop = frames.onFrame(function(delta)
-					local failures: { unknown } = {}
+					local previousDelta = currentDelta
+					local previousFailures = pendingFailures
+					currentDelta = delta
+					pendingFailures = nil
 					active += 1
-					local ok, failure: unknown = pcall(function()
-						Reactor.batch(reactor, function()
-							dispatch(delta, failures)
-						end)
-					end)
+					local ok, failure: unknown = pcall(runBatched)
+					local failures = pendingFailures
+					currentDelta = previousDelta
+					pendingFailures = previousFailures
 					active -= 1
 					compact()
 					if not ok then
-						table.insert(failures, failure)
+						local collected = failures or {}
+						failures = collected
+						table.insert(collected, failure)
 					end
-					Owner.raiseAll(failures)
+					if failures ~= nil then
+						Owner.raiseAll(failures)
+					end
 				end)
 			end
 			return function()

@@ -6,6 +6,7 @@ local Owners = require "../ownership/owner"
 local Block = require("../runtime/children").block
 local Children = require "../runtime/children"
 local Diagnostics = require "../diagnostics"
+local Dynamic = require "../dynamic"
 local Host = require "../host"
 local Support = require "./support"
 local Types = require "../reactive/types"
@@ -95,10 +96,7 @@ local function keyedRows<V, K, S>(
 
 		local function secondValue(index: number): S
 			if tracksIndex then
-				local value: unknown = index
-				local typed: { [number]: S } = seconds
-				typed[1] = value
-				return typed[1]
+				return Dynamic.secondIndex(index)
 			end
 			return seconds[index]
 		end
@@ -106,7 +104,7 @@ local function keyedRows<V, K, S>(
 		local function setSecond(entry: Entry<V, K, S>, index: number)
 			local cell = entry.second
 			local cached = cell.cache
-			local wanted: S = if tracksIndex then secondValue(index) else seconds[index]
+			local wanted: S = if tracksIndex then Dynamic.secondIndex(index) else seconds[index]
 			if cached == nil or (cached.value ~= wanted and not (equals ~= nil and equals(cached.value, wanted))) then
 				cell:set(wanted)
 			end
@@ -302,8 +300,8 @@ local function keyedRows<V, K, S>(
 						local itemKey = keyOf(item, index)
 						local existingKey = entry.key
 						if
-							existingKey == itemKey
-							and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
+							rawequal(existingKey, itemKey)
+							or (existingKey == itemKey and type(existingKey) ~= "table")
 						then
 							if entry.item ~= item then
 								staleCount += 1
@@ -322,8 +320,8 @@ local function keyedRows<V, K, S>(
 						local itemKey = keyOf(item, index)
 						local existingKey = entry.key
 						if
-							existingKey == itemKey
-							and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
+							rawequal(existingKey, itemKey)
+							or (existingKey == itemKey and type(existingKey) ~= "table")
 						then
 							if entry.item ~= item then
 								staleCount += 1
@@ -430,8 +428,8 @@ local function keyedRows<V, K, S>(
 						local itemKey = keyOf(item, index)
 						local existingKey = entry.key
 						if
-							existingKey == itemKey
-							and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
+							rawequal(existingKey, itemKey)
+							or (existingKey == itemKey and type(existingKey) ~= "table")
 						then
 							if entry.item ~= item then
 								staleCount += 1
@@ -478,8 +476,8 @@ local function keyedRows<V, K, S>(
 						local itemKey = wantedKeys[index]
 						local existingKey = entry.key
 						if
-							existingKey == itemKey
-							and (type(existingKey) ~= "table" or rawequal(existingKey, itemKey))
+							rawequal(existingKey, itemKey)
+							or (existingKey == itemKey and type(existingKey) ~= "table")
 						then
 							if entry.item ~= item then
 								staleCount += 1

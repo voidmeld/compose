@@ -13,10 +13,6 @@ export type Reactor = Types.Reactor
 
 local MAX_RUNS_PER_DRAIN = 1_000_000
 
-local function traceback(message: unknown): string
-	return debug.traceback(tostring(message), 2)
-end
-
 local function describeErrors(errors: { string }): string
 	if #errors == 1 then
 		return errors[1]
@@ -114,6 +110,7 @@ end
 
 local function runRest(reactor: Reactor): unknown
 	local queue = reactor.queue
+	local statsDisabled = not statsOn.enabled
 	while reactor.cursor < reactor.count do
 		local limit = math.min(reactor.count, MAX_RUNS_PER_DRAIN)
 		while reactor.cursor < limit do
@@ -121,6 +118,51 @@ local function runRest(reactor: Reactor): unknown
 			reactor.cursor = cursor
 			local node = queue[cursor]
 			node.queued = false
+			if statsDisabled then
+				local write = node.cellWrite
+				if write then
+					local producer = node[1]
+					if producer ~= nil then
+						local version = producer.version
+						if node.version ~= version then
+							node.version = version
+							local subject = node.subject
+							local key = node.fastKey
+							if subject ~= nil and key ~= nil then
+								write(subject, key, producer.value)
+							end
+						end
+						continue
+					end
+				else
+					local mappedWrite = node.cellMappedWrite
+					if mappedWrite then
+						local producer = node[1]
+						if producer ~= nil then
+							local version = producer.version
+							if node.version ~= version then
+								node.version = version
+								local subject = node.subject
+								local key = node.fastKey
+								local transform = node.transform
+								if subject ~= nil and key ~= nil and transform ~= nil then
+									local nextValue = transform(producer.value)
+									local written = node.written
+									if nextValue == written and written ~= node.unwritten then
+										local liveRead = node.liveRead
+										if liveRead ~= nil and liveRead(subject, key) == nextValue then
+											continue
+										end
+									end
+									node.written = nextValue
+									mappedWrite(subject, key, nextValue)
+								end
+							end
+							continue
+						end
+					end
+				end
+			end
 			local run = node.run
 			if run then
 				run(node)
@@ -167,17 +209,14 @@ local function runInRest(reactor: Reactor): unknown
 			local runIn = node.runIn
 			if runIn ~= nil then
 				runIn(node, frame)
-			else
-				if not node.listenerGroup then
-					frame.consumer = previousConsumer
-					if evaluationCache.frame == frame then
-						evaluationCache.consumer = previousConsumer
-					end
-				end
-				local run = node.run
-				if run then
-					run(node)
-				end
+				continue
+			end
+			if not node.listenerGroup then
+				frame.consumer = previousConsumer
+			end
+			local run = node.run
+			if run then
+				run(node)
 			end
 		end
 		if reactor.cursor >= MAX_RUNS_PER_DRAIN then
@@ -231,42 +270,33 @@ local function drain(reactor: Reactor): { string }?
 		end
 	end
 	local only = if reactor.count == 1 and reactor.cursor == 0 then reactor.queue[1] else nil
-	local producer = if only ~= nil then only[1] else nil
-	local listener = if only ~= nil then only.listener else nil
-	if
-		only ~= nil
-		and producer ~= nil
-		and listener ~= nil
-		and producer.refresh == nil
-		and producer.first == only
-		and only[4] == nil
-		and (only.version or 0) >= 0
-		and not statsOn.enabled
-	then
-		reactor.cursor = 1
-		only.queued = false
-		if only.version ~= producer.version then
-			only.version = producer.version
-			local ok: boolean
-			local failure: unknown
-			local write = only.write
-			if write ~= nil and only.subject ~= nil and only.fastKey ~= nil then
-				ok, failure = xpcall(write, traceback, only.subject, only.fastKey, producer.value)
-			elseif only.subject ~= nil then
-				ok, failure = xpcall(listener, traceback, producer.value, only)
-			else
-				ok, failure = xpcall(listener, traceback, producer.value)
-			end
-			if not ok then
-				Evaluation.leave(consumer, at, reads)
-				fail(reactor, tostring(failure))
+	if only ~= nil and not statsOn.enabled then
+		local fastWrite = only.cellWrite
+		if fastWrite then
+			local producer = only[1]
+			if producer ~= nil then
+				reactor.cursor = 1
+				only.queued = false
+				local version = producer.version
+				if only.version ~= version then
+					only.version = version
+					local subject = only.subject
+					local key = only.fastKey
+					if subject ~= nil and key ~= nil then
+						local ok, failure = pcall(fastWrite, subject, key, producer.value)
+						if not ok then
+							Evaluation.leave(consumer, at, reads)
+							fail(reactor, tostring(failure))
+						end
+					end
+				end
 			end
 		end
 	end
 	while not reactor.abandoned and reactor.cursor < reactor.count do
 		local first = reactor.queue[reactor.cursor + 1]
 		local run = if first ~= nil and first.runIn ~= nil then runInRest else runRest
-		local ok, failure = xpcall(run, traceback, reactor)
+		local ok, failure = pcall(run, reactor)
 		if not ok then
 			Evaluation.leave(consumer, at, reads)
 			fail(reactor, tostring(failure))
@@ -335,7 +365,7 @@ local function batch<T...>(reactor: Reactor, body: () -> T...): T...
 	if statsOn.enabled then
 		stats.bump "drains"
 	end
-	return finishBatch(reactor, xpcall(body, traceback))
+	return finishBatch(reactor, pcall(body))
 end
 
 local function batchMethod(reactor: Reactor): <T...>(self: unknown, body: () -> T...) -> T...
@@ -347,7 +377,7 @@ local function batchMethod(reactor: Reactor): <T...>(self: unknown, body: () -> 
 		if statsOn.enabled then
 			stats.bump "drains"
 		end
-		return finishBatch(reactor, xpcall(body, traceback))
+		return finishBatch(reactor, pcall(body))
 	end
 end
 
@@ -438,15 +468,15 @@ local function runNow(node: Node)
 		local value = producer.value
 		local write = node.write
 		if write ~= nil and node.subject ~= nil and node.fastKey ~= nil then
-			ok, failure = xpcall(write, traceback, node.subject, node.fastKey, value)
+			ok, failure = pcall(write, node.subject, node.fastKey, value)
 		elseif node.subject ~= nil then
-			ok, failure = xpcall(listener, traceback, value, node)
+			ok, failure = pcall(listener, value, node)
 		else
-			ok, failure = xpcall(listener, traceback, value)
+			ok, failure = pcall(listener, value)
 		end
 	else
 		consumer, at, reads = Evaluation.snapshot()
-		ok, failure = xpcall(run, traceback, node)
+		ok, failure = pcall(run, node)
 	end
 	if not ok and not direct then
 		Evaluation.leave(consumer, at, reads)

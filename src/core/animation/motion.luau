@@ -14,6 +14,7 @@ local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 local watchModule = require "../reactive/watch"
 local Nodes = require "../reactive/node"
+local Reactor = require "../reactive/reactor"
 
 export type ReducedMotion = CoreTypes.ReducedMotion
 
@@ -149,7 +150,8 @@ end
 local function createMotion<T>(
 	host: Host.Host,
 	ownerOf: (primitive: string) -> Owner.Owner,
-	codec: Codec.Codec<T>
+	codec: Codec.Codec<T>,
+	reactor: Types.Reactor?
 ): Motion<T>
 	Codec.validate(codec)
 	local active: { State<T>? } = {}
@@ -217,9 +219,7 @@ local function createMotion<T>(
 		end
 	end
 
-	local function onFrame(delta: number)
-		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
-		cursor, limit, dispatching = 0, count, true
+	local function runSweep(delta: number): { unknown }?
 		local failures: { unknown }? = nil
 		while true do
 			local ok, problem: unknown = pcall(sweep, delta)
@@ -229,6 +229,26 @@ local function createMotion<T>(
 			local collected = failures or {}
 			failures = collected
 			table.insert(collected, problem)
+		end
+		return failures
+	end
+
+	local function onFrame(delta: number)
+		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
+		cursor, limit, dispatching = 0, count, true
+		local failures: { unknown }? = nil
+		if reactor ~= nil and not reactor.batching then
+			local ok, problem: unknown = pcall(Reactor.batch, reactor, function(): unknown
+				failures = runSweep(delta)
+				return nil
+			end)
+			if not ok then
+				local collected = failures or {}
+				failures = collected
+				table.insert(collected, problem)
+			end
+		else
+			failures = runSweep(delta)
 		end
 		cursor, limit, dispatching = previousCursor, previousLimit, previousDispatching
 		compact()
@@ -417,7 +437,11 @@ local function createMotion<T>(
 	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf) }
 end
 
-local function createScalarMotion(host: Host.Host, ownerOf: (primitive: string) -> Owner.Owner): Motion<number>
+local function createScalarMotion(
+	host: Host.Host,
+	ownerOf: (primitive: string) -> Owner.Owner,
+	reactor: Types.Reactor?
+): Motion<number>
 	local active: { ScalarState? } = {}
 	local count, live = 0, 0
 	local unsubscribe: Host.Unsubscribe? = nil
@@ -528,9 +552,7 @@ local function createScalarMotion(host: Host.Host, ownerOf: (primitive: string) 
 		end
 	end
 
-	local function onFrame(delta: number)
-		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
-		cursor, limit, dispatching = 0, count, true
+	local function runSweep(delta: number): { unknown }?
 		local failures: { unknown }? = nil
 		while true do
 			local ok, problem: unknown = pcall(sweep, delta)
@@ -540,6 +562,26 @@ local function createScalarMotion(host: Host.Host, ownerOf: (primitive: string) 
 			local collected = failures or {}
 			failures = collected
 			table.insert(collected, problem)
+		end
+		return failures
+	end
+
+	local function onFrame(delta: number)
+		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
+		cursor, limit, dispatching = 0, count, true
+		local failures: { unknown }? = nil
+		if reactor ~= nil and not reactor.batching then
+			local ok, problem: unknown = pcall(Reactor.batch, reactor, function(): unknown
+				failures = runSweep(delta)
+				return nil
+			end)
+			if not ok then
+				local collected = failures or {}
+				failures = collected
+				table.insert(collected, problem)
+			end
+		else
+			failures = runSweep(delta)
 		end
 		cursor, limit, dispatching = previousCursor, previousLimit, previousDispatching
 		compact()

@@ -1,6 +1,6 @@
 --!strict
 
-local Codec = require "../core/animation/codec"
+local CoreTypes = require "../core/types"
 
 export type Viewport = { width: number, height: number }
 
@@ -70,12 +70,12 @@ export type Engine = {
 }
 
 export type Codecs = {
-	Vector2: Codec.Codec<Vector2>?,
-	Vector3: Codec.Codec<Vector3>?,
-	Color3: Codec.Codec<Color3>?,
-	UDim: Codec.Codec<UDim>?,
-	UDim2: Codec.Codec<UDim2>?,
-	CFrame: Codec.Codec<CFrame>?,
+	Vector2: CoreTypes.Codec<Vector2>?,
+	Vector3: CoreTypes.Codec<Vector3>?,
+	Color3: CoreTypes.Codec<Color3>?,
+	UDim: CoreTypes.Codec<UDim>?,
+	UDim2: CoreTypes.Codec<UDim2>?,
+	CFrame: CoreTypes.Codec<CFrame>?,
 }
 
 export type Source = {

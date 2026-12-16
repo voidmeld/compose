@@ -1,7 +1,12 @@
 --!strict
 --!native
 
-local Diagnostics = require "../diagnostics"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 local Active = require "../ownership/active"
 local Host = require "../host"
 local Owner = require "../ownership/owner"
@@ -41,13 +46,17 @@ local function baseOf(list: ChildList, slot: number): number
 end
 
 local function refuse(key: string, how: string): never
-	return Diagnostics.raise("structure/not-a-mount-point", ("a directive %s %q on its mount point"):format(how, key), {
-		key = key,
-		contract = "a child written as a function is a directive, and receives a mount point, "
-			.. "not the parent node",
-		fix = "use insert, moveTo, remove, count, parent, or host; to reach the parent node itself, "
-			.. "read mountPoint.parent",
-	})
+	return diagnostics().raise(
+		"structure/not-a-mount-point",
+		("a directive %s %q on its mount point"):format(how, key),
+		{
+			key = key,
+			contract = "a child written as a function is a directive, and receives a mount point, "
+				.. "not the parent node",
+			fix = "use insert, moveTo, remove, count, parent, or host; to reach the parent node itself, "
+				.. "read mountPoint.parent",
+		}
+	)
 end
 
 local mountPointMetatable = {
@@ -74,7 +83,7 @@ local function mountPointFor(list: ChildList, slot: number): MountPoint
 		local held = list[slot]
 		local within = if at ~= nil then at else held + 1
 		if within < 1 or within > held + 1 then
-			return Diagnostics.raise(
+			return diagnostics().raise(
 				"structure/position-out-of-range",
 				"a directive asked for a position it cannot have",
 				{
@@ -95,7 +104,7 @@ local function mountPointFor(list: ChildList, slot: number): MountPoint
 		end
 		local held = list[slot]
 		if at < 1 or at > held then
-			return Diagnostics.raise(
+			return diagnostics().raise(
 				"structure/position-out-of-range",
 				"a directive asked to move a node outside its slot",
 				{
@@ -172,22 +181,20 @@ end
 local function requireNodes(produced: unknown, label: string): { Node }
 	local nodes = listOf(produced)
 	if nodes == nil then
-		return Diagnostics.raise(
-			"mount/not-a-node-list",
-			"a component returned something that is not a list of nodes",
-			{
-				component = label,
-				actual = Diagnostics.describe(produced),
-				expected = "a node, or an array of nodes",
-			}
-		)
+		local diag = diagnostics()
+		return diag.raise("mount/not-a-node-list", "a component returned something that is not a list of nodes", {
+			component = label,
+			actual = diag.describe(produced),
+			expected = "a node, or an array of nodes",
+		})
 	end
 	for index, node in nodes do
 		if type(node) ~= "table" and type(node) ~= "userdata" then
-			return Diagnostics.raise("mount/not-a-node", "a component returned something that is not a node", {
+			local diag = diagnostics()
+			return diag.raise("mount/not-a-node", "a component returned something that is not a node", {
 				component = label,
 				index = index,
-				actual = Diagnostics.describe(node),
+				actual = diag.describe(node),
 				expected = "a node created through runtime.create, or adopted from the host",
 				fix = builderHint(node),
 			})
@@ -302,10 +309,11 @@ local function mountRow<A, B, C>(
 	end
 	if type(produced) ~= "table" and type(produced) ~= "userdata" then
 		Owner.dispose(owner)
-		return Diagnostics.raise("mount/not-a-node", "a row returned something that is not a node", {
+		local diag = diagnostics()
+		return diag.raise("mount/not-a-node", "a row returned something that is not a node", {
 			component = label,
 			index = 1,
-			actual = Diagnostics.describe(produced),
+			actual = diag.describe(produced),
 			expected = "a node created through runtime.create, or adopted from the host",
 			fix = builderHint(produced),
 		})

@@ -1,6 +1,6 @@
 --!strict
 --!native
-local Weak = require "../weak"
+local WEAK_KEYS = table.freeze { __mode = "ks" }
 
 local Types = require "./types"
 
@@ -110,7 +110,7 @@ local runningThread = coroutine.running
 export type Evaluation = { consumer: Node?, order: number, reads: number? }
 
 local evaluations: { [thread]: Evaluation } = {}
-Weak.keys(evaluations)
+setmetatable(evaluations, WEAK_KEYS)
 export type Cache = { thread: thread?, frame: Evaluation?, consumer: Node?, active: number, order: number }
 
 local cache: Cache = { thread = nil, frame = nil, consumer = nil, active = 0, order = 0 }

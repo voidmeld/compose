@@ -1,13 +1,18 @@
 --!strict
 --!native
-local PropClass = require "../reactive/prop-class"
-local Weak = require "../weak"
+local WEAK_KEYS = table.freeze { __mode = "ks" }
 
-local Diagnostics = require "../diagnostics"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 local Dynamic = require "../dynamic"
 local Host = require "../host"
 local Nodes = require "../ownership/nodes"
-local ReactiveNodes = require "../reactive/node"
+local Graph = require "../reactive/graph"
+local ReactiveNodes = Graph.nodes
 local cellModule = require "../reactive/cell"
 local stats = require("../reactive/evaluation").stats
 local statsOn = stats.state
@@ -97,22 +102,33 @@ end
 
 type Node = Host.Node
 
-local State = require "./props-state"
-local UNWRITTEN = State.unwritten
-local mapped = State.mapped
+type Mapping = { source: Types.ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
+local mapped: { [unknown]: Mapping } = {}
+setmetatable(mapped, WEAK_KEYS)
+local applying: { key: string? } = { key = nil }
+local UNWRITTEN = newproxy(false)
 local bindingsModule: typeof(require "./bindings")? = nil
+local function loadBindings(): typeof(require "./bindings")
+	local loaded = bindingsModule
+	if loaded ~= nil then
+		return loaded
+	end
+	local required = require "./bindings"
+	required.configure(mapped, applying, UNWRITTEN)
+	bindingsModule = required
+	return required
+end
 local fastEdges: { [Node]: Types.Node? } = {}
 local fastCount = 0
 local fastPeak = 0
-Weak.keys(fastEdges)
+setmetatable(fastEdges, WEAK_KEYS)
 
 local attached: { [Node]: unknown } = {}
 local attachedMany: { [Node]: { unknown } } = {}
-Weak.keys(attached)
-Weak.keys(attachedMany)
+local attachedCount = 0
+setmetatable(attached, WEAK_KEYS)
+setmetatable(attachedMany, WEAK_KEYS)
 local ATTRIBUTES = "Attributes"
-
-local applying = State.applying
 
 export type Props = { [unknown]: unknown }
 
@@ -133,22 +149,36 @@ local function remember(node: Node, connection: unknown)
 	end
 	if single == nil then
 		attached[node] = connection
+		attachedCount += 1
 		return
 	end
 	attached[node] = nil
 	attachedMany[node] = { single, connection }
+	attachedCount += 1
 end
 
 local function detach(host: Host.Host, node: Node)
-	local single, many = attached[node], attachedMany[node]
+	local single: unknown = nil
+	local many: { unknown }? = nil
+	if attachedCount > 0 then
+		single, many = attached[node], attachedMany[node]
+	end
 	if single == nil then
 		single = Nodes.takeEvent(node)
 	end
 	if single == nil and many == nil then
 		return
 	end
-	attached[node] = nil
-	attachedMany[node] = nil
+	if attachedCount > 0 then
+		if attached[node] ~= nil then
+			attached[node] = nil
+			attachedCount -= 1
+		end
+		if attachedMany[node] ~= nil then
+			attachedMany[node] = nil
+			attachedCount -= 1
+		end
+	end
 	local events = host.events
 	local release = if events ~= nil then events.detachEvent else nil
 	if release == nil then
@@ -174,7 +204,7 @@ local function subscribe(
 )
 	local events = host.events
 	if events == nil then
-		return Diagnostics.raise("host/no-events", ("host %q cannot subscribe to events"):format(host.name), {
+		return diagnostics().raise("host/no-events", ("host %q cannot subscribe to events"):format(host.name), {
 			event = name,
 			node = Host.describeNode(host, node),
 			contract = "subscribing requires the host events capability",
@@ -194,7 +224,7 @@ local function refuseNodeValue(host: Host.Host, node: Node, key: string, value: 
 	if not Nodes.isDestructible(value) then
 		return
 	end
-	return Diagnostics.raise("props/child-under-string-key", "a node was given as the value of a property", {
+	return diagnostics().raise("props/child-under-string-key", "a node was given as the value of a property", {
 		key = key,
 		node = Host.describeNode(host, node),
 		actual = ("a node this runtime will destroy: %s"):format(Host.describeNode(host, value)),
@@ -225,7 +255,7 @@ local function forgetFast(node: Node)
 			for target, edge in fastEdges do
 				compacted[target] = edge
 			end
-			Weak.keys(compacted)
+			setmetatable(compacted, WEAK_KEYS)
 			fastEdges = compacted
 			fastPeak = fastCount
 		end
@@ -233,9 +263,19 @@ local function forgetFast(node: Node)
 end
 
 local function forget(node: Node)
-	attached[node] = nil
-	attachedMany[node] = nil
-	forgetFast(node)
+	if attachedCount > 0 then
+		if attached[node] ~= nil then
+			attached[node] = nil
+			attachedCount -= 1
+		end
+		if attachedMany[node] ~= nil then
+			attachedMany[node] = nil
+			attachedCount -= 1
+		end
+	end
+	if fastCount > 0 then
+		forgetFast(node)
+	end
 end
 
 local function retireFast(node: Node, key: string)
@@ -313,7 +353,7 @@ local function bindFunction(
 		if
 			current == written
 			and liveRead ~= nil
-			and PropClass.unchanged(written, current, UNWRITTEN, liveRead, node, name)
+			and Graph.propUnchanged(written, current, UNWRITTEN, liveRead, node, name)
 		then
 			return
 		end
@@ -363,38 +403,37 @@ local function apply(
 					end
 				end
 				if markerKind == "group" then
-					local loaded = bindingsModule or require "./bindings"
-					bindingsModule = loaded
+					local loaded = loadBindings()
 					loaded.bindGroup(host, node, owner, assert(markerNames), value)
 				elseif markerKind == "event" then
 					if type(value) ~= "function" then
-						return Diagnostics.raise(
+						local diag = diagnostics()
+						return diag.raise(
 							"props/event-needs-handler",
 							"an event key was given something that is not a handler",
 							{
 								event = markerName,
 								node = Host.describeNode(host, node),
-								actual = Diagnostics.describe(value),
+								actual = diag.describe(value),
 								expected = "a function",
 							}
 						)
 					end
 					subscribe(host, node, owner, markerName, value, fresh)
 				elseif type(value) == "function" or cellModule.isValue(value) then
-					local loaded = bindingsModule or require "./bindings"
-					bindingsModule = loaded
+					local loaded = loadBindings()
 					loaded.bind(host, loaded.propertyTarget(host, targets), node, owner, markerName, value)
 				else
 					refuseNodeValue(host, node, markerName, value)
-					local loaded = bindingsModule or require "./bindings"
-					bindingsModule = loaded
+					local loaded = loadBindings()
 					loaded.writeOnce(loaded.propertyTarget(host, targets), node, owner, markerName, value)
 				end
 				continue
 			end
 
-			return Diagnostics.raise("props/unsupported-key", "a props key is neither a string nor a wrapped key", {
-				actual = Diagnostics.describe(key),
+			local diag = diagnostics()
+			return diag.raise("props/unsupported-key", "a props key is neither a string nor a wrapped key", {
+				actual = diag.describe(key),
 				expected = 'a string, event("Name"), or property("Name")',
 				contract = "props keys name properties and events; array entries are children",
 			})
@@ -406,8 +445,7 @@ local function apply(
 
 		if name == ATTRIBUTES then
 			applying.key = ATTRIBUTES
-			local loaded = bindingsModule or require "./bindings"
-			bindingsModule = loaded
+			local loaded = loadBindings()
 			loaded.applyAttributes(host, targets, node, owner, value)
 			continue
 		end
@@ -420,8 +458,7 @@ local function apply(
 				if fresh then
 					write(node, name, literal)
 				else
-					local loaded = bindingsModule or require "./bindings"
-					bindingsModule = loaded
+					local loaded = loadBindings()
 					loaded.writeOnce(loaded.propertyTarget(host, targets), node, owner, name, literal)
 				end
 				continue
@@ -434,8 +471,7 @@ local function apply(
 					local edge = Owner.listenPropHeld(owner, producer, write, node, name)
 					appendFast(node, edge)
 				else
-					local loaded = bindingsModule or require "./bindings"
-					bindingsModule = loaded
+					local loaded = loadBindings()
 					loaded.bind(host, loaded.propertyTarget(host, targets), node, owner, name, value)
 				end
 				continue
@@ -447,8 +483,7 @@ local function apply(
 			elseif fresh then
 				bindFunction(host, node, owner, name, value, write)
 			else
-				local loaded = bindingsModule or require "./bindings"
-				bindingsModule = loaded
+				local loaded = loadBindings()
 				loaded.bind(host, loaded.propertyTarget(host, targets), node, owner, name, value)
 			end
 			continue
@@ -459,8 +494,7 @@ local function apply(
 		if fresh then
 			write(node, name, value)
 		else
-			local loaded = bindingsModule or require "./bindings"
-			bindingsModule = loaded
+			local loaded = loadBindings()
 			loaded.writeOnce(loaded.propertyTarget(host, targets), node, owner, name, value)
 		end
 	end
@@ -472,6 +506,8 @@ return {
 	property = property,
 	static = static,
 	applying = applying,
+	mapped = mapped,
+	unwritten = UNWRITTEN,
 	apply = apply,
 	forget = forget,
 	detach = detach,

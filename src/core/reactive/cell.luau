@@ -4,7 +4,7 @@
 local Dynamic = require "../dynamic"
 local Evaluation = require "./evaluation"
 local Graph = require "./graph"
-local Nodes = require "./node"
+local Nodes = Graph.nodes
 local Reactor = require "./reactor"
 local Types = require "./types"
 local clockState = Graph.clock
@@ -121,10 +121,14 @@ end
 function CELL.set<T>(self: Value<T>, incoming: T)
 	local node: Node = self
 	local current = node.value
-	local unchanged = if validationState.validating
-		then Evaluation.call(same, current, incoming)
-		else current == incoming
-	if unchanged then
+	if validationState.validating then
+		if Evaluation.call(same, current, incoming) then
+			if statsOn.enabled then
+				suppress(node)
+			end
+			return
+		end
+	elseif current == incoming then
 		if statsOn.enabled then
 			suppress(node)
 		end
@@ -132,66 +136,105 @@ function CELL.set<T>(self: Value<T>, incoming: T)
 	end
 	node.value = incoming
 	local first = node.first
-	if first == nil and not statsOn.enabled then
+	if first == nil then
 		local version = clockState.now + 1
 		clockState.now = version
 		node.version = version
+		if statsOn.enabled then
+			stats.bump "cellWrites"
+			Graph.countNotification(node)
+			statsOn.recorder.write(node, false)
+		end
 		return
 	end
-	local direct = first ~= nil and first.kind ~= nil
-	local consumer: Node? = if direct then first elseif first ~= nil then first[2] else nil
-	if
-		first ~= nil
-		and not statsOn.enabled
-		and consumer == nil
-		and (rawget(first, 4) == nil or first.listenerGroup)
-	then
-		local version = clockState.now + 1
-		clockState.now = version
-		node.version = version
-		local reactor = first.reactor
-		if reactor ~= nil and reactor.batching then
-			if not first.queued then
-				first.queued = true
-				local count = reactor.count + 1
-				reactor.count = count
-				reactor.queue[count] = first
-			elseif not validationState.validating then
-				Graph.coalesce(node, first, coalesced)
+	if not statsOn.enabled then
+		local groupReactor = first.groupReactor
+		if groupReactor then
+			local version = clockState.now + 1
+			clockState.now = version
+			node.version = version
+			if groupReactor.batching then
+				if not first.queued then
+					first.queued = true
+					local count = groupReactor.count + 1
+					groupReactor.count = count
+					groupReactor.queue[count] = first
+				elseif not validationState.validating then
+					Graph.coalesce(node, first, coalesced)
+				end
+			else
+				Reactor.runNow(first)
 			end
-		else
-			Reactor.runNow(first)
+			return
 		end
-		return
-	end
-	local state = if consumer ~= nil then consumer.state else nil
-	if
-		state == DIRTY
-		and consumer ~= nil
-		and consumer.group
-		and not statsOn.enabled
-		and first ~= nil
-		and (direct or rawget(first, 4) == nil)
-	then
-		if (consumer.deps == nil or (consumer.depCount or 0) <= 1) and consumer.queued then
-			Graph.coalesce(node, consumer, coalesced)
-		end
-		return
-	end
-	local version = clockState.now + 1
-	clockState.now = version
-	node.version = version
-	if statsOn.enabled then
-		stats.bump "cellWrites"
-		Graph.countNotification(node)
-		statsOn.recorder.write(node, false)
-	elseif first == nil then
-		return
-	else
-		if consumer ~= nil and (direct or rawget(first, 4) == nil) then
+		local directKind = first.kind
+		if directKind == 4 then
+			local state = first.state
 			if state == DIRTY then
+				if (first.deps == nil or (first.depCount or 0) <= 1) and first.queued then
+					Graph.coalesce(node, first, coalesced)
+				end
 				return
-			elseif state == CHECK then
+			end
+			local version = clockState.now + 1
+			clockState.now = version
+			node.version = version
+			if state == CHECK then
+				first.state = DIRTY
+				return
+			end
+			first.state = DIRTY
+			local reactor = first.reactor
+			if reactor ~= nil and reactor.batching then
+				if not first.queued then
+					first.queued = true
+					local count = reactor.count + 1
+					reactor.count = count
+					reactor.queue[count] = first
+				end
+			else
+				Reactor.runNow(first)
+			end
+			return
+		end
+		local direct = directKind ~= nil
+		local consumer: Node? = if direct then first else first[2]
+		if consumer == nil then
+			if first[4] == nil then
+				local version = clockState.now + 1
+				clockState.now = version
+				node.version = version
+				local reactor = first.reactor
+				if reactor ~= nil and reactor.batching then
+					if not first.queued then
+						first.queued = true
+						local count = reactor.count + 1
+						reactor.count = count
+						reactor.queue[count] = first
+					elseif not validationState.validating then
+						Graph.coalesce(node, first, coalesced)
+					end
+				else
+					Reactor.runNow(first)
+				end
+				return
+			end
+		elseif direct or first[4] == nil then
+			local state = consumer.state
+			if state == DIRTY then
+				if consumer.group and (consumer.deps == nil or (consumer.depCount or 0) <= 1) and consumer.queued then
+					Graph.coalesce(node, consumer, coalesced)
+				elseif not consumer.group then
+					local version = clockState.now + 1
+					clockState.now = version
+					node.version = version
+				end
+				return
+			end
+			local version = clockState.now + 1
+			clockState.now = version
+			node.version = version
+			if state == CHECK then
 				consumer.state = DIRTY
 				return
 			elseif consumer.run ~= nil then
@@ -209,10 +252,18 @@ function CELL.set<T>(self: Value<T>, incoming: T)
 				end
 				return
 			end
+			Graph.markStale(node, DIRTY)
+			Graph.settleTouched()
+			return
 		end
 	end
-	if first == nil then
-		return
+	local version = clockState.now + 1
+	clockState.now = version
+	node.version = version
+	if statsOn.enabled then
+		stats.bump "cellWrites"
+		Graph.countNotification(node)
+		statsOn.recorder.write(node, false)
 	end
 	Graph.markStale(node, DIRTY)
 	Graph.settleTouched()

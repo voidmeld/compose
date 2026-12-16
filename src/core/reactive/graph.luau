@@ -1,10 +1,12 @@
 --!strict
 --!native
 
-local Diagnostics = require "../diagnostics"
-local Nodes = require "./node"
-local PropClass = require "./prop-class"
-local Weak = require "../weak"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 local Dynamic = require "../dynamic"
 local Evaluation = require "./evaluation"
 local stats = Evaluation.stats
@@ -17,6 +19,131 @@ local runningThread = coroutine.running
 
 type Node = Types.Node
 type Dispose = Types.Dispose
+
+local WEAK_KEYS = table.freeze { __mode = "ks" }
+local WEAK_ENTRIES = table.freeze { __mode = "kvs" }
+
+local detachers: { [Node]: () -> () } = {}
+setmetatable(detachers, WEAK_KEYS)
+
+local classes: { [unknown]: boolean } = {}
+setmetatable(classes, WEAK_KEYS)
+
+local metatableOf: (subject: unknown) -> unknown = getmetatable
+
+local function asNode(subject: unknown): Node?
+	if classes[metatableOf(subject)] ~= nil then
+		return Dynamic.node(subject)
+	end
+	return nil
+end
+
+local function adopt(class: {})
+	classes[class] = Dynamic.read(class, "peek") ~= nil
+end
+
+local function classify(node: Node, class: {})
+	setmetatable(node, class)
+end
+
+local function nodeOf<T>(value: Types.Cache<T>): Node
+	return value
+end
+
+local function uninitialized(): never
+	return error("Compose value has not initialized", 0)
+end
+
+local function readCached<T>(value: Types.Cache<T>): T
+	local cached = value.cache
+	if cached == nil then
+		return uninitialized()
+	end
+	return cached.value
+end
+
+local function readNode<T>(value: Types.ReadOnlyValue<T>): T
+	return value:peek()
+end
+
+local function isNode(subject: unknown): boolean
+	return classes[metatableOf(subject)] == true
+end
+
+local function asValueNode(subject: unknown): Node?
+	if classes[metatableOf(subject)] == true then
+		return Dynamic.valueNode(subject)
+	end
+	return nil
+end
+
+local function asValue(subject: unknown): Types.ReadOnlyValue<unknown>?
+	if classes[metatableOf(subject)] == true then
+		return Dynamic.valueNode(subject)
+	end
+	return nil
+end
+
+local function identityKey<V>(value: V, _index: number): V
+	return value
+end
+
+local Nodes = {
+	detachers = detachers,
+	isNode = isNode,
+	adopt = adopt,
+	classify = classify,
+	asNode = asNode,
+	nodeOf = nodeOf,
+	read = readNode,
+	readCached = readCached,
+	asValue = asValue,
+	asValueNode = asValueNode,
+	identityKey = identityKey,
+}
+
+export type PropWrite = (subject: {}, key: string, value: unknown) -> ()
+export type PropRead = (subject: {}, key: string) -> unknown
+
+type PropClassRecord = { liveRead: PropRead?, unwritten: unknown }
+type PropClassFactory = (Types.Reactor, PropWrite, PropRead?, unknown) -> PropClassRecord
+
+local function propClassCached(make: PropClassFactory): PropClassFactory
+	local cachedClasses: { [Types.Reactor]: { [PropWrite]: PropClassRecord } } = {}
+	setmetatable(cachedClasses, WEAK_KEYS)
+	return function(reactor, write, liveRead, unwritten)
+		local writers = cachedClasses[reactor]
+		if writers == nil then
+			local fresh: { [PropWrite]: PropClassRecord } = {}
+			setmetatable(fresh, WEAK_ENTRIES)
+			cachedClasses[reactor] = fresh
+			writers = fresh
+		end
+		local class = writers[write]
+		if class == nil or class.liveRead ~= liveRead or class.unwritten ~= unwritten then
+			class = make(reactor, write, liveRead, unwritten)
+			class.liveRead = liveRead
+			class.unwritten = unwritten
+			writers[write] = class
+		end
+		return class
+	end
+end
+
+local function propUnchanged(
+	written: unknown,
+	current: unknown,
+	unwritten: unknown,
+	liveRead: PropRead?,
+	node: {},
+	key: string
+): boolean
+	if written ~= unwritten and current == written and liveRead ~= nil then
+		local ok, live = pcall(liveRead, node, key)
+		return ok and live == current
+	end
+	return false
+end
 
 local clock = { now = 0 }
 
@@ -31,14 +158,10 @@ local CHECK = 1
 local DIRTY = 2
 local RETRY = 3
 
-local detachers = Nodes.detachers
-local nodeOf = Nodes.nodeOf
-local identityKey = Nodes.identityKey
-
 local invalidated: { Node } = {}
 
 local observations: { [Node]: (boolean) -> () } = {}
-Weak.keys(observations)
+setmetatable(observations, WEAK_KEYS)
 local observing = 0
 
 local function observe(producer: Node, callback: ((boolean) -> ())?)
@@ -56,7 +179,7 @@ local function observe(producer: Node, callback: ((boolean) -> ())?)
 end
 
 local coalesced: { [Node]: boolean } = {}
-Weak.keys(coalesced)
+setmetatable(coalesced, WEAK_KEYS)
 
 local function resumeSet(producer: Node)
 	if producer.coalescing then
@@ -72,6 +195,12 @@ local function resumeSet(producer: Node)
 					local version = first.version
 					if version ~= nil and version < 0 then
 						first.version = -version - 1
+					end
+					if first.cellWrite == false then
+						first.cellWrite = nil
+					end
+					if first.cellMappedWrite == false then
+						first.cellMappedWrite = nil
 					end
 				end
 			end
@@ -94,6 +223,12 @@ local function coalesce(producer: Node, consumer: Node, set: (Node, unknown) -> 
 		Dynamic.write(producer, "set", set)
 		if consumer.state == nil then
 			consumer.version = -(consumer.version or 0) - 1
+			if consumer.cellWrite then
+				consumer.cellWrite = false
+			end
+			if consumer.cellMappedWrite then
+				consumer.cellMappedWrite = false
+			end
 		else
 			consumer.coalesced = producer
 		end
@@ -130,6 +265,19 @@ local function append(producer: Node, edge: Node)
 		first = promoteFirst(producer, first)
 	elseif first.listenerGroup and (edge[2] ~= nil or edge.reactor ~= first.reactor) then
 		first.listenerGroup = false
+		first.groupReactor = false
+	end
+	if first.cellWrite then
+		first.cellWrite = false
+	end
+	if first.cellMappedWrite then
+		first.cellMappedWrite = false
+	end
+	if edge.cellWrite then
+		edge.cellWrite = false
+	end
+	if edge.cellMappedWrite then
+		edge.cellMappedWrite = false
 	end
 	local last = first[3] or first
 	last[4] = edge
@@ -167,6 +315,13 @@ local function subscribe(producer: Node, consumer: Node): Node?
 		first = promoteFirst(producer, first)
 	elseif first.listenerGroup then
 		first.listenerGroup = false
+		first.groupReactor = false
+	end
+	if first.cellWrite then
+		first.cellWrite = false
+	end
+	if first.cellMappedWrite then
+		first.cellMappedWrite = false
 	end
 	local edge: Node = { producer, consumer, nil, nil }
 	local last = first[3] or first
@@ -190,7 +345,11 @@ local function detach(edge: Node)
 		if following ~= nil then
 			following[3] = if following == previous then nil else previous
 			if following[2] == nil then
-				following.listenerGroup = edge.listenerGroup == true
+				local grouped = edge.listenerGroup == true
+				following.listenerGroup = grouped
+				if not grouped then
+					following.groupReactor = false
+				end
 			end
 		end
 	else
@@ -267,7 +426,6 @@ local function trim(consumer: Node, from: number)
 		end
 		if from == 1 then
 			consumer[1] = nil
-			consumer.ver1 = nil
 		end
 		consumer.depCount = from - 1
 	elseif from <= 1 then
@@ -285,6 +443,7 @@ end
 
 local function markStale(producer: Node, state: number)
 	local source: Node? = producer
+	local statsDisabled = not statsOn.enabled
 	while source ~= nil do
 		local from = source
 		source = nil
@@ -292,25 +451,47 @@ local function markStale(producer: Node, state: number)
 		if edge == nil then
 			break
 		end
-		if edge.kind ~= nil then
-			if statsOn.enabled then
+		local directKind = edge.kind
+		if directKind ~= nil then
+			if not statsDisabled then
 				statsOn.recorder.edge(from, kindOf(from), edge)
 			end
-			local current = edge.state or CLEAN
-			local kind = edge.kind
-			local retry = current == RETRY
-			if current < state or retry then
+			local current = edge.state
+			if current == CLEAN then
 				edge.state = state
-				if kind == 1 or kind == 2 then
+				if directKind == 1 then
+					local version = edge.version
+					if version ~= nil and version >= 0 then
+						edge.version = -1 - version
+					end
+					source = edge
+					state = CHECK
+					continue
+				elseif directKind == 2 then
+					local version = edge.version
+					if version ~= nil and version >= 0 then
+						edge.version = -1 - version
+					end
+					local cutoff = edge.cutoff
+					if cutoff ~= nil then
+						cutoff(edge)
+					end
+				else
+					Reactor.enqueue(edge)
+				end
+			elseif current == nil or current < state or current == RETRY then
+				local wasRetry = current == nil or current == RETRY
+				edge.state = state
+				if directKind == 1 or directKind == 2 then
 					local version = edge.version
 					if version ~= nil and version >= 0 then
 						edge.version = -1 - version
 					end
 				end
-				if current == CLEAN or retry then
-					if kind == 1 then
+				if wasRetry then
+					if directKind == 1 then
 						source = edge
-					elseif kind == 2 then
+					elseif directKind == 2 then
 						local cutoff = edge.cutoff
 						if cutoff ~= nil then
 							cutoff(edge)
@@ -323,7 +504,7 @@ local function markStale(producer: Node, state: number)
 			state = CHECK
 			continue
 		end
-		if statsOn.enabled then
+		if not statsDisabled then
 			local kind = kindOf(from)
 			local recorded: Node? = edge
 			while recorded ~= nil do
@@ -423,8 +604,9 @@ local function settleTouched()
 end
 
 local function notANode(api: string, candidate: unknown): never
-	local actual = Diagnostics.describe(candidate)
-	return Diagnostics.raise(
+	local diag = diagnostics()
+	local actual = diag.describe(candidate)
+	return diag.raise(
 		"reactive/not-a-node",
 		("%s was given a %s where a cell or formula was expected"):format(api, actual),
 		{
@@ -439,7 +621,7 @@ local function notANode(api: string, candidate: unknown): never
 end
 
 local function noEvaluation()
-	return Diagnostics.raise("reactive/no-evaluation", "use() was called outside a reactive body", {
+	return diagnostics().raise("reactive/no-evaluation", "use() was called outside a reactive body", {
 		contract = "use reads a cell or formula and records a dependency, which only means "
 			.. "something while a formula, watch, or bound property is evaluating",
 		fix = "read it with :peek() outside a reactive body, or move the read inside one",
@@ -457,23 +639,19 @@ local function markRouterClean()
 end
 
 local function use<T>(value: Types.ReadOnlyValue<T>): T
-	local consumer = evaluationCache.consumer
 	local frame = evaluationCache.frame
+	local consumer = if frame ~= nil then frame.consumer else nil
 	if consumer ~= nil and frame ~= nil and evaluationCache.thread == runningThread() then
 		local at = frame.reads
-		if at ~= nil then
-			local following = at + 1
-			local deps = consumer.deps
-			if deps ~= nil then
-				if deps[following] == value then
+		if at ~= nil and dirtyRouters == 0 then
+			local ver1 = consumer.ver1
+			if ver1 ~= nil and ver1 >= 0 then
+				if at == 0 and consumer[1] == value then
 					local node: Node = value
 					local ver = node.version
-					if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
-						frame.reads = following
-						local vers = consumer.vers
-						if vers ~= nil then
-							vers[following] = ver
-						end
+					if ver ~= nil and ver >= 0 then
+						frame.reads = 1
+						consumer.ver1 = ver
 						local cached = value.cache
 						if cached ~= nil then
 							return cached.value
@@ -481,17 +659,26 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 						return Nodes.readCached(value)
 					end
 				end
-			elseif following == 1 and consumer[1] == value then
-				local node: Node = value
-				local ver = node.version
-				if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
-					frame.reads = 1
-					consumer.ver1 = ver
-					local cached = value.cache
-					if cached ~= nil then
-						return cached.value
+			elseif ver1 == -1 then
+				local deps = consumer.deps
+				if deps ~= nil then
+					local following = at + 1
+					if deps[following] == value then
+						local node: Node = value
+						local ver = node.version
+						if ver ~= nil and ver >= 0 then
+							frame.reads = following
+							local vers = consumer.vers
+							if vers ~= nil then
+								vers[following] = ver
+							end
+							local cached = value.cache
+							if cached ~= nil then
+								return cached.value
+							end
+							return Nodes.readCached(value)
+						end
 					end
-					return Nodes.readCached(value)
 				end
 			end
 		end
@@ -585,6 +772,7 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 		else
 			local freshDeps: { Node? } = { currentConsumer[1], node }
 			local freshVers: { number? } = { currentConsumer.ver1, nil }
+			currentConsumer.ver1 = -1
 			currentConsumer.deps = freshDeps
 			currentConsumer.vers = freshVers
 			deps = freshDeps
@@ -669,7 +857,8 @@ local function makeFormulaRefresh(
 	none: (Types.Use) -> unknown
 ): (Node) -> ()
 	local RELEASED = 4
-	local function refresh(self: Node)
+	local refresh: (Node) -> ()
+	local function refreshInner(self: Node, running: thread, current: Evaluation.Evaluation)
 		local state = self.state
 		if state == RELEASED then
 			disposed()
@@ -677,21 +866,24 @@ local function makeFormulaRefresh(
 		if state == CLEAN then
 			return
 		end
+		local ver1 = self.ver1
+		local deps: { Node? }? = if ver1 == -1 then self.deps else nil
 		if state == CHECK then
 			self.state = RETRY
 			local moved = false
-			local deps = self.deps
 			if deps == nil then
 				local producer = self[1]
 				if producer ~= nil then
 					local ver = producer.version
 					if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 						local update = producer.refresh
-						if update ~= nil then
+						if update == refresh then
+							refreshInner(producer, running, current)
+						elseif update ~= nil then
 							update(producer)
 						end
 					end
-					if producer.version ~= self.ver1 then
+					if producer.version ~= ver1 then
 						moved = true
 					end
 				end
@@ -704,7 +896,9 @@ local function makeFormulaRefresh(
 						local ver = producer.version
 						if (ver ~= nil and ver < 0) or (dirtyRouters > 0 and producer.refresh ~= nil) then
 							local update = producer.refresh
-							if update ~= nil then
+							if update == refresh then
+								refreshInner(producer, running, current)
+							elseif update ~= nil then
 								update(producer)
 							end
 						end
@@ -725,67 +919,97 @@ local function makeFormulaRefresh(
 				end
 				return
 			end
+		elseif state ~= RELEASED then
+			self.state = RETRY
 		end
-
-		self.state = if self.state == RELEASED then RELEASED else CLEAN
-		local body = self.body or none
-		local running = runningThread()
-		local cached = if running == evaluationCache.thread then evaluationCache.frame else nil
-		local current: Evaluation.Evaluation = if cached ~= nil then cached else Evaluation.frame()
-		local prevConsumer, prevOrder, prevReads = current.consumer, current.order, current.reads
-		if prevOrder == 0 then
-			evaluationCache.active += 1
-		end
-		local order = evaluationCache.order + 1
-		evaluationCache.order = order
+		local body = self.body
+		local prevConsumer, prevReads = current.consumer, current.reads
 		current.consumer = self
-		current.order = order
 		current.reads = 0
-		evaluationCache.consumer = self
-		local ok: boolean
 		local incoming: unknown
-		if validationState.validating then
-			ok, incoming = pcall(Evaluation.call, body, use)
+		local reads: number
+		if body == nil then
+			incoming = none(use)
+			reads = current.reads or 0
+		elseif deps ~= nil then
+			local vers = self.vers
+			if vers ~= nil and (self.depCount or 0) >= 8 and not validationState.validating and dirtyRouters == 0 then
+				local fastReads = 0
+				local active = true
+				local function fastUse<T>(value: Types.ReadOnlyValue<T>): T
+					if active then
+						local following = fastReads + 1
+						if deps[following] == value then
+							local node: Node = value
+							local ver = node.version
+							if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
+								fastReads = following
+								vers[following] = ver
+								local valueCache = value.cache
+								if valueCache ~= nil then
+									return valueCache.value
+								end
+								return Nodes.readCached(value)
+							end
+						end
+					end
+					current.reads = fastReads
+					local result = use(value)
+					fastReads = current.reads or 0
+					return result
+				end
+				incoming = body(fastUse)
+				active = false
+				reads = fastReads
+			elseif validationState.validating then
+				incoming = Evaluation.call(body, use)
+				reads = current.reads or 0
+			else
+				incoming = body(use)
+				reads = current.reads or 0
+			end
+		elseif validationState.validating then
+			incoming = Evaluation.call(body, use)
+			reads = current.reads or 0
 		else
-			ok, incoming = pcall(body, use)
+			incoming = body(use)
+			reads = current.reads or 0
 		end
-		local reads = current.reads or 0
 		current.consumer = prevConsumer
-		current.order = prevOrder
 		current.reads = prevReads
-		if prevOrder == 0 then
-			evaluationCache.active -= 1
-		end
-		local restored = if prevOrder > 0 then prevConsumer else nil
-		evaluationCache.thread = running
-		evaluationCache.frame = current
-		evaluationCache.consumer = restored
-		if not ok then
-			self.state = if self.released then RELEASED else RETRY
-			error(incoming, 0)
-		end
-		if (if self.deps ~= nil then (self.depCount or 0) elseif self[1] ~= nil then 1 else 0) > reads then
-			trim(self, reads + 1)
+		if deps ~= nil then
+			if (self.depCount or 0) > reads then
+				trim(self, reads + 1)
+			end
+		elseif reads == 0 and self[1] ~= nil then
+			trim(self, 1)
 		end
 		if self.state == RELEASED then
 			disposed()
 		end
+		self.state = CLEAN
 		if statsOn.enabled then
 			stats.bump "formulaRecomputations"
 			statsOn.recorder.recompute(self)
 		end
 		local prior = self.value
-		local equals = self.equals
 		local unchanged: boolean
-		if equals == nil then
+		if self.kind == 1 then
 			unchanged = if validationState.validating
 				then Evaluation.call(defaultEquals, prior, incoming)
 				else prior == incoming
 		else
-			local previousCache = self.cache
-			unchanged = previousCache ~= nil and Evaluation.call(compare, equals, prior, incoming)
-			if previousCache == nil then
-				Dynamic.cache(self, incoming)
+			local equals = self.equals
+			if equals == nil then
+				unchanged = if validationState.validating
+					then Evaluation.call(defaultEquals, prior, incoming)
+					else prior == incoming
+			else
+				local previousCache = self.cache
+				unchanged = previousCache ~= nil and Evaluation.call(compare, equals, prior, incoming)
+				if previousCache == nil then
+					Dynamic.cache(self, incoming)
+				end
 			end
 		end
 		if unchanged then
@@ -803,6 +1027,40 @@ local function makeFormulaRefresh(
 		local version = clock.now + 1
 		clock.now = version
 		self.version = version
+	end
+
+	refresh = function(self: Node)
+		local state = self.state
+		if state == CLEAN then
+			return
+		end
+		if state == RELEASED then
+			disposed()
+		end
+		local running = runningThread()
+		local cached = if running == evaluationCache.thread then evaluationCache.frame else nil
+		local current: Evaluation.Evaluation = if cached ~= nil then cached else Evaluation.frame()
+		local prevConsumer, prevOrder, prevReads = current.consumer, current.order, current.reads
+		local order = evaluationCache.order + 1
+		evaluationCache.order = order
+		current.order = order
+		if prevOrder == 0 then
+			evaluationCache.active += 1
+		end
+		local ok, failure = pcall(refreshInner, self, running, current)
+		current.order = prevOrder
+		if prevOrder == 0 then
+			evaluationCache.active -= 1
+		end
+		if evaluationCache.frame ~= current then
+			evaluationCache.thread = running
+			evaluationCache.frame = current
+		end
+		if not ok then
+			current.consumer = prevConsumer
+			current.reads = prevReads
+			error(failure, 0)
+		end
 	end
 	return refresh
 end
@@ -935,12 +1193,45 @@ end
 local LISTENER = {}
 LISTENER.__index = LISTENER
 LISTENER.listenerGroup = true
+LISTENER.queued = false
 Nodes.adopt(LISTENER)
 
 local resume: Node? = nil
 
 local function sweep(producer: Node, reactor: Types.Reactor?, version: number?, from: Node?)
 	local edge = from
+	local value = producer.value
+	if not statsOn.enabled then
+		while edge ~= nil do
+			local following = edge[4]
+			resume = following
+			if edge[1] ~= nil and edge[2] == nil and edge.reactor == reactor then
+				if edge.version ~= version then
+					local write = edge.write
+					if write ~= nil then
+						edge.version = version
+						local subject = edge.subject
+						local key = edge.fastKey
+						if subject ~= nil and key ~= nil then
+							write(subject, key, value)
+						end
+					else
+						local listener = edge.listener
+						if listener ~= nil then
+							edge.version = version
+							if edge.subject ~= nil then
+								listener(value, edge)
+							else
+								listener(value)
+							end
+						end
+					end
+				end
+			end
+			edge = following
+		end
+		return
+	end
 	while edge ~= nil do
 		local following = edge[4]
 		resume = following
@@ -948,14 +1239,12 @@ local function sweep(producer: Node, reactor: Types.Reactor?, version: number?, 
 			local listener = edge.listener
 			if listener ~= nil and edge.version ~= version then
 				edge.version = version
-				if statsOn.enabled then
-					stats.bump "watchRuns"
-					statsOn.recorder.enterRun(edge)
-				end
+				stats.bump "watchRuns"
+				statsOn.recorder.enterRun(edge)
 				if edge.subject ~= nil then
-					listener(producer.value, edge)
+					listener(value, edge)
 				else
-					listener(producer.value)
+					listener(value)
 				end
 			end
 		end
@@ -1049,6 +1338,7 @@ LISTENER.runIn = LISTENER.run
 local CELL_LISTENER = {}
 CELL_LISTENER.__index = CELL_LISTENER
 CELL_LISTENER.listenerGroup = true
+CELL_LISTENER.queued = false
 Nodes.adopt(CELL_LISTENER)
 
 function CELL_LISTENER.run(leader: Node)
@@ -1084,11 +1374,11 @@ function CELL_LISTENER.run(leader: Node)
 	runListeners(leader, producer)
 end
 
-type WriteFn = PropClass.Write
-type ReadFn = PropClass.Read
+type WriteFn = PropWrite
+type ReadFn = PropRead
 
 local function propFactory(run: (Node) -> (), mapped: boolean)
-	return PropClass.cached(function(reactor, write, liveRead, unwritten)
+	return propClassCached(function(reactor, write, liveRead, unwritten)
 		local function listener(value: unknown, edge: Node?)
 			if edge == nil then
 				return
@@ -1107,7 +1397,7 @@ local function propFactory(run: (Node) -> (), mapped: boolean)
 				if
 					value == written
 					and liveRead ~= nil
-					and PropClass.unchanged(written, value, unwritten, liveRead, subject, key)
+					and propUnchanged(written, value, unwritten, liveRead, subject, key)
 				then
 					return
 				end
@@ -1118,6 +1408,10 @@ local function propFactory(run: (Node) -> (), mapped: boolean)
 		local class = {
 			reactor = reactor,
 			listenerGroup = true,
+			groupReactor = reactor,
+			queued = false,
+			cellWrite = if not mapped and run == CELL_LISTENER.run then write else false,
+			cellMappedWrite = if mapped and run == CELL_LISTENER.run then write else false,
 			listener = listener,
 			run = run,
 			write = if mapped then nil else write,
@@ -1141,7 +1435,8 @@ local function makeListener(reactor: Types.Reactor, producer: Node): Node
 		update(producer)
 	end
 	local class = if update ~= nil and producer.refresh ~= nil then LISTENER else CELL_LISTENER
-	local edge: Node = { producer, version = producer.version, reactor = reactor }
+	local edge: Node =
+		{ producer, version = producer.version, reactor = reactor, groupReactor = reactor, queued = false }
 	Nodes.classify(edge, class)
 	return edge
 end
@@ -1170,7 +1465,7 @@ local function listenProp(reactor: Types.Reactor, producer: Node, write: WriteFn
 		update(producer)
 	end
 	local isFormula = update ~= nil and producer.refresh ~= nil
-	local edge: Node = { producer, version = producer.version, subject = subject, fastKey = key }
+	local edge: Node = { producer, version = producer.version, subject = subject, fastKey = key, queued = false }
 	Nodes.classify(edge, (if isFormula then formulaProp else cellProp)(reactor, write, nil, nil))
 	if statsOn.enabled then
 		statsOn.recorder.born(edge)
@@ -1204,6 +1499,7 @@ local function listenMapped(
 		fastKey = key,
 		transform = transform,
 		written = unwritten,
+		queued = false,
 	}
 	Nodes.classify(edge, (if isFormula then formulaMapped else cellMapped)(reactor, write, liveRead, unwritten))
 	startListener(edge)
@@ -1248,6 +1544,9 @@ local function listen(reactor: Types.Reactor, producer: Node, listener: (unknown
 end
 
 return {
+	nodes = Nodes,
+	propClassCached = propClassCached,
+	propUnchanged = propUnchanged,
 	detachers = detachers,
 	nodeOf = nodeOf,
 	identityKey = identityKey,

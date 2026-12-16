@@ -31,6 +31,7 @@ end
 local FORMULA = {}
 FORMULA.__index = FORMULA
 FORMULA.kind = 1
+FORMULA.groupReactor = false
 FORMULA.released = false
 FORMULA.retry = false
 

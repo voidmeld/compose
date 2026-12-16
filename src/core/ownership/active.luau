@@ -1,7 +1,12 @@
 --!strict
 --!native
 
-local Diagnostics = require "../diagnostics"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 local Owner = require "./owner"
 local Evaluation = require "../reactive/evaluation"
 local Types = require "../reactive/types"
@@ -67,7 +72,7 @@ local function findOn(create: boolean, running: thread): Owner.Owner?
 		ambiguous = true
 	end
 	if explicit == nil and ambiguous then
-		return Diagnostics.raise("owner/no-active-owner", "resumer owners are ambiguous", {
+		return diagnostics().raise("owner/no-active-owner", "resumer owners are ambiguous", {
 			contract = "a callback cannot infer the order of distinct resumer owners",
 			fix = "bind the child callback with Compose.bindOwner or activate its owner with Compose.withOwner",
 		})
@@ -157,7 +162,7 @@ end
 local function own(dispose: Dispose, operation: string): Dispose
 	local owner = current()
 	if owner == nil then
-		return Diagnostics.raise("owner/no-active-owner", ("%s has no owner to register with"):format(operation), {
+		return diagnostics().raise("owner/no-active-owner", ("%s has no owner to register with"):format(operation), {
 			contract = "resources must be created inside a mount, so something can release them",
 			fix = "wrap the caller in runtime.mount(component, target), or pass an explicit owner",
 		})
