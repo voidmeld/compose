@@ -10,6 +10,77 @@ local fs = require "@std/fs"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("the 3D design library in the design folder", function()
+	it("reads a returned scene literal without running its prelude or accepting executable values", function()
+		local schema = Roblox3D.schema()
+		local code = [[
+local Project = require(script.Parent.Project)
+local scene: Project.Document = {
+ schema = "compose-design/1", library = "Roblox3D", name = "Display", nextId = 3,
+ contract = { inputs = { { id = "widths", kind = "value", type = "list", preview = { 2, 1, 4 } } }, outputs = {} },
+ root = { id = "n1", name = "Stand", kind = "Model", props = {}, children = {
+  { id = "n2", name = "Top", kind = "Part", props = {
+   size = { input = "widths" }, position = { literal = { 0, -2, 0 } }, canCollide = { literal = false },
+  }, children = {} },
+ } },
+}
+return scene
+]]
+		local scene = Design.parseScene(code, schema)
+		local part = scene.root.children[1]
+		expect(part.props.size.input):toBe "widths"
+		expect(part.props.canCollide.literal):toBe(false)
+		expect(scene.contract.inputs[1].preview):toEqual { 2, 1, 4 }
+		for _, change in
+			{
+				{ "return scene", "return another" },
+				{ "return scene", "scene.name = 'Other' return scene" },
+				{ "false", "compute()" },
+				{ "Roblox3D", "Other" },
+				{ "n2", "n1" },
+				{ "Part", "Missing" },
+			}
+		do
+			local changed = string.gsub(code, change[1], change[2])
+			local ok = pcall(Design.parseScene, changed, schema)
+			expect(ok):toBe(false)
+		end
+	end)
+
+	it("keeps preview rows, keys and alternative scene geometry in a direct table return", function()
+		local scene = Design.parseScene(
+			[[
+return {
+ schema = "compose-design/1", library = "Roblox3D", name = "Exhibit", nextId = 5,
+ contract = { inputs = {
+  { id = "items", kind = "value", type = "list", fields = {
+    { id = "key", type = "string" }, { id = "finish", type = "string", options = {"wood","metal"} }, { id = "tint", type = "color" },
+  }, preview = { {key = "Box", finish = "metal", tint = "#AABBCC"} } },
+  { id = "mode", kind = "value", type = "string", required = true, options = {"single","all"}, preview = "all" },
+ }, outputs = {} },
+ root = { id = "n4", name = "Group", kind = "Model", props = {}, children = {
+ { id = "n1", name = "Items", kind = "Array", props = {}, bind = { from = "items", key = "key" }, children = {
+  { id = "n2", name = "Piece", nameField = "key", kind = "Part", props = { color = { item = "tint" } },
+   children = {}, rowVariant = { item = "finish", cases = {
+    { value = "metal", kind = "Part", props = { material = { literal = "Metal" } }, children = {} },
+   } },
+  },
+ } },
+ } },
+ rootVariant = { input = "mode", value = "single", kind = "Model", props = {}, children = {
+  { id = "n3", name = "Sample", kind = "Part", props = {}, children = {} },
+ } },
+}
+]],
+			Roblox3D.schema()
+		)
+		expect(assert(scene.root.children[1].bind).from):toBe "items"
+		local item = scene.root.children[1].children[1]
+		expect(item.nameField):toBe "key"
+		expect(item.props.color.item):toBe "tint"
+		expect(assert(item.rowVariant).cases[1].props.material.literal):toBe "Metal"
+		expect(assert(assert(scene.rootVariant).children)[1].name):toBe "Sample"
+	end)
+
 	it("round-trips lighting, viewport and effect nodes with editable fields", function()
 		local schema = Roblox3D.schema()
 		local checks: { [string]: string } = {

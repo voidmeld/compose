@@ -2,6 +2,7 @@
 
 local ScriptStore = require(script.ScriptStore)
 local ComposeRoblox = require(script.compose.src.roblox)
+local Design = require(script.compose.src.design)
 local DesignEditor = require(script.compose["design-editor"])
 
 local selection = game:GetService "Selection"
@@ -67,10 +68,19 @@ local function findKit(): DesignEditor.Kit
 	return builtIn()
 end
 
+local function sceneSource(source: string): boolean
+	return string.find(source, '"Roblox3D"', 1, true) ~= nil
+		and string.find(source, '"compose-design/1"', 1, true) ~= nil
+		and not string.find(source, MARKER, 1, true)
+end
+
 local function chosenDesign(): ModuleScript?
 	for _, chosen in selection:Get() do
-		if chosen:IsA "ModuleScript" and string.find(chosen.Source, MARKER, 1, true) then
-			return chosen
+		if chosen:IsA "ModuleScript" then
+			local source = ScriptStore(chosen).read()
+			if string.find(source, MARKER, 1, true) or sceneSource(source) then
+				return chosen
+			end
 		end
 	end
 	return nil
@@ -107,13 +117,45 @@ widget:SetAttribute("ComposeDesignTextSize", if type(remembered) == "number" the
 local current: ModuleScript? = nil
 local close: (() -> ())? = nil
 
+local function preview(target: ModuleScript, source: string)
+	local runtime = ComposeRoblox.createRuntime()
+	local ok, editor = pcall(function(): DesignEditor.Editor
+		local environment = ComposeRoblox.designEnvironment()
+		local library = DesignEditor.roblox3DLibrary(runtime, environment)
+		local document = Design.parseScene(source, library)
+		return DesignEditor.create(library, document, widget, { runtime = runtime, environment = environment })
+	end)
+	if not ok then
+		runtime:dispose()
+		widget.Title = `Compose Design · Invalid scene · {target:GetFullName()}`
+		warn(editor)
+		return
+	end
+	current = target
+	widget.Title = `Compose Design · Roblox3D preview (unsaved) · {target:GetFullName()}`
+	close = function()
+		current = nil
+		local disposed, problem = pcall(editor.dispose)
+		runtime:dispose()
+		if not disposed then
+			error(problem, 0)
+		end
+	end
+end
+
 local function open(target: ModuleScript)
 	if close then
 		close()
 		close = nil
 	end
+	local store = ScriptStore(target)
+	local source = store.read()
+	if sceneSource(source) then
+		preview(target, source)
+		return
+	end
 	local kit = findKit()
-	local editor = kit.edit(widget, target.Name, ScriptStore(target))
+	local editor = kit.edit(widget, target.Name, store)
 	current = target
 	widget.Title = `Compose Design · {kit.name} · {target:GetFullName()}`
 	close = function()
