@@ -16,7 +16,7 @@ end
 for name in
 	([[
 	Model WorldModel Camera Part MeshPart WedgePart CornerWedgePart TrussPart UnionOperation
-	Seat VehicleSeat SpawnLocation Accessory Tool Attachment Bone SpecialMesh BlockMesh CylinderMesh
+	Seat VehicleSeat SpawnLocation Accessory Tool Attachment Bone SpecialMesh BlockMesh CylinderMesh Weld WeldConstraint
 	Decal Texture SurfaceAppearance MaterialVariant Shirt Pants ShirtGraphic BodyColors CharacterMesh
 	PointLight SpotLight SurfaceLight Beam Trail ParticleEmitter Fire Smoke Sparkles Highlight
 	BoxHandleAdornment ConeHandleAdornment CylinderHandleAdornment ImageHandleAdornment
