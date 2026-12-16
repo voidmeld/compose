@@ -5,6 +5,11 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.7
+
+- Preview literal Roblox3D scene modules in the Studio plugin with a private camera. Stage edits stay local to the preview.
+- Read and validate scene tables without executing module code with `Design.parseScene`.
+
 ## 0.8.6
 
 - Release removed rows and keys after reordering a list, even while its parent stays mounted.
