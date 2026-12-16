@@ -295,9 +295,10 @@ local function createRuntime(host: Host.Host): Runtime
 							label = pendingLabel[child],
 							contract = "a constructor builds a node only once it is called with props",
 							fix = if pendingLabel[child] ~= nil
-								then ("write %s %q {} -- an empty table is fine"):format(
+								then ("supply a props table with %s %q {} or %s(expression) {} for a computed name"):format(
 									constructorKinds[child],
-									pendingLabel[child]
+									pendingLabel[child],
+									constructorKinds[child]
 								)
 								else ("write %s {} -- an empty table is fine"):format(constructorKinds[child]),
 						}

@@ -162,6 +162,13 @@ local function listOf(produced: unknown): { Node }?
 	return Dynamic.nodeList(produced)
 end
 
+local function builderHint(value: unknown): string?
+	if type(value) == "function" then
+		return 'Missing props table? Finish the named constructor with {}. Use Control "Name" {} for a literal or Control(expression) {} for a computed name.'
+	end
+	return nil
+end
+
 local function requireNodes(produced: unknown, label: string): { Node }
 	local nodes = listOf(produced)
 	if nodes == nil then
@@ -176,16 +183,13 @@ local function requireNodes(produced: unknown, label: string): { Node }
 		)
 	end
 	for index, node in nodes do
-		local kind = type(node)
 		if type(node) ~= "table" and type(node) ~= "userdata" then
 			return Diagnostics.raise("mount/not-a-node", "a component returned something that is not a node", {
 				component = label,
 				index = index,
 				actual = Diagnostics.describe(node),
 				expected = "a node created through runtime.create, or adopted from the host",
-				fix = if kind == "function"
-					then 'if this is a named constructor, call it with a props table -- Part "Ground" {}'
-					else nil,
+				fix = builderHint(node),
 			})
 		end
 	end
@@ -303,6 +307,7 @@ local function mountRow<A, B, C>(
 			index = 1,
 			actual = Diagnostics.describe(produced),
 			expected = "a node created through runtime.create, or adopted from the host",
+			fix = builderHint(produced),
 		})
 	end
 	local inserted, failure = pcall(mountPoint.insert, produced, at)

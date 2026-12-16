@@ -225,9 +225,10 @@ local function createFragmentMount(
 							childKind = constructorKinds[child],
 							label = pendingLabel[child],
 							fix = if pendingLabel[child] ~= nil
-								then ("write %s %q {} -- an empty table is fine"):format(
+								then ("supply a props table with %s %q {} or %s(expression) {} for a computed name"):format(
 									constructorKinds[child],
-									pendingLabel[child]
+									pendingLabel[child],
+									constructorKinds[child]
 								)
 								else ("write %s {} -- an empty table is fine"):format(constructorKinds[child]),
 						}
