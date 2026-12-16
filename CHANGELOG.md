@@ -5,6 +5,11 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.5
+
+- Reuse keyed rows during identity-preserving permutations and reduce storage for sources with a single subscriber.
+- Point to the missing props table when a named builder reaches a mount or child list before its second call.
+
 ## 0.8.4
 
 - Hide the empty mesh part while a mesh loads. An optional fallback block remains visible during loading.
