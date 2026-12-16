@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.9
+
+- Report direct `Weld` and `WeldConstraint` construction as 3D findings in the consumer boundary check. Looking up existing joints remains allowed.
+
 ## 0.8.8
 
 - Reduce reactive graph, reactor drain, animation frame sweep, and module startup overhead across single-dependency formulas, direct and mapped property bindings, batched spring ticks, and runtime initialization.

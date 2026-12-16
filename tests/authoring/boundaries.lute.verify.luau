@@ -7,6 +7,24 @@ local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("Compose consumer boundaries", function()
+	it("reports hand-built joints as 3D and ignores references to existing joints", function()
+		local hits = Rule.lint(
+			parser.parse([[
+			local H = runtime.constructors
+			local weld = Instance.new("Weld")
+			local joint = H.WeldConstraint {}
+			local existing = part:FindFirstChildOfClass("Weld")
+			local other = part:FindFirstChildOfClass("WeldConstraint")
+		]]).root,
+			nil
+		)
+		expect(#hits):toBe(2)
+		expect(hits[1].category):toBe "3D"
+		expect(hits[1].message):toContain "Weld"
+		expect(hits[2].category):toBe "3D"
+		expect(hits[2].message):toContain "WeldConstraint"
+	end)
+
 	it("distinguishes UI, 3D, clock and root entry points from owned work", function()
 		local function inspect(source: string)
 			return Rule.lint(parser.parse(source).root, nil)
