@@ -198,6 +198,37 @@ describe("teardown heap", function()
 		runtime:dispose()
 	end)
 
+	it("releases reordered rows on removal and clear while the collection stays mounted", function()
+		local host = TestScene.create { ordersChildren = false }
+		local runtime = Compose.createRuntime(host.adapter)
+		local Frame = runtime.create "Frame"
+		local list = Compose.cell { 1, 2, 3, 4 }
+		local weak: { Compose.Node } = {}
+		setmetatable(weak, { __mode = "v" })
+		local dispose = runtime.mount(function()
+			return Frame {
+				Compose.keyed {
+					from = list,
+					render = function(value: Compose.ReadOnlyValue<number>, index: Compose.ReadOnlyValue<number>)
+						local row = Frame { LayoutOrder = index }
+						weak[value:peek()] = row
+						return row
+					end,
+				},
+			}
+		end, host.root)
+		list:set { 3, 4, 2, 1 }
+		expect(#weak):toBe(4)
+		list:set { 3, 2, 1 }
+		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		expect(weak[4] == nil):toBe(true)
+		list:set {}
+		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		expect(next(weak) == nil):toBe(true)
+		dispose()
+		runtime:dispose()
+	end)
+
 	it("releases static child ownership storage", function(_own, context)
 		measure(context, "static children", function(runtime, target, remember)
 			local Frame = runtime.create "Frame"
