@@ -203,6 +203,38 @@ describe("direct property bindings", function()
 		expect(outerSeen):toBe(2)
 	end)
 
+	it("can append after either end of a two-listener group is removed", function(own)
+		local world = Support.world()
+		local owner = Compose.createOwner(world.runtime.reactor)
+		own(function()
+			Compose.owner.dispose(owner)
+		end)
+		local source = Compose.cell(0)
+		local seen: { number } = {}
+		local function listen(id: number)
+			return Compose.owner.watchStatic(owner, source, function(value)
+				seen[id] = value
+			end)
+		end
+		local stop = listen(1)
+		for index = 2, 5 do
+			local remove = listen(index)
+			source:set(index)
+			expect(seen[index]):toBe(index)
+			if index % 2 == 0 then
+				remove()
+			else
+				stop()
+				stop = remove
+			end
+		end
+		source:set(6)
+		expect(seen):toEqual { 3, 2, 5, 4, 6 }
+		stop()
+		source:set(7)
+		expect(seen[5]):toBe(6)
+	end)
+
 	it("keeps new consumers live when a direct listener group changes", function(own)
 		local first, second = Support.world(), Support.world()
 		local left = Compose.createOwner(first.runtime.reactor)
