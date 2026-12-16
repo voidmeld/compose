@@ -4,10 +4,16 @@
 local Active = require "./ownership/active"
 local Children = require "@self/children"
 local Block = Children.block
-local Diagnostics = require "./diagnostics"
+local diagnosticsModule: typeof(require "./diagnostics")? = nil
+local function diagnostics(): typeof(require "./diagnostics")
+	local loaded = diagnosticsModule or require "./diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 local Dynamic = require "./dynamic"
 local Host = require "./host"
 local Nodes = require "./ownership/nodes"
+local custody = Nodes.custody
 local Owner = require "./ownership/owner"
 local Reactor = require "./reactive/reactor"
 local Props = require "@self/props"
@@ -153,7 +159,7 @@ local function createRuntime(host: Host.Host): Runtime
 	local function requireOwner(operation: string): Owner.Owner
 		local owner = Active.current()
 		if owner == nil then
-			return Diagnostics.raise(
+			return diagnostics().raise(
 				"owner/no-active-owner",
 				("%s ran with no owner to register with"):format(operation),
 				{
@@ -167,7 +173,7 @@ local function createRuntime(host: Host.Host): Runtime
 
 	local function destroyOwnedNode(subject: unknown)
 		if type(subject) ~= "table" and type(subject) ~= "userdata" then
-			return Diagnostics.raise("host/node-not-a-reference", "owned node is not a reference", {})
+			return diagnostics().raise("host/node-not-a-reference", "owned node is not a reference", {})
 		end
 		local node = subject
 		if not Nodes.isDestructible(node) then
@@ -196,8 +202,9 @@ local function createRuntime(host: Host.Host): Runtime
 
 	local function buildConstructor(kind: string)
 		if type(kind) ~= "string" then
-			return Diagnostics.raise("mount/kind-not-a-string", "create expects a node kind", {
-				actual = Diagnostics.describe(kind),
+			local diag = diagnostics()
+			return diag.raise("mount/kind-not-a-string", "create expects a node kind", {
+				actual = diag.describe(kind),
 				expected = 'a string the host understands, e.g. "Frame"',
 			})
 		end
@@ -235,7 +242,12 @@ local function createRuntime(host: Host.Host): Runtime
 			for index = 1, childCount do
 				local child = entries[index]
 				if type(child) == "table" or type(child) == "userdata" then
-					local ownedDestructible = Nodes.isOwnedDestructible(child, ownerToken)
+					local ownedDestructible: boolean?
+					if ownerToken ~= nil and custody[child] == ownerToken then
+						ownedDestructible = true
+					else
+						ownedDestructible = Nodes.isOwnedDestructible(child, ownerToken)
+					end
 					if ownedDestructible == nil then
 						if not surveyed then
 							surveyed = true
@@ -285,7 +297,7 @@ local function createRuntime(host: Host.Host): Runtime
 					local slot = Children.addSlot(current)
 					child(Children.mountPointFor(current, slot))
 				elseif constructorKinds[child] ~= nil then
-					return Diagnostics.raise(
+					return diagnostics().raise(
 						"mount/constructor-not-applied",
 						"a child is a constructor that was never given props",
 						{
@@ -304,10 +316,11 @@ local function createRuntime(host: Host.Host): Runtime
 						}
 					)
 				else
-					return Diagnostics.raise("mount/not-a-child", "a child is neither a node nor a directive", {
+					local diag = diagnostics()
+					return diag.raise("mount/not-a-child", "a child is neither a node nor a directive", {
 						kind = kind,
 						index = index,
-						actual = Diagnostics.describe(child),
+						actual = diag.describe(child),
 						expected = "a node, or a directive such as show(...) or keyed(...)",
 					})
 				end
@@ -315,10 +328,11 @@ local function createRuntime(host: Host.Host): Runtime
 		end
 		local function build(label: string?, props: unknown): Node
 			if type(props) ~= "table" then
-				return Diagnostics.raise("props/not-a-table", ("create(%q) expects a props table"):format(kind), {
+				local diag = diagnostics()
+				return diag.raise("props/not-a-table", ("create(%q) expects a props table"):format(kind), {
 					kind = kind,
 					label = label,
-					actual = Diagnostics.describe(props),
+					actual = diag.describe(props),
 					expected = "a table of properties, with children in its array part",
 				})
 			end
@@ -330,7 +344,12 @@ local function createRuntime(host: Host.Host): Runtime
 			local node = render.createNode(kind)
 			local token = owner.nodeToken or Nodes.ownerToken()
 			owner.nodeToken = token
-			Nodes.markOwned(node, token)
+			local nodeType = type(node)
+			if nodeType == "table" or nodeType == "userdata" then
+				custody[node] = token
+			else
+				Nodes.markOwned(node, token)
+			end
 			Owner.holdSubject(owner, destroyOwnedNode, node)
 			if inspecting.active then
 				inspector().node(owner, node, "owned")
@@ -394,7 +413,7 @@ local function createRuntime(host: Host.Host): Runtime
 
 	local function refuseAfterDispose(operation: string, label: string)
 		if runtimeDisposed then
-			return Diagnostics.raise("runtime/disposed", ("%s ran after runtime:dispose()"):format(operation), {
+			return diagnostics().raise("runtime/disposed", ("%s ran after runtime:dispose()"):format(operation), {
 				component = label,
 				contract = "a disposed runtime starts no new work",
 				fix = "create a new runtime, or mount before disposing this one",
@@ -432,9 +451,10 @@ local function createRuntime(host: Host.Host): Runtime
 
 	local function mountInto(produce: () -> { Node }, target: Node, label: string): (Dispose, { Node })
 		if type(target) ~= "table" and type(target) ~= "userdata" then
-			return Diagnostics.raise("mount/target-not-a-node", "mount expects a host node to mount into", {
+			local diag = diagnostics()
+			return diag.raise("mount/target-not-a-node", "mount expects a host node to mount into", {
 				component = label,
-				actual = Diagnostics.describe(target),
+				actual = diag.describe(target),
 				expected = "a node belonging to the host this runtime renders to",
 			})
 		end
@@ -567,7 +587,7 @@ local function createRuntime(host: Host.Host): Runtime
 	local function typedMotion<T>(codec: CoreTypes.Codec<T>): CoreTypes.Motion<T>
 		local loaded = motionModule or require "./animation/motion"
 		motionModule = loaded
-		return loaded.createMotion(host, requireOwner, codec)
+		return loaded.createMotion(host, requireOwner, codec, reactor)
 	end
 	local function motionOf(): CoreTypes.Motion<number>
 		local made = motion
@@ -576,7 +596,7 @@ local function createRuntime(host: Host.Host): Runtime
 		end
 		local loaded = motionModule or require "./animation/motion"
 		motionModule = loaded
-		local created = loaded.createScalarMotion(host, requireOwner)
+		local created = loaded.createScalarMotion(host, requireOwner, reactor)
 		motion = created
 		return created
 	end

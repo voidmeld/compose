@@ -10,10 +10,19 @@ local cellModule = require "../reactive/cell"
 local statsOn = require("../reactive/evaluation").stats.state
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
-local State = require "./props-state"
-local mapped = State.mapped
-local applying = State.applying
-local UNWRITTEN = State.unwritten
+type Mapping = { source: Types.ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
+local mapped: { [unknown]: Mapping } = {}
+local applying: { key: string? } = { key = nil }
+local UNWRITTEN: unknown = newproxy(false)
+local function configure(
+	sharedMapped: { [unknown]: Mapping },
+	sharedApplying: { key: string? },
+	sharedUnwritten: unknown
+)
+	mapped = sharedMapped
+	applying = sharedApplying
+	UNWRITTEN = sharedUnwritten
+end
 type Node = Host.Node
 local createWritten: (number, unknown?) -> { unknown } = table.create
 local createPrevious: (number, Binding??) -> { Binding? } = table.create
@@ -514,6 +523,7 @@ local function propertyTarget(host: Host.Host, targets: Targets): Target
 end
 
 return {
+	configure = configure,
 	newTargets = function(): Targets
 		return {}
 	end,

@@ -7,7 +7,32 @@ local Reactor = require "../reactive/reactor"
 local watchModule = require "../reactive/watch"
 local Graph = require "../reactive/graph"
 local Dynamic = require "../dynamic"
-local OwnerTypes = require "./types"
+
+type Subject = typeof((function(value: unknown)
+	if type(value) == "function" then
+		error "a held subject cannot be a function"
+	end
+	return value
+end)(nil))
+
+type Release = (subject: unknown) -> ()
+
+type Slot = Subject | Release
+
+type OwnerRecord<R> = {
+	parent: OwnerRecord<R>?,
+	nodeToken: number?,
+	reactor: R?,
+	boundary: { report: (unknown) -> () }?,
+	head: OwnerRecord<R>?,
+	disposed: boolean?,
+	previous: OwnerRecord<R>?,
+	following: OwnerRecord<R>?,
+	release: (() -> ())?,
+	after: (() -> ())?,
+	batchRelease: Release?,
+	[number]: Slot,
+}
 
 local inspecting = Nodes.inspecting
 
@@ -25,7 +50,7 @@ export type Boundary = {
 	report: (failure: unknown) -> (),
 }
 
-export type Owner = OwnerTypes.Owner<Reactor.Reactor>
+export type Owner = OwnerRecord<Reactor.Reactor>
 
 export type Entry = Owner
 
@@ -255,7 +280,7 @@ local function own(owner: Owner, dispose: Dispose, after: Dispose?): Dispose
 	end
 end
 
-local function holdIn(batch: Entry, releaseSubject: OwnerTypes.Release, subject: OwnerTypes.Subject)
+local function holdIn(batch: Entry, releaseSubject: Release, subject: Subject)
 	local release = batch.batchRelease
 	if release == releaseSubject then
 		batch[#batch + 1] = subject
@@ -272,7 +297,7 @@ local function holdIn(batch: Entry, releaseSubject: OwnerTypes.Release, subject:
 	batch[size + 2] = subject
 end
 
-local function holdSubject(owner: Owner, releaseSubject: OwnerTypes.Release, subject: OwnerTypes.Subject)
+local function holdSubject(owner: Owner, releaseSubject: Release, subject: Subject)
 	if owner.disposed then
 		releaseSubject(subject)
 		return
@@ -294,7 +319,7 @@ local function holdSubject(owner: Owner, releaseSubject: OwnerTypes.Release, sub
 	holdIn(head, releaseSubject, subject)
 end
 
-local function removeFromBatch(batch: Entry, subject: OwnerTypes.Subject): boolean
+local function removeFromBatch(batch: Entry, subject: Subject): boolean
 	local count = #batch
 	if count == 0 then
 		return false
@@ -322,7 +347,7 @@ local function removeFromBatch(batch: Entry, subject: OwnerTypes.Subject): boole
 	return false
 end
 
-local function unholdSubject(owner: Owner, subject: OwnerTypes.Subject)
+local function unholdSubject(owner: Owner, subject: Subject)
 	if owner.disposed then
 		return
 	end

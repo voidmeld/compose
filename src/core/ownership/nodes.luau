@@ -1,10 +1,21 @@
 --!strict
 --!native
-local Weak = require "../weak"
+local WEAK_KEYS = table.freeze { __mode = "ks" }
 
-local Diagnostics = require "../diagnostics"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 local Host = require "../host"
-local OwnerTypes = require "./types"
+
+type OwnerNode = {
+	nodeToken: number?,
+	head: OwnerNode?,
+	following: OwnerNode?,
+	read [number]: unknown,
+}
 
 type Node = Host.Node
 
@@ -12,13 +23,14 @@ export type Custody = "owned" | "adopted" | "borrowed"
 
 local custody: { [unknown]: Custody | number | Node } = {}
 local preservedEvents: { [Node]: unknown } = {}
+local preservedCount = 0
 local issuedToken = 0
 local TOKEN_STRIDE = 4
 local BORROWED_TAG = 1
 local ADOPTED_TAG = 2
 
-Weak.keys(custody)
-Weak.keys(preservedEvents)
+setmetatable(custody, WEAK_KEYS)
+setmetatable(preservedEvents, WEAK_KEYS)
 
 local tracked = { dependents = 0, labels = 0, charges = 0 }
 
@@ -29,11 +41,11 @@ local function assertReference(node: Node, operation: string)
 	if kind == "table" or kind == "userdata" then
 		return
 	end
-	return Diagnostics.raise(
+	return diagnostics().raise(
 		"host/node-not-a-reference",
 		("%s received a node that is not a reference value"):format(operation),
 		{
-			actual = Diagnostics.describe(node),
+			actual = diagnostics().describe(node),
 			expected = "a table or userdata",
 			contract = "host nodes must be reference values so custody and identity can be tracked",
 		}
@@ -50,7 +62,7 @@ local function markOwned(node: Node, token: number)
 	custody[node] = token
 end
 
-local function belongsTo<R>(node: Node, owner: OwnerTypes.Owner<R>): boolean
+local function belongsTo(node: Node, owner: OwnerNode): boolean
 	local known = custody[node]
 	if type(known) == "table" or type(known) == "userdata" then
 		for index = 1, #owner do
@@ -92,11 +104,7 @@ local function isOwnedDestructible(node: Node, token: number?): boolean?
 	return false
 end
 
-local function foreignLeaves<R>(
-	children: { [number]: Host.Child? },
-	first: number,
-	owner: OwnerTypes.Owner<R>
-): { [unknown]: true }?
+local function foreignLeaves<R>(children: { [number]: Host.Child? }, first: number, owner: OwnerNode): { [unknown]: true }?
 	local pending = 0
 	for index = first, #children do
 		local child = children[index]
@@ -143,6 +151,9 @@ local function protect(node: Node)
 	if type(known) == "number" and known > 0 then
 		custody[node] = -known
 	elseif type(known) == "table" or type(known) == "userdata" then
+		if preservedEvents[node] == nil then
+			preservedCount += 1
+		end
 		preservedEvents[node] = known
 		custody[node] = "owned"
 	end
@@ -156,6 +167,9 @@ local function changeCustody(node: Node, kind: Custody, tag: number)
 		custody[node] = if known < 0 then -token else token
 	else
 		if type(known) == "table" or type(known) == "userdata" then
+			if preservedEvents[node] == nil then
+				preservedCount += 1
+			end
 			preservedEvents[node] = known
 		end
 		custody[node] = kind
@@ -214,14 +228,20 @@ local function takeEvent(node: Node): unknown
 		custody[node] = "owned"
 		return known
 	end
+	if preservedCount == 0 then
+		return nil
+	end
 	local connection = preservedEvents[node]
-	preservedEvents[node] = nil
+	if connection ~= nil then
+		preservedEvents[node] = nil
+		preservedCount -= 1
+	end
 	return connection
 end
 
 local dependents: { [Node]: { () -> () } } = {}
 
-Weak.keys(dependents)
+setmetatable(dependents, WEAK_KEYS)
 
 local function attachDependent(node: Node, dispose: () -> ()): () -> ()
 	assertReference(node, "mount")
@@ -278,7 +298,7 @@ end
 
 local labels: { [Node]: string } = {}
 
-Weak.keys(labels)
+setmetatable(labels, WEAK_KEYS)
 
 local function label(node: Node, name: string)
 	if labels[node] == nil then
@@ -316,7 +336,10 @@ end
 
 local function forget(node: Node)
 	custody[node] = nil
-	preservedEvents[node] = nil
+	if preservedCount > 0 and preservedEvents[node] ~= nil then
+		preservedEvents[node] = nil
+		preservedCount -= 1
+	end
 	if tracked.labels > 0 and labels[node] ~= nil then
 		labels[node] = nil
 		tracked.labels -= 1
@@ -343,6 +366,7 @@ end
 local function resetForTests()
 	table.clear(custody)
 	table.clear(preservedEvents)
+	preservedCount = 0
 	table.clear(dependents)
 	table.clear(labels)
 	tracked.dependents = 0
@@ -351,6 +375,7 @@ local function resetForTests()
 end
 
 return {
+	custody = custody,
 	inspecting = inspecting,
 	tracked = tracked,
 	markOwned = markOwned,

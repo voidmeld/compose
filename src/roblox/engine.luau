@@ -1,28 +1,88 @@
 --!strict
 --!nolint DeprecatedApi
+local Compose = require "../core"
 local Dynamic = require "../core/dynamic"
 
-local Types = require "./types"
+export type Viewport = { width: number, height: number }
 
-export type Viewport = Types.Viewport
-export type ViewportOptions = Types.ViewportOptions
-export type PreferredInputClass = Types.PreferredInputClass
-export type PreferredInputSpec = Types.PreferredInputSpec
-export type Connection = Types.Connection
-export type Destroyable = Types.Destroyable
-export type Signal<A... = ...unknown> = Types.Signal<A...>
-export type Vector2 = Types.Vector2
-export type Vector3 = Types.Vector3
-export type Color3 = Types.Color3
-export type UDim = Types.UDim
-export type UDim2 = Types.UDim2
-export type CFrame = Types.CFrame
-export type Instance = Types.Instance
-export type DataModel = Types.DataModel
-export type Datatypes = Types.Datatypes
-export type Engine = Types.Engine
-export type Codecs = Types.Codecs
-export type Source = Types.Source
+export type ViewportOptions = {
+	minimumSide: number?,
+	fallback: Viewport?,
+}
+
+export type PreferredInputClass = "Touch" | "KeyboardAndMouse" | "Gamepad"
+
+export type PreferredInputSpec = {
+	class: PreferredInputClass,
+	token: string,
+}
+
+export type Connection = {
+	Disconnect: (self: Connection) -> (),
+}
+
+export type Destroyable = {
+	Destroy: (self: Destroyable) -> (),
+}
+
+export type Signal<Args... = ...unknown> = {
+	Connect: (self: Signal<Args...>, handler: (Args...) -> ()) -> Connection,
+}
+
+export type Vector2 = { read X: number, read Y: number }
+export type Vector3 = { read X: number, read Y: number, read Z: number }
+export type Color3 = { read R: number, read G: number, read B: number }
+export type UDim = { read Scale: number, read Offset: number }
+export type UDim2 = { read X: UDim, read Y: UDim }
+export type CFrame = { GetComponents: (self: CFrame) -> ...number }
+export type Instance = {
+	ClassName: string,
+	Name: string,
+	Parent: unknown,
+	Destroy: (self: Instance) -> (),
+	SetAttribute: (self: Instance, name: string, value: unknown) -> (),
+	GetPropertyChangedSignal: (self: Instance, name: string) -> Signal<()>,
+}
+export type DataModel = {
+	GetService: (self: DataModel, name: string) -> unknown,
+}
+
+export type Datatypes = {
+	read Vector2: ((x: number, y: number) -> Vector2)?,
+	read Vector3: ((x: number, y: number, z: number) -> Vector3)?,
+	read Color3: ((r: number, g: number, b: number) -> Color3)?,
+	read UDim: ((scale: number, offset: number) -> UDim)?,
+	read UDim2: ((xScale: number, xOffset: number, yScale: number, yOffset: number) -> UDim2)?,
+	read CFrame: ((position: { X: number, Y: number, Z: number }, rotation: { number }) -> CFrame)?,
+}
+
+export type Engine = {
+	read new: (className: string) -> Instance,
+	read readProperty: ((object: unknown, key: string) -> unknown)?,
+	read writeProperty: ((object: unknown, key: string, value: unknown) -> ())?,
+	read heartbeat: Signal<number>,
+	read clock: () -> number,
+	read typeName: (value: unknown) -> string,
+	read destroy: (object: unknown) -> (),
+	read propertyChanged: (object: unknown, property: string) -> Signal<()>,
+
+	read datatypes: Datatypes,
+	read readCFrame: ((value: CFrame) -> (number, number, number, { number }))?,
+}
+
+export type Codecs = {
+	Vector2: Compose.Codec<Vector2>?,
+	Vector3: Compose.Codec<Vector3>?,
+	Color3: Compose.Codec<Color3>?,
+	UDim: Compose.Codec<UDim>?,
+	UDim2: Compose.Codec<UDim2>?,
+	CFrame: Compose.Codec<CFrame>?,
+}
+
+export type Source = {
+	read datatypes: Datatypes,
+	read readCFrame: ((value: CFrame) -> (number, number, number, { number }))?,
+}
 
 local ambientModule: typeof(require "./ambient")? = nil
 

@@ -41,6 +41,8 @@ local node = erase<<(subject: unknown) -> Types.Node>>(identity)
 local valueNode = erase<<(subject: unknown) -> Types.Node & Types.ReadOnlyValue<unknown>>>(identity)
 local nodeList = erase<<(produced: unknown) -> { Host.Node }>>(identity)
 local teardown = erase<<(callback: unknown) -> () -> ()>>(identity)
+local easing = erase<<(proxy: unknown) -> typeof(require "./animation/easing")>>(identity)
+local secondIndex = erase<<<S>(index: number) -> S>>(identity)
 
 local function cache(target: Types.Node, value: unknown)
 	target.value = value
@@ -52,6 +54,8 @@ end
 return {
 	nodeList = nodeList,
 	teardown = teardown,
+	easing = easing,
+	secondIndex = secondIndex,
 	node = node,
 	valueNode = valueNode,
 	entries = entries,

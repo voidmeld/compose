@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.8
+
+- Reduce reactive graph, reactor drain, animation frame sweep, and module startup overhead across single-dependency formulas, direct and mapped property bindings, batched spring ticks, and runtime initialization.
+
 ## 0.8.7
 
 - Preview literal Roblox3D scene modules in the Studio plugin with a private camera. Stage edits stay local to the preview.

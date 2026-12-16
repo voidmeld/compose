@@ -1,14 +1,17 @@
 --!strict
 --!native
 
-local PropClass = require "./prop-class"
 local Evaluation = require "./evaluation"
 local stats = Evaluation.stats
+local evaluationCache = Evaluation.cache
+local validationState = Evaluation.validation
 local Dynamic = require "../dynamic"
 local Graph = require "./graph"
-local Nodes = require "./node"
+local graphUse = Graph.use
+local Nodes = Graph.nodes
 local Types = require "./types"
 local statsOn = stats.state
+local runningThread = coroutine.running
 
 type Body = (use: Types.Use) -> ()
 type Node = Types.Node
@@ -71,6 +74,7 @@ WATCH.__index = WATCH
 Nodes.adopt(WATCH)
 WATCH.state = CLEAN
 WATCH.kind = 3
+WATCH.groupReactor = false
 WATCH.released = false
 WATCH.queued = false
 
@@ -92,12 +96,13 @@ Nodes.adopt(TERMINAL)
 TERMINAL.state = CLEAN
 TERMINAL.group = true
 TERMINAL.kind = 4
+TERMINAL.groupReactor = false
 TERMINAL.released = false
 TERMINAL.queued = false
 
 local resume: Node? = nil
 
-local function sweep(leader: Node, producer: Node, from: Node?)
+local function sweep(leader: Node, _producer: Node, from: Node?)
 	local reactor = leader.reactor
 	local frame, previousConsumer, previousOrder, previousReads = Evaluation.enterFrame(leader)
 	local edge = from
@@ -195,6 +200,7 @@ GUARDED.__index = GUARDED
 Nodes.adopt(GUARDED)
 GUARDED.state = CLEAN
 GUARDED.kind = 3
+GUARDED.groupReactor = false
 GUARDED.released = false
 GUARDED.queued = false
 
@@ -280,10 +286,10 @@ local function watchTerminal(reactor: Reactor, body: Body): Dispose
 	return start(reactor, body, TERMINAL, nil)
 end
 
-type WriteFn = PropClass.Write
-type ReadFn = PropClass.Read
+type WriteFn = Graph.PropWrite
+type ReadFn = Graph.PropRead
 
-local propEffectClassFor = PropClass.cached(function(reactor, write, liveRead, unwritten)
+local propEffectClassFor = Graph.propClassCached(function(reactor, write, liveRead, unwritten)
 	local class = {}
 	class.__index = class
 	Nodes.adopt(class)
@@ -291,10 +297,57 @@ local propEffectClassFor = PropClass.cached(function(reactor, write, liveRead, u
 	class.state = CLEAN
 	class.group = true
 	class.kind = 4
+	class.groupReactor = false
 	class.released = false
 	class.queued = false
 	class.run = TERMINAL.run
-	class.runIn = TERMINAL.runIn
+	class.runIn = function(node: Node, frame: Evaluation.Evaluation)
+		if
+			node.source ~= nil
+			or node.state == CHECK
+			or node.released
+			or node.coalesced ~= nil
+			or statsOn.enabled
+			or validationState.validating
+		then
+			TERMINAL.run(node, frame)
+			return
+		end
+		node.state = CLEAN
+		local body = node.body
+		local subject = node.subject
+		local key = node.fastKey
+		if body == nil or subject == nil or key == nil then
+			return
+		end
+		local previousConsumer = frame.consumer
+		local previousReads = frame.reads
+		frame.consumer = node
+		frame.reads = 0
+		local current = body(graphUse)
+		local reads = frame.reads or 0
+		frame.consumer = previousConsumer
+		frame.reads = previousReads
+		if evaluationCache.frame ~= frame then
+			evaluationCache.thread = runningThread()
+			evaluationCache.frame = frame
+		end
+		if node.ver1 == -1 then
+			if (node.depCount or 0) > reads then
+				Graph.trim(node, reads + 1)
+			end
+		elseif reads == 0 and node[1] ~= nil then
+			Graph.trim(node, 1)
+		end
+		if current == node.written and current ~= unwritten and liveRead ~= nil then
+			local ok, live = pcall(liveRead, subject, key)
+			if ok and live == current then
+				return
+			end
+		end
+		node.written = current
+		write(subject, key, current)
+	end
 	class.effect = function(use: Types.Use, node: Node?)
 		if node == nil then
 			return
@@ -306,7 +359,12 @@ local propEffectClassFor = PropClass.cached(function(reactor, write, liveRead, u
 			return
 		end
 		local current = body(use)
-		if PropClass.unchanged(node.written, current, unwritten, liveRead, subject, key) then
+		if
+			current == node.written
+			and current ~= unwritten
+			and liveRead ~= nil
+			and Graph.propUnchanged(node.written, current, unwritten, liveRead, subject, key)
+		then
 			return
 		end
 		node.written = current

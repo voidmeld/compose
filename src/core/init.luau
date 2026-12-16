@@ -31,8 +31,6 @@ local inspectModule: typeof(require "@self/ownership/inspect")? = nil
 local profileModule: typeof(require "@self/reactive/profile")? = nil
 
 local Active = require "@self/ownership/active"
-local AnimationEasing = require "@self/animation/easing"
-local Diagnostics = require "@self/diagnostics"
 local Dynamic = require "@self/dynamic"
 local Graph = require "@self/reactive/graph"
 local HostProtocol = require "@self/host"
@@ -48,6 +46,29 @@ local reactorModule = require "@self/reactive/reactor"
 local watchModule = require "@self/reactive/watch"
 local Evaluation = require "@self/reactive/evaluation"
 local stats = Evaluation.stats
+
+local easingModule: typeof(require "@self/animation/easing")? = nil
+local diagnosticsModule: typeof(require "@self/diagnostics")? = nil
+
+local function loadEasing(): typeof(require "@self/animation/easing")
+	local loaded = easingModule
+	if loaded ~= nil then
+		return loaded
+	end
+	local required = require "@self/animation/easing"
+	easingModule = required
+	return required
+end
+
+local function loadDiagnostics(): typeof(require "@self/diagnostics")
+	local loaded = diagnosticsModule
+	if loaded ~= nil then
+		return loaded
+	end
+	local required = require "@self/diagnostics"
+	diagnosticsModule = required
+	return required
+end
 
 export type Dispose = Types.Dispose
 export type Use = Types.Use
@@ -156,7 +177,11 @@ export type MountBudgetStatus = CoreTypes.MountBudgetStatus
 export type MountBudgetOptions<V, K> = CoreTypes.MountBudgetOptions<V, K>
 
 export type WorkCounters = Evaluation.Counters
-export type Diagnostic = Diagnostics.Parsed
+export type Diagnostic = {
+	code: string,
+	summary: string,
+	fields: { [string]: string },
+}
 export type ProfileOptions = Types.ProfileOptions
 export type ProfileReport = Types.ProfileReport
 export type ProfileNode = Types.ProfileNodeRow
@@ -234,7 +259,7 @@ local function createRootOwner(body: (owner: OwnerModule.Owner) -> (), reactor: 
 	return loaded.createRootOwner(body, reactor)
 end
 
-local function cubicBezier(x1: number, y1: number, x2: number, y2: number): AnimationEasing.Easing
+local function cubicBezier(x1: number, y1: number, x2: number, y2: number): CoreTypes.Easing
 	local loaded = cubicBezierModule or require "@self/animation/cubic-bezier"
 	cubicBezierModule = loaded
 	return loaded(x1, y1, x2, y2)
@@ -448,10 +473,27 @@ local function formula<T>(body: Types.Body<T>, equals: Types.Equals<T>?): Types.
 	return loaded(body, equals, Active.current())
 end
 
+local formatDiagnostic: typeof(require("@self/diagnostics").format) = function(code, summary, fields)
+	return loadDiagnostics().format(code, summary, fields)
+end
+
+local parseDiagnostic: typeof(require("@self/diagnostics").parse) = function(message)
+	return loadDiagnostics().parse(message)
+end
+
+local easing = Dynamic.easing(setmetatable({}, {
+	__index = function(_self: unknown, key: string): unknown
+		return Dynamic.read(loadEasing(), key)
+	end,
+	__iter = function()
+		return next, loadEasing()
+	end,
+}))
+
 local function watch(body: (use: Types.Use) -> (), label: string?): Types.Dispose
 	local owner = Active.current()
 	if owner == nil then
-		return Diagnostics.raise("owner/no-active-owner", "watch ran with no owner to hold it", {
+		return loadDiagnostics().raise("owner/no-active-owner", "watch ran with no owner to hold it", {
 			contract = "a watch lives exactly as long as the owner that created it",
 			fix = "call it inside a component, or use Compose.owner.watch(owner, ...) with an explicit owner",
 		})
@@ -474,14 +516,15 @@ local function cleanup(value: unknown): Types.Dispose
 				Dynamic.invoke(Dynamic.read(object, "dispose"), object)
 			end
 		else
-			return Diagnostics.raise("owner/uncleanable", "cleanup was given a table it cannot tear down", {
+			return loadDiagnostics().raise("owner/uncleanable", "cleanup was given a table it cannot tear down", {
 				actual = "table with neither destroy nor dispose",
 				expected = "a function, or a table with a destroy or dispose method",
 			})
 		end
 	else
-		return Diagnostics.raise("owner/uncleanable", "cleanup was given something it cannot tear down", {
-			actual = Diagnostics.describe(value),
+		local diag = loadDiagnostics()
+		return diag.raise("owner/uncleanable", "cleanup was given something it cannot tear down", {
+			actual = diag.describe(value),
 			expected = "a function, or a table with a destroy or dispose method",
 		})
 	end
@@ -506,17 +549,14 @@ local function sample<T>(source: Types.Source<T>): T
 		if cellModule.isValue(source) then
 			return source:peek()
 		end
-		local actual = Diagnostics.describe(source)
-		return Diagnostics.raise(
-			"reactive/not-a-source",
-			("Compose.sample was given a %s it cannot read"):format(actual),
-			{
-				actual = actual,
-				expected = "a cell, a formula, or a function taking `use`",
-				contract = "sample reads a source's current value once, without recording a dependency",
-				fix = "pass the cell or formula itself, or a body that reads one",
-			}
-		)
+		local diag = loadDiagnostics()
+		local actual = diag.describe(source)
+		return diag.raise("reactive/not-a-source", ("Compose.sample was given a %s it cannot read"):format(actual), {
+			actual = actual,
+			expected = "a cell, a formula, or a function taking `use`",
+			contract = "sample reads a source's current value once, without recording a dependency",
+			fix = "pass the cell or formula itself, or a body that reads one",
+		})
 	end
 	local body = source
 	return watchModule.sample(function(): T
@@ -528,15 +568,16 @@ local withOwner = Active.withOwner
 
 local function bindOwner<Args..., Rets...>(body: (Args...) -> Rets...): (Args...) -> Rets...
 	if type(body) ~= "function" then
-		return Diagnostics.raise("owner/bind-body-not-a-function", "bindOwner expects the function to bind", {
-			actual = Diagnostics.describe(body),
+		local diag = loadDiagnostics()
+		return diag.raise("owner/bind-body-not-a-function", "bindOwner expects the function to bind", {
+			actual = diag.describe(body),
 			expected = "a function to run later under the owner active now",
 			contract = "bindOwner exists to carry one callback back into its owner; there is nothing else to bind",
 		})
 	end
 	local owner = Active.current()
 	if owner == nil then
-		return Diagnostics.raise("owner/no-active-owner", "bindOwner has no owner to bind to", {
+		return loadDiagnostics().raise("owner/no-active-owner", "bindOwner has no owner to bind to", {
 			contract = "a bound callback re-enters the owner that created it, so there has to be one to capture",
 			fix = "call Compose.bindOwner inside the component or mount whose owner the callback belongs to",
 		})
@@ -616,8 +657,9 @@ local numberCodec: CoreTypes.Codec<number> = {
 	arity = 1,
 	encode = function(value: number, out: { number })
 		if type(value) ~= "number" then
-			return Diagnostics.raise("animation/no-codec", "numeric motion requires a number", {
-				actual = Diagnostics.describe(value),
+			local diag = loadDiagnostics()
+			return diag.raise("animation/no-codec", "numeric motion requires a number", {
+				actual = diag.describe(value),
 				fix = "select runtime.motion(codec) for another value type",
 			})
 		end
@@ -683,7 +725,7 @@ return {
 	createSlot = createSlot,
 	geometry = geometry,
 
-	easing = AnimationEasing,
+	easing = easing,
 	cubicBezier = cubicBezier,
 	numberCodec = numberCodec,
 	createSpringState = createSpringState,
@@ -695,8 +737,8 @@ return {
 	createContext = createContext,
 	boundary = boundary,
 
-	formatDiagnostic = Diagnostics.format,
-	parseDiagnostic = Diagnostics.parse,
+	formatDiagnostic = formatDiagnostic,
+	parseDiagnostic = parseDiagnostic,
 	setWorkCounters = stats.setEnabled,
 	readWorkCounters = stats.read,
 	resetWorkCounters = stats.reset,
