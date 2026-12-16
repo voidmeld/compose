@@ -102,7 +102,7 @@ TERMINAL.queued = false
 
 local resume: Node? = nil
 
-local function sweep(leader: Node, producer: Node, from: Node?)
+local function sweep(leader: Node, _producer: Node, from: Node?)
 	local reactor = leader.reactor
 	local frame, previousConsumer, previousOrder, previousReads = Evaluation.enterFrame(leader)
 	local edge = from

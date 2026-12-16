@@ -1,4 +1,6 @@
 --!strict
 --!native
 
-return require("./graph").nodes
+local Graph = require "./graph"
+
+return Graph.nodes

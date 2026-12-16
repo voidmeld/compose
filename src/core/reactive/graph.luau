@@ -850,6 +850,41 @@ local function dependenciesMoved(consumer: Node): boolean
 	return false
 end
 
+local function runFastFormula(
+	body: (use: Types.Use) -> ...unknown,
+	deps: { Node? },
+	vers: { number? },
+	current: Evaluation.Evaluation
+): (unknown, number)
+	local fastReads = 0
+	local active = true
+	local function fastUse<T>(value: Types.ReadOnlyValue<T>): T
+		if active then
+			local following = fastReads + 1
+			if deps[following] == value then
+				local node: Node = value
+				local ver = node.version
+				if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
+					fastReads = following
+					vers[following] = ver
+					local valueCache = value.cache
+					if valueCache ~= nil then
+						return valueCache.value
+					end
+					return Nodes.readCached(value)
+				end
+			end
+		end
+		current.reads = fastReads
+		local result = use(value)
+		fastReads = current.reads or 0
+		return result
+	end
+	local incoming: unknown = body(fastUse)
+	active = false
+	return incoming, fastReads
+end
+
 local function makeFormulaRefresh(
 	defaultEquals: (unknown, unknown) -> boolean,
 	compare: (unknown, unknown, unknown) -> boolean,
@@ -934,33 +969,7 @@ local function makeFormulaRefresh(
 		elseif deps ~= nil then
 			local vers = self.vers
 			if vers ~= nil and (self.depCount or 0) >= 8 and not validationState.validating and dirtyRouters == 0 then
-				local fastReads = 0
-				local active = true
-				local function fastUse<T>(value: Types.ReadOnlyValue<T>): T
-					if active then
-						local following = fastReads + 1
-						if deps[following] == value then
-							local node: Node = value
-							local ver = node.version
-							if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
-								fastReads = following
-								vers[following] = ver
-								local valueCache = value.cache
-								if valueCache ~= nil then
-									return valueCache.value
-								end
-								return Nodes.readCached(value)
-							end
-						end
-					end
-					current.reads = fastReads
-					local result = use(value)
-					fastReads = current.reads or 0
-					return result
-				end
-				incoming = body(fastUse)
-				active = false
-				reads = fastReads
+				incoming, reads = runFastFormula(body, deps, vers, current)
 			elseif validationState.validating then
 				incoming = Evaluation.call(body, use)
 				reads = current.reads or 0

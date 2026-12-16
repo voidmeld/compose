@@ -108,6 +108,30 @@ local function fail(reactor: Reactor, message: string)
 	table.insert(errors, message)
 end
 
+local function runMapped(node: Node, mappedWrite: ({}, string, unknown) -> (), producer: Node)
+	local version = producer.version
+	if node.version == version then
+		return
+	end
+	node.version = version
+	local subject = node.subject
+	local key = node.fastKey
+	local transform = node.transform
+	if subject == nil or key == nil or transform == nil then
+		return
+	end
+	local nextValue = transform(producer.value)
+	local written = node.written
+	if nextValue == written and written ~= node.unwritten then
+		local liveRead = node.liveRead
+		if liveRead ~= nil and liveRead(subject, key) == nextValue then
+			return
+		end
+	end
+	node.written = nextValue
+	mappedWrite(subject, key, nextValue)
+end
+
 local function runRest(reactor: Reactor): unknown
 	local queue = reactor.queue
 	local statsDisabled = not statsOn.enabled
@@ -139,25 +163,7 @@ local function runRest(reactor: Reactor): unknown
 					if mappedWrite then
 						local producer = node[1]
 						if producer ~= nil then
-							local version = producer.version
-							if node.version ~= version then
-								node.version = version
-								local subject = node.subject
-								local key = node.fastKey
-								local transform = node.transform
-								if subject ~= nil and key ~= nil and transform ~= nil then
-									local nextValue = transform(producer.value)
-									local written = node.written
-									if nextValue == written and written ~= node.unwritten then
-										local liveRead = node.liveRead
-										if liveRead ~= nil and liveRead(subject, key) == nextValue then
-											continue
-										end
-									end
-									node.written = nextValue
-									mappedWrite(subject, key, nextValue)
-								end
-							end
+							runMapped(node, mappedWrite, producer)
 							continue
 						end
 					end

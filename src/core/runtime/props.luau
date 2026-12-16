@@ -339,7 +339,7 @@ local function bindFunction(
 	local readable = if type(value) == "table" then cellModule.asValue(value) else nil
 	local source: Host.PropFunction
 	if readable ~= nil then
-		function source(use: Types.Use): unknown
+		source = function(use: Types.Use): unknown
 			return use(readable)
 		end
 	elseif type(value) == "function" then
