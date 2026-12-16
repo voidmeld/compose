@@ -765,12 +765,8 @@ local checks: { Check } = {
 			value, block = Design.document.insert(value, Roblox3D, "n1", "Part")
 			value = Design.document.change(value, Roblox3D, block, "size", { literal = { 6, 6, 6 } })
 			value = Design.document.change(value, Roblox3D, block, "position", { literal = { 0, 3, 0 } })
-			local editor = DesignEditor.create(
-				Roblox3D,
-				value,
-				screen,
-				{ stageSize = { X = 0, Y = 0 }, runtime = runtime, environment = environment }
-			)
+			local editor =
+				DesignEditor.create(Roblox3D, value, screen, { runtime = runtime, environment = environment })
 			local function settle()
 				for _ = 1, 6 do
 					game:GetService("RunService").RenderStepped:Wait()
