@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.6
+
+- Release removed rows and keys after reordering a list, even while its parent stays mounted.
+
 ## 0.8.5
 
 - Reuse keyed rows during identity-preserving permutations and reduce storage for sources with a single subscriber.

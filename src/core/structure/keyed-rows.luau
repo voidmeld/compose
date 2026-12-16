@@ -70,6 +70,7 @@ local function keyedRows<V, K, S>(
 			table.clear(matched)
 			table.clear(keys)
 			table.clear(scratch)
+			table.clear(diffKeys)
 		end)
 
 		local function normalize()
@@ -244,6 +245,10 @@ local function keyedRows<V, K, S>(
 						order[at] = nil
 					end
 					table.clear(entries)
+					table.clear(matched)
+					table.clear(keys)
+					table.clear(scratch)
+					table.clear(diffKeys)
 					base, count = 0, 0
 				end
 				hadFailure = false
@@ -512,6 +517,9 @@ local function keyedRows<V, K, S>(
 					end
 				end
 				if singleRemoval then
+					table.clear(matched)
+					table.clear(keys)
+					table.clear(diffKeys)
 					for at = 1, staleCount do
 						local index = stale[at]
 						local entry = rows[offset + index]
@@ -591,6 +599,7 @@ local function keyedRows<V, K, S>(
 			local mark = epoch + 1
 			epoch = mark + wanted
 			table.clear(matched)
+			table.clear(diffKeys)
 			local changed = 0
 			local rows, wantedSeconds, offset = order, seconds, base
 			local prefix, staleCount = 0, 0
