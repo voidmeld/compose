@@ -853,9 +853,44 @@ end
 local function create(
 	runtime: Compose.Runtime,
 	environment: Environment.Environment,
-	sequences: Sequences?
+	sequences: Sequences?,
+	meshCapacity: number?
 ): Design.Library
 	local ui = UI.create(runtime, environment, true)
+	local capacity = meshCapacity or 0
+	assert(capacity >= 0 and capacity % 1 == 0, "meshCapacity must be a nonnegative integer")
+	local sources: { [string]: unknown } = {}
+	local slots: { string } = {}
+	local cursor = 1
+	local function destroy(source: unknown)
+		pcall(function()
+			ui.call(source, "Destroy")
+		end)
+	end
+	if capacity > 0 then
+		Compose.cleanup(function()
+			capacity = 0
+			for _, source in sources do
+				destroy(source)
+			end
+			table.clear(sources)
+			table.clear(slots)
+		end)
+	end
+	local function retain(uri: string, source: unknown)
+		if capacity == 0 or sources[uri] ~= nil then
+			destroy(source)
+			return
+		end
+		local older = slots[cursor]
+		if older then
+			destroy(sources[older])
+			sources[older] = nil
+		end
+		slots[cursor] = uri
+		sources[uri] = source
+		cursor = cursor % capacity + 1
+	end
 	local function apply(property: Resolved?, set: (Design.Literal?) -> ())
 		if property == nil then
 			return
@@ -1403,31 +1438,40 @@ local function create(
 				status:set "loading"
 				local current = generation
 				local loader: (string) -> unknown = load
-				ui.runtime.scheduler().after(0, function()
-					if current ~= generation then
-						return
-					end
-					local loaded, source = pcall(loader, uri)
-					if loaded and source ~= nil and current ~= generation then
-						pcall(function()
-							ui.call(source, "Destroy")
-						end)
-					end
-					if current ~= generation then
-						return
-					end
-					if not loaded or source == nil then
-						status:set "fallback"
-						return
-					end
+				local function install(source: unknown): boolean
 					local applied = pcall(function()
 						ui.call(part, "ApplyMesh", source)
 					end)
 					pcall(ui.set, part, "TextureID", texture)
-					pcall(function()
-						ui.call(source, "Destroy")
-					end)
 					status:set(if applied then "ready" else "fallback")
+					return applied
+				end
+				local ready = sources[uri]
+				if ready ~= nil then
+					install(ready)
+					return
+				end
+				ui.runtime.scheduler().after(0, function()
+					if current ~= generation then
+						return
+					end
+					local cached = sources[uri]
+					if cached ~= nil then
+						install(cached)
+						return
+					end
+					local loaded, source = pcall(loader, uri)
+					if not loaded or source == nil then
+						if current == generation then
+							status:set "fallback"
+						end
+						return
+					end
+					if current == generation and install(source) then
+						retain(uri, source)
+					else
+						destroy(source)
+					end
 				end)
 			end)
 			apply(props.textureId, function(value: Design.Literal?)

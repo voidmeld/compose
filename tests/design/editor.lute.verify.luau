@@ -3004,6 +3004,53 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("reuses ready mesh sources within a bounded library owner", function()
+		local w = Support.world "3d"
+		local calls, applied, destroyed = 0, 0, 0
+		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown)
+			applied += 1
+		end)
+		w.environment.values.mesh = function(uri: string): unknown
+			calls += 1
+			if uri == "failed" then
+				return nil
+			end
+			local source = w.env.createInstance "MeshPart"
+			source.Destroying:Connect(function()
+				destroyed += 1
+			end)
+			return source
+		end
+		Compose.withRootOwner(function()
+			local library = DesignEditor.roblox3DLibrary(w.runtime, w.environment, nil, 1)
+			local function show(uri: string)
+				local value = Design.document.new("Probe", library, "MeshPart")
+				value = Design.document.change(value, library, value.root.id, "meshId", { literal = uri })
+				local stop = w.runtime.mount(function(): Compose.Node
+					return Support.node(Design.render(value, library, {}))
+				end, w.screen)
+				local immediate = applied
+				w.settle()
+				stop()
+				return immediate
+			end
+			show "first"
+			expect(applied):toBe(1)
+			expect(show "first"):toBe(2)
+			expect(calls):toBe(1)
+			show "failed"
+			show "failed"
+			expect(calls):toBe(3)
+			show "second"
+			expect(destroyed):toBe(1)
+			show "first"
+			expect(calls):toBe(5)
+			expect(applied):toBe(4)
+		end, w.runtime.reactor)
+		expect(destroyed):toBe(3)
+		w.close()
+	end)
+
 	it("loads a design mesh through the environment and applies it after the build", function()
 		local w = Support.world "3d"
 		local applied = 0
