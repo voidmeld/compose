@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.10
+
+- Allow a 3D library to retain a bounded set of mesh sources for immediate reuse when the same assets appear in another scene. Existing callers keep the original loading behavior.
+
 ## 0.8.9
 
 - Report direct `Weld` and `WeldConstraint` construction as 3D findings in the consumer boundary check. Looking up existing joints remains allowed.
