@@ -1266,6 +1266,48 @@ describe("host-neutral design editor", function()
 		w.close()
 	end)
 
+	it("uses a descendant primary part without adding a pivot or erasing its offset", function()
+		local w = Support.world "3d"
+		local document =
+			Design.document.change(w.document, w.library, w.document.root.id, "primaryPart", { node = w.first })
+		document = Design.document.change(document, w.library, w.first, "position", { literal = { 1, 2, 3 } })
+		document = Design.document.change(document, w.library, document.root.id, "position", { literal = { 4, 5, 6 } })
+		local editor = DesignEditor.create(w.library, document, w.screen, {
+			runtime = w.runtime,
+			environment = w.environment,
+		})
+		w.settle()
+		local scene = assert(editor.canvas.current().scene)
+		local body = Support.instance(scene.nodes[w.first])
+		local model = assert(body.Parent)
+		expect(model.PrimaryPart):toBe(body)
+		expect(model:FindFirstChild "Pivot"):toBe(nil)
+		expect(body.CFrame):toBe(w.values.CFrame.new(5, 7, 9))
+		local source = Design.emit(document, w.library)
+		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		editor.dispose()
+		w.close()
+	end)
+
+	it("rejects an invalid primary part and unwinds the model", function()
+		local w = Support.world "3d"
+		local document, folder = Design.document.insert(w.document, w.library, w.document.root.id, "Folder")
+		local inner
+		document, inner = Design.document.insert(document, w.library, w.document.root.id, "Model")
+		for _, target in { folder, w.first } do
+			local owner = if target == folder then document.root.id else inner
+			local value = Design.document.change(document, w.library, owner, "primaryPart", { node = target })
+			expect(function()
+				w.runtime.mount(function(): Compose.Node
+					return EditorUI.node(Design.render(value, w.library))
+				end, w.screen)
+			end):toThrow "Model primaryPart must reference a descendant BasePart"
+			expect(w.env.liveObjects()):toBe(w.objectsBefore)
+			expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		end
+		w.close()
+	end)
+
 	it("joins two parts with a motor at its design frames and animates a model through its controller", function()
 		local w = Support.world "3d"
 		local document, arm = Design.document.insert(w.document, w.library, w.document.root.id, "Part")
