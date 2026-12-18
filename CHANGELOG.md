@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.11
+
+- Set a 3D Model's `primaryPart` to an existing descendant part to keep its offset and avoid creating an extra pivot. Models without a reference keep their generated pivot.
+
 ## 0.8.10
 
 - Allow a 3D library to retain a bounded set of mesh sources for immediate reuse when the same assets appear in another scene. Existing callers keep the original loading behavior.

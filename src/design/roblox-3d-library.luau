@@ -307,6 +307,7 @@ local function kinds(): { [string]: Design.Kind }
 				placement,
 				with(attributes, {
 					streamingMode = field("choice", "Model", 1, STREAMING),
+					primaryPart = field("node", "Model", 2),
 				})
 			),
 			children = "list",
@@ -1309,15 +1310,31 @@ local function create(
 			return model
 		end,
 		Model = function(props: Props, children: { unknown }): unknown
-			local primary = ui.new "Part"
-			ui.set(primary, "Name", "Pivot")
-			ui.set(primary, "Anchored", true)
-			ui.set(primary, "Transparency", 1)
-			ui.set(primary, "CanCollide", false)
-			ui.set(primary, "CanQuery", false)
-			ui.set(primary, "Size", ui.values.vector3(0.2, 0.2, 0.2))
-			local model = holding("Model", { primary, table.unpack(children) })
-			ui.set(model, "PrimaryPart", primary)
+			local resolved = props.primaryPart
+			local reference = if resolved then resolved.node else nil
+			local primary: Compose.Node? = nil
+			local model: Compose.Node
+			if reference then
+				model = holding("Model", children)
+				Compose.watch(function(use: Compose.Use)
+					local part = UI.node(use(reference))
+					assert(
+						ui.isA(part, "BasePart") and table.find(ui.descendants(model), part),
+						"Model primaryPart must reference a descendant BasePart"
+					)
+					ui.set(model, "PrimaryPart", part)
+				end)
+			else
+				primary = ui.new "Part"
+				ui.set(primary, "Name", "Pivot")
+				ui.set(primary, "Anchored", true)
+				ui.set(primary, "Transparency", 1)
+				ui.set(primary, "CanCollide", false)
+				ui.set(primary, "CanQuery", false)
+				ui.set(primary, "Size", ui.values.vector3(0.2, 0.2, 0.2))
+				model = holding("Model", { primary, table.unpack(children) })
+				ui.set(model, "PrimaryPart", primary)
+			end
 			apply(props.streamingMode, function(value: Design.Literal?)
 				ui.set(model, "ModelStreamingMode", enumItem("ModelStreamingMode", value, "Default"))
 			end)
@@ -1331,7 +1348,9 @@ local function create(
 			local current = Math.frame { X = 0, Y = 0, Z = 0 }
 			place(props, function(frame: { number })
 				current = frame
-				ui.set(primary, "CFrame", ui.values.cframe(frame))
+				if primary then
+					ui.set(primary, "CFrame", ui.values.cframe(frame))
+				end
 				for part, offset in offsets do
 					ui.set(part, "CFrame", ui.values.cframe(Math.multiply(frame, offset)))
 				end
