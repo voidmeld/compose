@@ -5,6 +5,10 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.8.12
+
+- Support `context.options.allow` path and glob exemptions in `checks/lint-rules/compose_boundaries.luau` so consumers can declare host-adapter files in `lint.config.luau`.
+
 ## 0.8.11
 
 - Set a 3D Model's `primaryPart` to an existing descendant part to keep its offset and avoid creating an extra pivot. Models without a reference keep their generated pivot.

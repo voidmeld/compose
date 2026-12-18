@@ -1,5 +1,6 @@
 --!strict
 
+local path = require "@std/path"
 local parser = require "@std/syntax/parser"
 local Rule = require "../../checks/lint-rules/compose_boundaries"
 local Test = require "../harness"
@@ -7,6 +8,28 @@ local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("Compose consumer boundaries", function()
+	it("respects context.options.allow path and glob exemptions", function()
+		local ast = parser.parse([[
+			local part = Instance.new("Part")
+			RunService.Heartbeat:Connect(step)
+		]]).root
+		local context = {
+			options = {
+				allow = {
+					"src/client/audio.luau",
+					"src/host/**",
+					"src/adapters/*.luau",
+				},
+			},
+		}
+		expect(#Rule.lint(ast, path.parse "src/client/audio.luau", context)):toBe(0)
+		expect(#Rule.lint(ast, path.parse "/repo/src/client/audio.luau", context)):toBe(0)
+		expect(#Rule.lint(ast, path.parse "src/host/nested/remotes.luau", context)):toBe(0)
+		expect(#Rule.lint(ast, path.parse "src/adapters/sound.luau", context)):toBe(0)
+		expect(#Rule.lint(ast, path.parse "src/adapters/nested/sound.luau", context)):toBe(2)
+		expect(#Rule.lint(ast, path.parse "src/client/hud.luau", context)):toBe(2)
+	end)
+
 	it("reports hand-built joints as 3D and ignores references to existing joints", function()
 		local hits = Rule.lint(
 			parser.parse([[
