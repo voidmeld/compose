@@ -586,6 +586,11 @@ local function createRuntime(host: Host.Host): Runtime
 	end
 
 	local defaultReduced = supplied.reducedMotion
+	if defaultReduced ~= nil then
+		local loaded = motionModule or require "./animation/motion"
+		motionModule = loaded
+		loaded.policyOf(defaultReduced, "host")
+	end
 	local motion: CoreTypes.Motion<number>? = nil
 	local function typedMotion<T>(codec: CoreTypes.Codec<T>): CoreTypes.Motion<T>
 		local loaded = motionModule or require "./animation/motion"

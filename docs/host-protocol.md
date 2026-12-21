@@ -97,7 +97,7 @@ Omit it for a host with one phase. `runtime.onFrame` then raises `frames/no-phas
 `reducedMotion` is a cell, a formula or a body that reads a boolean.
 It is the [reduced motion policy](api.md#reduced-motion) of animations that name none.
 Omit it if the host knows no such preference.
-`createRuntime` raises `host/bad-reduced-motion` for a value that is neither a table nor a function.
+`createRuntime` raises `animation/bad-reduced-motion` for any other value.
 
 ### `naming`, optional
 

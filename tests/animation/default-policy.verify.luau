@@ -81,10 +81,12 @@ describe("host reduced motion default", function()
 		Compose.__resetForTests()
 		local host = TestScene.create()
 		local adapter = table.clone(host.adapter)
-		Support.invoke(rawset, adapter, "reducedMotion", true)
-		expect(function()
-			Compose.createRuntime(adapter)
-		end):toThrow "host/bad-reduced-motion"
+		for _, policy in { true, {} } do
+			Support.invoke(rawset, adapter, "reducedMotion", policy)
+			expect(function()
+				Compose.createRuntime(adapter)
+			end):toThrow "animation/bad-reduced-motion"
+		end
 	end)
 end)
 

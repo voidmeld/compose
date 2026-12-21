@@ -41,11 +41,6 @@ local failures: { [string]: Failure } = {
 		contract = "naming requires setName",
 		fix = "either implement setName or omit host.naming entirely",
 	},
-	["bad-reduced-motion"] = {
-		summary = "host %q supplies a reduced motion policy that cannot be read",
-		contract = "reducedMotion is a cell, a formula or a body that returns a boolean",
-		fix = "supply a source, or omit host.reducedMotion",
-	},
 	["incomplete-frames"] = {
 		summary = "host %q declares frames but does not implement it",
 		contract = "frames requires both onFrame and now, and onPhase is a function when present",

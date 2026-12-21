@@ -401,6 +401,11 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 		local parent = target(insertion.into, "inserts into")
 		local node = rewriteNode(insertion.node, keep, fresh)
 		local anchor = insertion.after
+		local record = plain(insertion)
+		assert(
+			type(record) ~= "table" or record.at == nil,
+			`A variant inserts {node.name} at an index; name the sibling it follows with after, or set first`
+		)
 		assert(
 			anchor == nil or insertion.first ~= true,
 			`A variant inserts {node.name} either first or after a sibling`
@@ -597,6 +602,22 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	local function fromEdited(id: string): string
 		return to.paths[id] or id
 	end
+	local origin: { [string]: string } = {}
+	for before, after in counterpart do
+		origin[after] = before
+	end
+	local function noting(id: string): string
+		local path = to.paths[id]
+		if path == nil then
+			return id
+		end
+		local owner = string.match(path, "^([^?]*)%?") or path
+		local source = origin[owner]
+		if source ~= nil then
+			touched[source] = true
+		end
+		return path
+	end
 
 	local variant: Variant = { schema = SCHEMA }
 	local changes: { [string]: VariantChange } = {}
@@ -618,7 +639,7 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 			local written = rewriteValue(value, fromEdited)
 			local earlier = before.props[key]
 			if earlier == nil or not same(rewriteValue(earlier, fromBase), written) then
-				props[key] = written
+				props[key] = rewriteValue(value, noting)
 			end
 		end
 		for key in before.props do
@@ -650,6 +671,14 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 				return false
 			end
 			replaced = true
+			local bind, tagBinding, rowVariant = after.bind, after.tagBinding, after.rowVariant
+			if field == "bind" and bind ~= nil and bind.row ~= nil then
+				noting(bind.row)
+			elseif field == "tagBinding" and tagBinding ~= nil then
+				rewriteValue(tagBinding, noting)
+			elseif field == "rowVariant" and rowVariant ~= nil then
+				rewriteRowVariant(rowVariant, noting, nil)
+			end
 			return true
 		end
 		fields.when = if differs "when" then later.when else nil
@@ -687,18 +716,10 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 				into = entry.into,
 				after = entry.after,
 				first = if entry.after == nil then true else nil,
-				node = rewriteNode(entry.node, fromEdited, fromEdited),
+				node = rewriteNode(entry.node, noting, fromEdited),
 			})
 		end
 		variant.insert = insertions
-	end
-	if next(touched) ~= nil then
-		local parents = index(base.root, nil)
-		local expect: { [string]: string } = {}
-		for path in touched do
-			expect[path] = signature(parents.nodes[path], parents.parents[path])
-		end
-		variant.expect = expect
 	end
 
 	if base.name ~= edited.name then
@@ -752,12 +773,29 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	local later = if edited.rootVariant then rewriteRootVariant(edited.rootVariant, fromEdited, fromEdited) else nil
 	if not same(earlier, later) then
 		variant.rootVariant = later
-		if later == nil then
+		local replacement = edited.rootVariant
+		if replacement == nil then
 			table.insert(cleared, "rootVariant")
+		else
+			rewriteRootVariant(replacement, noting, nil)
 		end
 	end
 	if #cleared > 0 then
 		variant.clear = cleared
+	end
+	if next(touched) ~= nil then
+		local expect: { [string]: string } = {}
+		for path in touched do
+			local node: Node? = from.nodes[path]
+			local at: string? = path
+			while node ~= nil and at ~= nil do
+				local parent: Node? = from.parents[at]
+				expect[at] = signature(node, parent)
+				node = parent
+				at = if parent then from.paths[parent.id] else nil
+			end
+		end
+		variant.expect = expect
 	end
 	return variant
 end

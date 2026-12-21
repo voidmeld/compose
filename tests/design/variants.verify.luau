@@ -2,6 +2,7 @@
 
 local Core = require "../../src/core"
 local Design = require "../../src/design"
+local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
@@ -191,6 +192,8 @@ describe("Design variants", function()
 			["/Roof"] = "Group",
 			["/Roof/Ridge"] = "Block",
 			["/Roof/Thatch"] = "Block",
+			["/Walls"] = "Group",
+			["/Walls/North"] = "Block",
 			["/Walls/South"] = "Block",
 		}
 		local rebuilt = Design.variants.apply(base, variant, library)
@@ -258,7 +261,7 @@ describe("Design variants", function()
 		base, post = block(base, "n1", "Post", "oak")
 		local edited = Design.document.change(base, library, post, "color", { literal = "ash" })
 		local variant = Design.variants.diff(base, edited)
-		expect(variant.expect):toEqual { ["/Post"] = "Block" }
+		expect(variant.expect):toEqual { ["/"] = "Group", ["/Post"] = "Block" }
 		local doubled = block(base, "n1", "Post", "elm")
 		doubled = Design.document.move(doubled, library, "n3", "n1", 1)
 		expect(function()
@@ -273,6 +276,59 @@ describe("Design variants", function()
 		end):toThrow "A variant expects Block at /Post, but the base has Group"
 		local recoloured = Design.document.change(base, library, post, "height", { literal = 9 })
 		expect(Design.variants.apply(recoloured, variant, library).root.children[1].props.color.literal):toBe "ash"
+	end)
+
+	it("refuses a base that gained a same-named ancestor or a same-named reference target", function()
+		local base = Design.document.new("Keep", library, "Group")
+		local walls, a, c, roof
+		base, walls = Design.document.insert(base, library, "n1", "Group")
+		base = Design.document.rename(base, library, walls, "Walls")
+		base, a = block(base, walls, "A", "grey")
+		base, c = block(base, walls, "C", "grey")
+		base, roof = Design.document.insert(base, library, "n1", "Group")
+		base = Design.document.rename(base, library, roof, "Roof")
+		local edited = Design.document.change(base, library, a, "color", { literal = "white" })
+		local flash
+		edited, flash = Design.document.insert(edited, library, roof, "Flash")
+		edited = Design.document.change(edited, library, flash, "target", { node = c })
+		local variant = Design.variants.diff(base, edited)
+		expect(variant.expect):toEqual {
+			["/"] = "Group",
+			["/Roof"] = "Group",
+			["/Walls"] = "Group",
+			["/Walls/A"] = "Block",
+			["/Walls/C"] = "Block",
+		}
+		local resolved = Design.variants.apply(base, variant, library)
+		expect(resolved.root.children[2].children[1].props.target.node):toBe(c)
+
+		local outer
+		local shadowed = Design.document.copy(base)
+		shadowed, outer = Design.document.insert(shadowed, library, "n1", "Group")
+		shadowed = Design.document.rename(shadowed, library, outer, "Walls")
+		shadowed = Design.document.move(shadowed, library, outer, "n1", 1)
+		shadowed = block(shadowed, outer, "A", "red")
+		shadowed = block(shadowed, outer, "C", "red")
+		expect(function()
+			Design.variants.apply(shadowed, variant, library)
+		end):toThrow "A variant expects Group at /Walls, but the base has Group*2"
+
+		local retargeted, decoy = block(base, walls, "C", "red")
+		retargeted = Design.document.move(retargeted, library, decoy, walls, 1)
+		expect(function()
+			Design.variants.apply(retargeted, variant, library)
+		end):toThrow "A variant expects Block at /Walls/C, but the base has Block*2"
+	end)
+
+	it("refuses an insertion that carries an index", function()
+		local variant: Design.Variant = {
+			schema = "compose-design-variant/1",
+			insert = { { into = "/", node = { id = "", kind = "Block", name = "B", props = {}, children = {} } } },
+		}
+		Support.invoke(rawset, assert(variant.insert)[1], "at", 1)
+		expect(function()
+			Design.variants.apply(hall(), variant, library)
+		end):toThrow "A variant inserts B at an index"
 	end)
 
 	it("refuses misspelled fields instead of dropping them", function()

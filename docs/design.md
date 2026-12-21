@@ -78,12 +78,16 @@ That document is an ordinary design: render it, emit it or open it in the editor
 - A property override needs no input. The base stays free of inputs that exist only to vary it.
 - An inserted node is placed after a named sibling, or first, so it stays beside that sibling when the base grows or reorders.
 - `Design.variants.diff(base, edited)` records an edited design as a variant. Applying the result rebuilds that design.
-- A recorded variant also states what it expects of the base: the kind of each node it changes, removes, inserts into or
-  anchors to, and how many siblings share that node's name. `apply` fails and names the path when the base no longer
-  has that node, when its kind differs, when another sibling took its name, or when an anchor is gone.
-- Adding other nodes to the base, and editing properties that a variant does not override, do not disturb the variant.
-  `apply` cannot see a base node whose meaning changed while its name and kind stayed, so review the variants of a node
-  when you repurpose it.
+- A recorded variant also states what it expects of the base. For each node that it changes, removes, inserts into,
+  anchors to or refers to from a value, and for each ancestor of those nodes, it records the kind and how many siblings
+  share the node's name.
+- `apply` fails and names the path when one of those nodes is gone, has another kind, or has another number of
+  same-named siblings, and when an anchor is gone.
+- Every other base edit passes: adding, removing or reordering nodes with other names, and changing any property.
+- One base edit passes that should not: a recorded node that is repurposed while it keeps its name and kind.
+  Review the variants of a node when you repurpose it.
+- One base edit fails that could pass: a new sibling that shares a recorded node's name, even when it comes after that node.
+  Record the variant again from the new base.
 - A variant written by hand is checked the same way when it has an `expect` table. Without one, only unknown paths and
   missing anchors fail.
 

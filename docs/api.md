@@ -1628,7 +1628,7 @@ runtime.spring(function(use) return use(progress) end, { period = 0.3, reducedMo
 
 Core reads the policy. It does not discover the setting, because core cannot read an accessibility preference.
 A host can supply one: `host.reducedMotion` is the policy of every `spring`, `tween`, `ramp` and `sequence` that names none.
-`createRuntime` raises `host/bad-reduced-motion` for a host policy that is neither a table nor a function.
+`createRuntime` raises `animation/bad-reduced-motion` for a host policy that is neither a cell, a formula nor a function.
 An animation's own `reducedMotion` replaces it. A body that returns `false` keeps that animation moving.
 On Roblox, [`ComposeRoblox.reducedMotion`](#composerobloxreducedmotion) reads the platform setting and
 [`ComposeRoblox.createRuntime`](#composerobloxcreateruntime) can install it as the host policy.
@@ -2457,7 +2457,7 @@ The second sibling with one name is `/Post#2`. In a name, `~0`, `~1`, `~2` and `
 1. `expect` is checked first. Each entry names a base node and its kind, such as `["/Roof/Thatch"] = "Block"`. A node whose name several siblings share is written `"Block*2"`, with the number of those siblings. A missing node, another kind or another count raises an error that names the path and both values.
 2. `remove` deletes each named subtree. The root cannot be removed.
 3. `change` edits each named node. `name` and `kind` replace those fields. `unset` removes props, then `props` sets them. `clear` removes node fields, then `node` sets them. The node fields are `when`, `whenIs`, `tags`, `bind`, `nameField`, `nameInput`, `hidden`, `locked`, `tagBinding`, `rowVariant` and `slot`.
-4. `insert` adds each node, with its subtree, to the children of `into`: first with `first = true`, directly after the sibling that `after` names, or at the end with neither. `after` is the last segment of that sibling's path among the children at that moment, such as `Sign` or `Post#2`, so it can name a base node or an earlier insertion. A missing sibling raises an error that names it. Inserted nodes get new ids; any `id` they carry is ignored.
+4. `insert` adds each node, with its subtree, to the children of `into`: first with `first = true`, directly after the sibling that `after` names, or at the end with neither. `after` is the last segment of that sibling's path among the children at that moment, such as `Sign` or `Post#2`, so it can name a base node or an earlier insertion. Unlike `remove`, `change` and `into`, which read base paths, `after` is read after this variant's removals and renames. An insertion that carries an index `at` is refused. A missing sibling raises an error that names it. Inserted nodes get new ids; any `id` they carry is ignored.
 5. `name` renames the document. `previews` replaces the preview of each named input. `contract`, `state`, `sequences`, `typeImports` and `rootVariant` replace those document fields, and the document-level `clear` removes the last four.
 
 Paths in `remove`, `change` and `into` are read against the base before any step runs, so a rename does not move the address of a later step.
@@ -2466,7 +2466,7 @@ An unknown path raises an error that names it, such as `A variant changes unknow
 
 `diff(base, edited) -> Variant` records `edited` as a variant of `base`. Applying the result to `base` rebuilds `edited`, except for node ids.
 It matches children by name in order. A node whose name changed in place, with the same kind, is a `change` with `name`. Any other unmatched node is a `remove`, or an `insert` anchored to the sibling before it.
-It records `expect` for every base node that the variant changes, removes, inserts into or anchors to.
+It records `expect` for every base node that the variant changes, removes, inserts into or anchors to, for every base node that a value written into the variant refers to, and for every ancestor of those nodes.
 A moved node is a removal and an insertion. A contract that differs only in previews becomes `previews`. A changed row or root variant is replaced whole.
 Both documents use one library. Ids need not correspond, so either document can come from `Design.parse`.
 

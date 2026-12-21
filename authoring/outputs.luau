@@ -33,16 +33,27 @@ local function present(directory: string, into: { [string]: true }, prefix: stri
 	end
 end
 
-local function linked(root: string, path: string): boolean
+type Listings = { [string]: { [string]: string } }
+
+local function linked(root: string, path: string, listings: Listings): boolean
 	local current = root
 	for _, part in string.split(path, "/") do
-		if not fs.exists(current) or fs.type(current) ~= "dir" then
-			return false
-		end
-		for _, entry in fs.listDirectory(current) do
-			if entry.name == part and entry.type == "link" then
-				return true
+		local listing = listings[current]
+		if listing == nil then
+			local read: { [string]: string } = {}
+			if fs.exists(current) and fs.type(current) == "dir" then
+				for _, entry in fs.listDirectory(current) do
+					read[entry.name] = entry.type
+				end
 			end
+			listings[current] = read
+			listing = read
+		end
+		local found = listing[part]
+		if found == "link" then
+			return true
+		elseif found ~= "dir" then
+			return false
 		end
 		current ..= "/" .. part
 	end
@@ -90,6 +101,7 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 	end
 	local root = (string.gsub(spec.directory, "/+$", ""))
 	local paths: { string } = {}
+	local listings: Listings = {}
 	for path, content in spec.files do
 		local segments = string.split(path, "/")
 		local safe = type(path) == "string" and path ~= "" and string.sub(path, 1, 1) ~= "/"
@@ -103,7 +115,7 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 				contract = "generated files stay inside their build directory",
 			})
 		end
-		if linked(root, path) then
+		if linked(root, path, listings) then
 			return Diagnostics.raise("bake/bad-output", ("output %q passes through a symbolic link"):format(path), {
 				key = path,
 				contract = "generated files stay inside their build directory",
