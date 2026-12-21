@@ -20,6 +20,9 @@ local all: { Example } = {
 	require "@self/attributes",
 	require "@self/root-scope",
 	require "@self/roblox-emulator",
+	require "@self/animation",
+	require "@self/design-render",
+	require "@self/design-imports",
 }
 
 return {

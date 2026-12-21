@@ -30,6 +30,7 @@ return table.freeze {
 	"tests/design/loading.lute.verify.luau",
 	"tests/design/roblox-3d.lute.verify.luau",
 	"tests/design/source.lute.verify.luau",
+	"tests/examples/build-time.lute.verify.luau",
 	"tests/examples/examples.verify.luau",
 	"tests/geometry/geometry.verify.luau",
 	"tests/lifecycle/context.verify.luau",
