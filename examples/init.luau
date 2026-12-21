@@ -24,6 +24,7 @@ local all: { Example } = {
 	require "@self/frame-binding",
 	require "@self/design-render",
 	require "@self/design-imports",
+	require "@self/design-variants",
 }
 
 return {

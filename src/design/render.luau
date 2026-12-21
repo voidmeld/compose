@@ -134,16 +134,24 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		end
 		return inputs[id]
 	end
-	local function truthy(id: string, item: ReadOnlyValue<Row>?, use: Use?): boolean
+	local function conditionValue(id: string, item: ReadOnlyValue<Row>?, use: Use?): Literal?
 		local row = if item then (if use then use(item) else item:peek()) else nil
 		if Document.input(value, id) == nil and row ~= nil and row[id] ~= nil then
-			return row[id] == true
+			return row[id]
 		end
 		local held = states[id]
 		if held ~= nil then
-			return (if use then use(held) else held:peek()) == true
+			return if use then use(held) else held:peek()
 		end
-		return inputValue(id, use) == true
+		return inputValue(id, use)
+	end
+	local function truthy(node: Types.Node, id: string, item: ReadOnlyValue<Row>?, use: Use?): boolean
+		local current = conditionValue(id, item, use)
+		local options = node.whenIs
+		if options ~= nil then
+			return type(current) == "string" and table.find(options, current) ~= nil
+		end
+		return current == true
 	end
 	local function listFrom(from: string, item: ReadOnlyValue<Row>?, use: Use?): { Row }
 		local binding = bindings[from]
@@ -551,12 +559,12 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 				table.insert(
 					children,
 					Core.show(function(use: Use): boolean
-						return truthy(condition, item, use)
+						return truthy(child, condition, item, use)
 					end, function(): Core.Node
 						return structuralBuild(child, item)
 					end)
 				)
-			elseif condition == nil or truthy(condition, item, nil) then
+			elseif condition == nil or truthy(child, condition, item, nil) then
 				table.insert(children, build(child, item))
 			end
 		end

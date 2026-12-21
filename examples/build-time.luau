@@ -9,6 +9,7 @@ export type Example = {
 
 local all: { Example } = {
 	require "./author-bake",
+	require "./design-build",
 }
 
 return {

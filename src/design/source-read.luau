@@ -463,6 +463,20 @@ local function optional(record: Record, key: string): string?
 	return if record[key] == nil then nil else text(record, key)
 end
 
+local function sceneOptions(record: Record): { string }?
+	local found = record.whenIs
+	if found == nil then
+		return nil
+	end
+	assert(type(found) == "table", "Scene enum conditions list text options")
+	local options: { string } = {}
+	for _, option in found do
+		assert(type(option) == "string", "Scene enum conditions list text options")
+		table.insert(options, option)
+	end
+	return options
+end
+
 local function sceneProps(record: Record): { [string]: Value }
 	local fields = record.props
 	assert(type(fields) == "table", "Scene nodes need props")
@@ -523,6 +537,7 @@ function sceneNode(record: Record): Node
 		nameField = optional(record, "nameField"),
 		nameInput = optional(record, "nameInput"),
 		when = optional(record, "when"),
+		whenIs = sceneOptions(record),
 		slot = optional(record, "slot"),
 		hidden = if record.hidden == true then true else nil,
 		locked = if record.locked == true then true else nil,
@@ -1459,6 +1474,7 @@ function source.parse(code: string, library: Library): Types.Document
 				if library.show ~= nil and lead == library.show then
 					take "("
 					local condition: string
+					local chosen: { string }? = nil
 					if peek() == "function" then
 						take "function"
 						take "("
@@ -1471,19 +1487,42 @@ function source.parse(code: string, library: Library): Types.Document
 							rowAlias()
 						end
 						take "return"
-						if item then
-							take "use"
-							take "("
-							take(currentRow)
-							take ")"
-						else
-							take "props"
+						local read: string? = nil
+						local function accessor()
+							if item then
+								take "use"
+								take "("
+								take(currentRow)
+								take ")"
+								take "."
+							else
+								take "props"
+								take "."
+							end
+							local found = name()
+							assert(read == nil or read == found, "A shown node compares one enum")
+							read = found
+							take "="
+							take "="
 						end
-						take "."
-						condition = name()
-						take "="
-						take "="
-						take "true"
+						accessor()
+						if peek() == "true" then
+							take "true"
+						else
+							local options: { string } = {}
+							while true do
+								local option = take()
+								assert(option.kind == "string", "A shown node compares an enum with text options")
+								table.insert(options, unquote(option.text))
+								if peek() ~= "or" then
+									break
+								end
+								take "or"
+								accessor()
+							end
+							chosen = options
+						end
+						condition = assert(read)
 						take "end"
 					else
 						local holder = name()
@@ -1500,6 +1539,7 @@ function source.parse(code: string, library: Library): Types.Document
 					take "end"
 					take ")"
 					shown.when = condition
+					shown.whenIs = chosen
 					table.insert(result.children, shown)
 				elseif library.keyed ~= nil and lead == library.keyed then
 					take "{"

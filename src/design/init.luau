@@ -12,12 +12,20 @@ type HistoryModule = typeof(require "@self/history")
 type SessionModule = typeof(require "@self/session")
 type LinkModule = typeof(require "@self/link")
 type ImportsModule = typeof(require "@self/imports")
+type VariantsModule = typeof(require "@self/variants")
 
 local sourceModule: SourceModule? = nil
 local historyModule: HistoryModule? = nil
 local sessionModule: SessionModule? = nil
 local linkModule: LinkModule? = nil
 local importsModule: ImportsModule? = nil
+local variantsModule: VariantsModule? = nil
+
+local function variants(): VariantsModule
+	local loaded = variantsModule or require "@self/variants"
+	variantsModule = loaded
+	return loaded
+end
 
 local function source(): SourceModule
 	local loaded = sourceModule or require "@self/source"
@@ -51,6 +59,10 @@ export type Node = Types.Node
 export type Document = Types.Document
 export type AssetNeed = Assets.Need
 export type AssetResolve = Assets.Resolve
+export type Variant = Types.Variant
+export type VariantChange = Types.VariantChange
+export type VariantFields = Types.VariantFields
+export type VariantInsert = Types.VariantInsert
 export type RootVariant = Types.RootVariant
 export type RowVariant = Types.RowVariant
 export type VariantCase = Types.VariantCase
@@ -90,6 +102,28 @@ return {
 		importsModule = loaded
 		return loaded.extend(base, imports)
 	end,
+	variants = {
+		apply = function(base: Types.Document, variant: Types.Variant, library: Types.Library): Types.Document
+			return variants().apply(base, variant, library)
+		end,
+		diff = function(base: Types.Document, edited: Types.Document): Types.Variant
+			return variants().diff(base, edited)
+		end,
+		emit = function(variant: Types.Variant): string
+			return variants().emit(variant)
+		end,
+		parse = function(code: string): Types.Variant
+			return variants().parse(code)
+		end,
+		store = function(
+			base: () -> string,
+			delta: Types.LinkStore,
+			library: Types.Library,
+			options: Types.EmitOptions?
+		): Types.LinkStore
+			return variants().store(base, delta, library, options)
+		end,
+	},
 	emit = function(value: Types.Document, library: Types.Library, options: Types.EmitOptions?): string
 		return source().emit(value, library, options)
 	end,

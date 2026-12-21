@@ -78,6 +78,7 @@ local function copyNode(node: Node): Node
 		nameField = node.nameField,
 		nameInput = node.nameInput,
 		when = node.when,
+		whenIs = if node.whenIs then table.clone(node.whenIs) else nil,
 		tags = if node.tags then table.clone(node.tags) else nil,
 		hidden = node.hidden,
 		locked = node.locked,

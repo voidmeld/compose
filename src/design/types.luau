@@ -196,6 +196,7 @@ export type Node = {
 	nameField: string?,
 	nameInput: string?,
 	when: string?,
+	whenIs: { string }?,
 	tags: { string }?,
 	hidden: boolean?,
 	locked: boolean?,
@@ -206,6 +207,46 @@ export type Node = {
 
 export type VariantCase = { value: string, kind: string, props: { [string]: Value }, children: { Node } }
 export type RowVariant = { item: string, cases: { VariantCase } }
+
+export type VariantFields = {
+	when: string?,
+	whenIs: { string }?,
+	tags: { string }?,
+	bind: Bind?,
+	nameField: string?,
+	nameInput: string?,
+	hidden: boolean?,
+	locked: boolean?,
+	tagBinding: Value?,
+	rowVariant: RowVariant?,
+	slot: string?,
+}
+
+export type VariantChange = {
+	name: string?,
+	kind: string?,
+	props: { [string]: Value }?,
+	unset: { string }?,
+	node: VariantFields?,
+	clear: { string }?,
+}
+
+export type VariantInsert = { into: string, at: number?, node: Node }
+
+export type Variant = {
+	schema: "compose-design-variant/1",
+	name: string?,
+	previews: { [string]: Literal }?,
+	contract: Contract?,
+	state: { State }?,
+	sequences: { Sequence }?,
+	typeImports: { string }?,
+	rootVariant: RootVariant?,
+	clear: { string }?,
+	remove: { string }?,
+	change: { [string]: VariantChange }?,
+	insert: { VariantInsert }?,
+}
 
 export type Document = {
 	schema: "compose-design/1",
