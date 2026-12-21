@@ -5,6 +5,8 @@ release may change a public contract.
 
 ## Unreleased
 
+## 0.9.0
+
 - `runtime.onFrame(listener, { phase?, priority? })` runs owned work on every frame and stops with its owner. Without a phase it runs on the shared frame clock in subscription order. A host can name more phases through the optional `frames.onPhase`. The Roblox host offers `PreRender`, `PreAnimation`, `PreSimulation`, `PostSimulation`, `Heartbeat` and `RenderStep` with a priority, so work can run before or after the camera update. `TestScene` gains `stepPhase(phase, delta)`.
 - `ComposeRoblox.reducedMotion()` reads `GuiService.ReducedMotionEnabled` as a cell. A host can supply `reducedMotion` as the policy of every spring, tween, ramp and sequence that names none, and `ComposeRoblox.createRuntime(engine?, { reducedMotion = true })` installs the platform setting for one runtime.
 - `Compose.version` reports the package version of a copy of Compose. `src/core/version.luau` holds only that string, and the gate checks it against `pkg.luau`.

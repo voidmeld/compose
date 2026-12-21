@@ -1,3 +1,3 @@
 --!strict
 
-return "0.8.12"
+return "0.9.0"
