@@ -38,6 +38,8 @@ Missing or partial output is not a pass.
 Run `property-readables-before-render` on a native client.
 It checks hidden layout measurement, shared property signals, settled sampling and the first visible frame.
 It requires `roblox-client`. A server or simulator cannot prove this result.
+Run `frame-phases` on a native client. It checks that render-step bindings run in priority order around the camera priority.
+It also checks that a simulation phase and the shared clock run, and that all stop with their owner.
 Run client animation, timeline and scheduler checks with `PreRender`.
 Retain server `Heartbeat` coverage.
 Measure observation callback cost during animated layout with the engine profiler.
