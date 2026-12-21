@@ -29,18 +29,26 @@ local function below(parent: string, child: Node, occurrences: { [string]: numbe
 	return (if parent == "/" then "" else parent) .. "/" .. key .. (if count > 1 then `#{count}` else "")
 end
 
-type Index = { paths: { [string]: string }, nodes: { [string]: Node }, parents: { [string]: Node } }
+type Index = {
+	paths: { [string]: string },
+	nodes: { [string]: Node },
+	parents: { [string]: Node },
+	every: { [string]: Node },
+	siblings: { [string]: { Node } },
+}
 
 local function index(root: Node, alternative: Types.RootVariant?): Index
-	local found: Index = { paths = {}, nodes = {}, parents = {} }
+	local found: Index = { paths = {}, nodes = {}, parents = {}, every = {}, siblings = {} }
 	local function visit(node: Node, path: string, main: boolean)
 		found.paths[node.id] = path
+		found.every[path] = node
 		if main then
 			found.nodes[path] = node
 		end
 		local occurrences: { [string]: number } = {}
 		for _, child in node.children do
 			local childPath = below(path, child, occurrences)
+			found.siblings[childPath] = node.children
 			if main then
 				found.parents[childPath] = node
 			end
@@ -52,7 +60,9 @@ local function index(root: Node, alternative: Types.RootVariant?): Index
 				local casePath = `{path}?{segment(case.value)}`
 				local seen: { [string]: number } = {}
 				for _, child in case.children do
-					visit(child, below(casePath, child, seen), false)
+					local childPath = below(casePath, child, seen)
+					found.siblings[childPath] = case.children
+					visit(child, childPath, false)
 				end
 			end
 		end
@@ -61,7 +71,9 @@ local function index(root: Node, alternative: Types.RootVariant?): Index
 	if alternative and alternative.children then
 		local seen: { [string]: number } = {}
 		for _, child in alternative.children do
-			visit(child, below("?", child, seen), false)
+			local childPath = below("?", child, seen)
+			found.siblings[childPath] = alternative.children
+			visit(child, childPath, false)
 		end
 	end
 	return found
@@ -295,9 +307,21 @@ local function sortedKeys<V>(map: { [string]: V }): { string }
 	return keys
 end
 
-local function signature(node: Node, parent: Node?): string
+local function above(path: string): string?
+	local parent = string.match(path, "^(.*)/[^/]*$")
+	if parent == nil or path == "/" or parent == "?" then
+		return nil
+	end
+	local owner = string.match(parent, "^(.*)%?[^?/]*$")
+	if owner ~= nil then
+		return if owner == "" then nil else owner
+	end
+	return if parent == "" then "/" else parent
+end
+
+local function signature(node: Node, siblings: { Node }?): string
 	local alike = 0
-	for _, sibling in if parent then parent.children else {} do
+	for _, sibling in siblings or {} do
 		if sibling.name == node.name then
 			alike += 1
 		end
@@ -318,11 +342,11 @@ end
 local function apply(base: Types.Document, variant: Variant, library: Library): Types.Document
 	assert(variant.schema == SCHEMA, "Unsupported design variant format")
 	local result = Copies.document(base)
-	local targets = index(result.root, nil)
+	local targets = index(result.root, result.rootVariant)
 	local expected = variant.expect or {}
 	for _, path in sortedKeys(expected) do
-		local node = assert(targets.nodes[path], `A variant expects a node at {path}, which the base no longer has`)
-		local found = signature(node, targets.parents[path])
+		local node = assert(targets.every[path], `A variant expects a node at {path}, which the base no longer has`)
+		local found = signature(node, targets.siblings[path])
 		assert(
 			found == expected[path],
 			`A variant expects {expected[path]} at {path}, but the base has {found}; record the variant from the current base`
@@ -611,10 +635,22 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 		if path == nil then
 			return id
 		end
-		local owner = string.match(path, "^([^?]*)%?") or path
-		local source = origin[owner]
-		if source ~= nil then
-			touched[source] = true
+		local owner, suffix = string.match(path, "^([^?]*)(%?.*)$")
+		if owner == nil then
+			local source = origin[path]
+			if source ~= nil then
+				touched[source] = true
+			end
+		elseif owner == "" then
+			if from.every[path] ~= nil then
+				touched[path] = true
+			end
+		else
+			local source = origin[owner]
+			if source ~= nil then
+				local inside = source .. assert(suffix)
+				touched[if from.every[inside] ~= nil then inside else source] = true
+			end
 		end
 		return path
 	end
@@ -786,13 +822,13 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	if next(touched) ~= nil then
 		local expect: { [string]: string } = {}
 		for path in touched do
-			local node: Node? = from.nodes[path]
 			local at: string? = path
-			while node ~= nil and at ~= nil do
-				local parent: Node? = from.parents[at]
-				expect[at] = signature(node, parent)
-				node = parent
-				at = if parent then from.paths[parent.id] else nil
+			while at ~= nil do
+				local node = from.every[at]
+				if node ~= nil then
+					expect[at] = signature(node, from.siblings[at])
+				end
+				at = above(at)
 			end
 		end
 		variant.expect = expect

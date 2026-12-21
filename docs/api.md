@@ -2467,6 +2467,7 @@ An unknown path raises an error that names it, such as `A variant changes unknow
 `diff(base, edited) -> Variant` records `edited` as a variant of `base`. Applying the result to `base` rebuilds `edited`, except for node ids.
 It matches children by name in order. A node whose name changed in place, with the same kind, is a `change` with `name`. Any other unmatched node is a `remove`, or an `insert` anchored to the sibling before it.
 It records `expect` for every base node that the variant changes, removes, inserts into or anchors to, for every base node that a value written into the variant refers to, and for every ancestor of those nodes.
+A referenced node inside a row variant case has a path such as `/Stall?grand/Pillar`, and one inside a root variant has a path such as `?/Body`.
 A moved node is a removal and an insertion. A contract that differs only in previews becomes `previews`. A changed row or root variant is replaced whole.
 Both documents use one library. Ids need not correspond, so either document can come from `Design.parse`.
 

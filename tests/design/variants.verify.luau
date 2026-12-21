@@ -496,6 +496,32 @@ return {
 		local replaced = Design.variants.diff(reread, regrouped)
 		local stall = assert(replaced.change)["/Stall"]
 		expect(assert(assert(stall.node).rowVariant).cases[1].children[2].props.target.node):toBe "/Stall?grand/Pillar"
+		local pointed, pointing = Design.document.insert(base, library, rowId, "Flash")
+		pointed = Design.document.change(pointed, library, pointing, "target", { node = "n4" })
+		local inward = Design.variants.diff(base, pointed)
+		expect(inward.expect):toEqual {
+			["/"] = "Group",
+			["/Stall"] = "Group",
+			["/Stall/Post"] = "Block",
+			["/Stall?grand/Pillar"] = "Block",
+		}
+		local aimed = Design.variants.apply(base, inward, library)
+		expect(aimed.root.children[1].children[2].props.target.node):toBe "n4"
+		local crowded = Design.document.copy(base)
+		local crowdedStall = Design.document.find(crowded.root, rowId)
+		table.insert(assert(assert(crowdedStall).rowVariant).cases[1].children, 1, {
+			id = "n6",
+			kind = "Block",
+			name = "Pillar",
+			props = { color = { literal = "jade" } },
+			children = {},
+		})
+		crowded.nextId = 7
+		crowded = Design.document.validate(crowded, library)
+		expect(function()
+			Design.variants.apply(crowded, inward, library)
+		end):toThrow "A variant expects Block at /Stall?grand/Pillar, but the base has Block*2"
+
 		local rebuilt = Design.variants.apply(reread, Design.variants.parse(Design.variants.emit(replaced)), library)
 		expect(Design.variants.diff(regrouped, rebuilt)):toEqual { schema = "compose-design-variant/1" }
 		local cases = assert(rebuilt.root.children[1].rowVariant).cases

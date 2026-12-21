@@ -80,7 +80,7 @@ That document is an ordinary design: render it, emit it or open it in the editor
 - `Design.variants.diff(base, edited)` records an edited design as a variant. Applying the result rebuilds that design.
 - A recorded variant also states what it expects of the base. For each node that it changes, removes, inserts into,
   anchors to or refers to from a value, and for each ancestor of those nodes, it records the kind and how many siblings
-  share the node's name.
+  share the node's name. A node inside a row variant case or a root variant counts like any other.
 - `apply` fails and names the path when one of those nodes is gone, has another kind, or has another number of
   same-named siblings, and when an anchor is gone.
 - Every other base edit passes: adding, removing or reordering nodes with other names, and changing any property.
