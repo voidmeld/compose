@@ -33,6 +33,8 @@ Read the contract for your task:
 - [Ownership](../../../docs/ownership.md): node custody, disposal and failed-build cleanup. Choose the owner before building. Components return composition; the root controls lifetime.
 - [Reactivity](../../../docs/reactive.md): dependency tracking and scheduling.
 - [Structure](../../../docs/api.md#structure): conditional branches and collections.
+- [Animation and frames](../../../docs/animation.md): motion primitives, `runtime.onFrame` and frame order.
+- [Design documents](../../../docs/design.md): variants, and emitting at build time or rendering at run time.
 - [Roblox](../../../docs/roblox.md): engine adapter and native verification.
 - [Diagnostics](../../../docs/api.md#diagnostics): work counters, profiling and retention.
 - [Authoring](../../../authoring/README.md): build-time content and project generation.

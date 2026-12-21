@@ -38,6 +38,8 @@ Requires resolve relative to that script.
 | Generate Rojo project trees | [Author.projectTree](../docs/api.md#authorprojecttree) |
 | Render a plan for inspection | [Layout sheets](#layout-sheets) |
 | Generate runtime data or attribute application | [Registry modules](#the-generated-registry-module) and [data modules](#the-generated-data-module) |
+| Write generated files to a build directory, or check that they are current | [Author.bake.outputs](../docs/api.md#authorbake) |
+| Generate view modules from designs | [Design views](../docs/api.md#authoringdesign-views) |
 
 This guide defines bake output formats and build-time boundaries.
 The API reference defines the other public calls.
@@ -112,7 +114,8 @@ Core does not depend on this package.
 Keep semantic meaning in declared set entries.
 Do not create a second scene graph with per-node manifests.
 Coverage reads declarations without executing application scripts.
-Authoring imports and exports nothing from `src/core`.
+`Author` imports and exports nothing from `src`.
+The separate `authoring/design-views` module reads `src/design`, and only a build that generates views loads it.
 Generated directives use only the documented mount-point `parent` field.
 
 `tools/compose-check.luau` reports runtime authoring imports as `CMP032`.

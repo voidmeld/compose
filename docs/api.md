@@ -9,12 +9,12 @@ This page owns the public signatures, the return values and the failure behavior
 | Control resource lifetimes | [Ownership](#ownership) |
 | Build and mount nodes | [Composition](#composition) |
 | Change scene structure | [Structure](#structure) |
-| Share resources and animate values | [Context](#context) |
+| Share resources and animate values | [Context](#context), [animation guide](animation.md) |
 | Diagnose work and retention | [Diagnostics](#diagnostics) |
 | Test without an engine | [Test hosts](#test-scene) |
 | Use Roblox | [Roblox adapter](#srcroblox) |
 | Generate build artifacts | [Authoring](#authoring-project-trees) |
-| Author visual documents | [Design](#design) |
+| Author visual documents | [Design](#design), [Design guide](design.md) |
 | Mount a visual editor | [Design editor](#design-editor) |
 
 The examples assume this setup:
@@ -624,6 +624,7 @@ For root lifetimes, see [ownership](ownership.md#entry-points-and-what-happens-w
 | `observe(node, property)` | Shares an owned readable of a host property. |
 | `settled(options)` | Reports when a sampled snapshot stays equal for consecutive frames. |
 | `clock(options?)` | Reads elapsed seconds, or remaining seconds for a duration or deadline, while observed. |
+| `onFrame(listener, options?)` | Runs owned work on every frame, optionally in a named host phase. See [Frame bindings](#frame-bindings). |
 | `sequence(options)` | Owns a choreography of waits, callbacks, tweens, timelines and parallel groups. |
 
 `running(value)` returns the boolean activity readable for a spring, tween or ramp value.
@@ -711,6 +712,31 @@ local remaining = runtime.clock { duration = 60, interval = 1 }
 Compose.watch(function(use) print(math.ceil(use(remaining))) end)
 ```
 
+#### Frame bindings
+
+`runtime.onFrame(listener: (delta: number) -> (), options: { phase: string?, priority: number? }?) -> Dispose`
+requires an active owner and host frames. Without one it raises `owner/no-active-owner` or `frames/no-frames`.
+
+It calls `listener` with the frame's delta in seconds on every frame until the owner ends.
+The returned function stops it earlier and is safe to call twice.
+Without `phase`, the listener runs on the shared frame clock after earlier subscribers and before later ones.
+Motion, timelines and schedulers use that clock.
+With `phase`, the host subscribes the listener to that named point of its frame, ordered by `priority` where the phase has one.
+A host without `frames.onPhase` raises `frames/no-phases`. A `priority` without a `phase` raises `frames/priority-without-phase`.
+A listener that is not a function raises `frames/not-a-listener`.
+Either way, the writes of one call publish in one batch of the runtime's reactor.
+The listener runs with no active owner, so create nodes and subscriptions outside it.
+
+```luau
+runtime.onFrame(function(delta)
+    heading:set(heading:peek() + turnRate * delta)
+end)
+runtime.onFrame(trackCamera, { phase = "RenderStep", priority = 201 })
+```
+
+[Animation and frames](animation.md) owns the choice between this and the animation primitives.
+It also owns the phase names and their order on Roblox.
+
 #### Sequences
 
 `runtime.sequence { steps, reducedMotion?, autoplay? } -> Sequence` requires an active owner and host frames.
@@ -792,6 +818,29 @@ Mounting preserves the custody of the target.
 [Ownership](ownership.md#a-mount-target-keeps-the-custody-it-has) owns the destruction order, multiple mounted blocks and the distinction from portals.
 A target that is neither a table nor userdata raises `mount/target-not-a-node`.
 See the [mount-target example](../examples/mount-target.luau) for a complete lifecycle.
+
+### `Compose.version`
+
+`version: string` is the package version of this copy of Compose, such as `"0.9.0"`. It equals `package.version` in `pkg.luau`.
+
+### `Compose.commit`
+
+`commit: string` is the source commit of this copy, or `""` when nothing stamped it.
+A source checkout and a package install are not stamped, because a commit cannot contain its own id.
+The install path and the lockfile name the commit there.
+
+A bundler that copies Compose into another package stamps its copy.
+`src/core/version.luau` is the whole identity, and its text is exactly:
+
+```luau
+--!strict
+
+return table.freeze { version = "<version>", commit = "<commit>" }
+```
+
+The bundler rewrites that file with the commit it copied.
+A consumer can then compare `Bundled.commit` with the commit of its own Compose pin.
+Two tables that are equal by `==` are one loaded copy. Cells and owners of one copy are not values of another copy.
 
 ### `Compose.labelOf`
 
@@ -1587,8 +1636,11 @@ runtime.spring(function(use) return use(progress) end, { period = 0.3, reducedMo
 - A policy that turns false again therefore starts from rest, not from a stale velocity.
 - An absent or false policy leaves the animation unchanged.
 
-Compose reads the policy. It does not discover the setting, because core cannot read an accessibility preference.
-Read the preference in your application and write it into a cell.
+Core reads the policy. It does not discover the setting, because core cannot read an accessibility preference.
+A host can supply one: `host.reducedMotion` is the policy of every `spring`, `tween`, `ramp` and `sequence` that names none.
+An animation's own `reducedMotion` replaces it. A body that returns `false` keeps that animation moving.
+On Roblox, [`ComposeRoblox.reducedMotion`](#composerobloxreducedmotion) reads the platform setting and
+[`ComposeRoblox.createRuntime`](#composerobloxcreateruntime) can install it as the host policy.
 
 #### `runtime.motion`
 
@@ -1871,7 +1923,11 @@ test.liveNodes()
 test.serialize(test.root)
 ```
 
-The scene exposes these members: `adapter`, `root`, `makeNode`, `kindOf`, `propertyOf`, `attributeOf`, `nameOf`, `childrenOf`, `parentOf`, `isAlive` and `handlerCount`. It also exposes `declareEvent`, `dispatch`, `poke`, `step`, `now`, `failNext`, `clearFailures`, `counts`, `resetCounts`, `liveNodes`, `liveSubscriptions`, `leaked` and `serialize`.
+The scene exposes these members: `adapter`, `root`, `makeNode`, `kindOf`, `propertyOf`, `attributeOf`, `nameOf`, `childrenOf`, `parentOf`, `isAlive` and `handlerCount`. It also exposes `declareEvent`, `dispatch`, `poke`, `step`, `stepPhase`, `now`, `failNext`, `clearFailures`, `counts`, `resetCounts`, `liveNodes`, `liveSubscriptions`, `leaked` and `serialize`.
+
+`step(delta)` advances the clock and runs the shared frame listeners.
+`stepPhase(phase, delta)` runs the listeners of one named phase in priority order, then subscription order, and leaves the clock alone.
+The host accepts any phase name, and `counts().frameListeners` includes phase listeners.
 
 It stores attributes for `string`, `number`, `boolean` and `nil`. It refuses anything else with a reason.
 `failNext("setAttribute")` is the exception to the usual meaning of `failNext`.
@@ -1905,7 +1961,7 @@ See [simulation limits](roblox.md#what-the-simulation-cannot-check).
 
 ### `ComposeRoblox.createRuntime`
 
-`createRuntime(engine?) -> Runtime`
+`createRuntime(engine?, options?: { reducedMotion: (boolean | Compose.ReducedMotion)? }) -> Runtime`
 
 Returns a runtime that is bound to the Roblox host. This is the usual entry point.
 Inside Roblox, call it with no argument. To run the adapter anywhere else, pass an engine.
@@ -1913,6 +1969,14 @@ Inside Roblox, call it with no argument. To run the adapter anywhere else, pass 
 ```luau
 local runtime = ComposeRoblox.createRuntime()
 local dispose = runtime.mount(Overlay, playerGui)
+```
+
+`options.reducedMotion` sets the [reduced motion policy](#reduced-motion) of animations in this runtime that name none.
+`true` follows `GuiService.ReducedMotionEnabled` until `runtime:dispose()`. A source is used as given and stays borrowed.
+Absent or `false` leaves animations unchanged. The runtime shares the host's frame clock and property signals either way.
+
+```luau
+local interface = ComposeRoblox.createRuntime(nil, { reducedMotion = true })
 ```
 
 ### `ComposeRoblox.createHost`
@@ -1986,6 +2050,21 @@ Returns the reactive input class for `UserInputService.PreferredInput`: `Touch`,
 It follows property changes for the lifetime of the current owner.
 The optional arguments make adapter tests explicit. For ordinary Roblox use, call `ComposeRoblox.preferredInput()`.
 
+### `ComposeRoblox.reducedMotion`
+
+`reducedMotion(guiService?, engine?) -> Value<boolean>`
+
+Returns a cell that holds `GuiService.ReducedMotionEnabled`.
+It follows property changes for the lifetime of the current owner.
+Pass it as a `reducedMotion` policy, or read it in a formula that combines it with an application setting.
+This is the only place where Compose reads the setting, so a control library and its application can share one reading.
+The optional arguments make adapter tests explicit.
+
+```luau
+local calm = ComposeRoblox.reducedMotion()
+runtime.spring(function(use) return use(progress) end, { reducedMotion = calm })
+```
+
 ### `ComposeRoblox.preferredInputSpec`
 
 `preferredInputSpec(preferred) -> PreferredInputSpec`
@@ -2040,8 +2119,29 @@ Reports authored IDs and roles that are missing from a registry key list. Use it
 
 ### `Author.bake`
 
-`bake` holds the emitters: `attributePlan`, `layoutSheet`, `registryModule` and `dataModule`.
+`bake` holds the emitters: `attributePlan`, `layoutSheet`, `registryModule`, `dataModule` and `outputs`.
 The package guide [`../authoring/README.md`](../authoring/README.md) states what each one produces and what the package refuses to do.
+
+`outputs(spec: { directory, files, prune? }, mode: ("write" | "check")?) -> OutputReport` writes generated text below one build directory, or checks it.
+`files` maps a relative path to its text. A path that is absolute, empty or contains `.`, `..` or an empty segment raises `bake/bad-output`.
+The report is `{ written, stale, extra, unchanged }`, with sorted path lists.
+
+- `"write"`, the default, creates folders and writes each file whose bytes differ. It leaves an equal file untouched, so build tools see no change.
+- `"check"` writes nothing. `stale` lists each planned file that is missing or differs.
+- With `prune = true`, `extra` lists files below the directory that the plan does not name. `"write"` removes them and `"check"` only lists them.
+
+### `authoring/design-views`
+
+`require(<compose>/authoring/design-views)` exports `designViews(spec) -> { [path]: string }`.
+The spec is `{ library, designs: { DesignSource }, emit: Design.EmitOptions?, extension: string? }`.
+A `DesignSource` is `{ source: string, variants: { string }? }`: the emitted source of a base design and the text of its [variant modules](#designvariants).
+
+The result maps `<design name><extension>` to `Design.emit` of the base and of each resolved variant. The extension defaults to `.luau`.
+Two views with one name raise `bake/duplicate-id`, so each variant needs its own `name`.
+Source that does not parse and a variant that does not fit its base raise the reader's or `Design.variants.apply`'s error.
+The function reads and writes no files. Pass its result to `Author.bake.outputs`.
+This module loads `src/design`. `Author` itself does not, so a build that generates no views never loads it.
+[The Design guide](design.md#the-build-time-workflow) owns the workflow.
 
 ### `Author.placement`
 
@@ -2199,7 +2299,9 @@ Require `src/design`. It loads only what validating and rendering a document nee
 
 ### `Design.document`
 
-`new(name, library, rootKind) -> Document` creates a document. Edits return copies that pass validation. The edit calls are `insert(value, library, parentId, kind) -> (Document, id)`, `change(value, library, id, key, Value?)` and `rename(value, library, id, name)`. They also include `move(value, library, id, parentId, before?)`, `remove(value, library, id)`, `setContract(value, library, contract)` and `bind(value, library, id, Bind?)`. `showWhen(value, library, id, inputOrItemField?)` sets the display condition. `content(value, library, id, key, kind)` adds a content subtree. `validate(value, library)` rejects invalid fields, bindings, references and structure. Documents contain plain data only, with at most 500 nodes and 32 levels. `copy(value)` copies a document. Literal copying, literal validation and sequence lookup remain private implementation helpers.
+`new(name, library, rootKind) -> Document` creates a document. Edits return copies that pass validation. The edit calls are `insert(value, library, parentId, kind) -> (Document, id)`, `change(value, library, id, key, Value?)` and `rename(value, library, id, name)`. They also include `move(value, library, id, parentId, before?)`, `remove(value, library, id)`, `setContract(value, library, contract)` and `bind(value, library, id, Bind?)`. `showWhen(value, library, id, inputOrItemField?, options?)` sets the display condition. `content(value, library, id, key, kind)` adds a content subtree. `validate(value, library)` rejects invalid fields, bindings, references and structure. Documents contain plain data only, with at most 500 nodes and 32 levels. `copy(value)` copies a document. Literal copying, literal validation and sequence lookup remain private implementation helpers.
+
+`showWhen` without `options` names a boolean input, state or item field in `Node.when`, and the child shows while it is true. With `options: { string }`, `when` names a text enum and `Node.whenIs` holds the options that show the child. The enum is a static string input with `options`, or a string item field with `options` inside a row. List at least one option and fewer than all of them, each a distinct option of that enum. A state, an input without `options`, an unknown option and `whenIs` without `when` are rejected. An input enum is read once when the component is called, as a root variant selector is. An item enum follows its row reactively. Emission writes one comparison for each option, joined by `or`, on one line: `return props.season == "autumn" or props.season == "winter"`. The parser reads that form back. A conditional child still belongs in a list container, outside its row. Passing `nil` as the condition clears both fields.
 
 `setRootVariant(value, library, RootVariant?)` sets the document's optional `rootVariant = { input, value, kind, props, children?}`. The selector is a required static string input with `options`. When it equals `value`, the alternative `kind` and its own `props` replace the root kind and props. Other enum options use the ordinary root. Both kinds must accept list or slot children. With `children`, the alternative owns a separate tree, including an empty tree; its node ids must be distinct from the ordinary tree. Without `children`, both roots share exactly one unconditional content node, emitted through one `rootContent` function. Either root can still hold template props; their nodes sit in the root's children beside the shared node, and each root renders only its own. They keep the root's name, `nameInput` and tags. Both forms return the selected named root directly and build only its content. Selection occurs once per component call or render; it is not reactive.
 
@@ -2329,6 +2431,56 @@ local assemblyLibrary = Design.imports(library, {
 An authored `Wall` node emits `Wall(UI, { name = "WestWall", ... })`, using the library's controls parameter and the imported root's name input. Geometry remains in the imported source; the call adds no wrapper. Named slots use `document.content` or slot input bindings. Rendering forwards resolved inputs, outputs and token resolvers under the active owner. Source contracts and the root name input stay stable while linked; rebuild the library after changing that interface.
 
 `RenderContext.use` subscribes the rendering watch to imported source readables, including transitive imports. Editor stages supply it automatically. Sources stay borrowed. An editor's **Edit Design** action (`OpenDesign`) opens the selected import's canonical layers in a nested editor; `CloseDesign` or **Back to assembly** returns to the assembly. `Editor.nested()` exposes the open editor. Editing requires `save`, which must compare the expected bytes, persist the generated source and publish it through `source`. The existing source-link conflict checks apply. Source changes refresh all consuming instances while the assembly and nested selections retain their layer identities.
+
+### `Design.variants`
+
+A `Variant` records how one design differs from a base design, as plain data. [The Design guide](design.md#variants) owns when to use one.
+
+```luau
+type Variant = {
+    schema: "compose-design-variant/1",
+    name: string?,
+    previews: { [inputId]: Literal }?,
+    contract: Contract?, state: { State }?, sequences: { Sequence }?, typeImports: { string }?, rootVariant: RootVariant?,
+    clear: { string }?,
+    remove: { path }?,
+    change: { [path]: VariantChange }?,
+    insert: { { into: path, at: number?, node: Node } }?,
+}
+type VariantChange = {
+    name: string?, kind: string?,
+    props: { [string]: Value }?, unset: { string }?,
+    node: VariantFields?, clear: { string }?,
+}
+```
+
+A path names a node of the base by the node names from the root: `/` is the root and `/Roof/Thatch` is a grandchild.
+The second sibling with one name is `/Post#2`. In a name, `~0`, `~1`, `~2` and `~3` stand for `~`, `/`, `#` and `?`.
+
+`apply(base, variant, library) -> Document` copies the base, applies the variant and validates the result. The base is unchanged. It applies in this order:
+
+1. `remove` deletes each named subtree. The root cannot be removed.
+2. `change` edits each named node. `name` and `kind` replace those fields. `unset` removes props, then `props` sets them. `clear` removes node fields, then `node` sets them. The node fields are `when`, `whenIs`, `tags`, `bind`, `nameField`, `nameInput`, `hidden`, `locked`, `tagBinding`, `rowVariant` and `slot`.
+3. `insert` adds each node, with its subtree, to the children of `into` at index `at`, or at the end. Later entries see earlier ones. Inserted nodes get new ids; any `id` they carry is ignored.
+4. `name` renames the document. `previews` replaces the preview of each named input. `contract`, `state`, `sequences`, `typeImports` and `rootVariant` replace those document fields, and the document-level `clear` removes the last four.
+
+Paths in `remove`, `change` and `into` are read against the base before any step runs, so a rename does not move the address of a later step.
+A value in a variant refers to another node by that node's path in the finished design, in `node`, `nodes`, `bind.row` and `$template`. An id of a base node also works.
+An unknown path raises an error that names it, such as `A variant changes unknown node /Roof/Tiles`. Every other mistake raises the validation error of the finished document.
+
+`diff(base, edited) -> Variant` records `edited` as a variant of `base`. Applying the result to `base` rebuilds `edited`, except for node ids.
+It matches children by name in order. A node whose name changed in place, with the same kind, is a `change` with `name`. Any other unmatched node is a `remove` or an `insert` with its final index.
+A moved node is a removal and an insertion. A contract that differs only in previews becomes `previews`. A changed row or root variant is replaced whole.
+Both documents use one library. Ids need not correspond, so either document can come from `Design.parse`.
+
+`emit(variant) -> string` writes a variant as a module that returns one table, with sorted keys. `parse(source) -> Variant` reads it without running it.
+Emitting a parsed module returns the same bytes. In a module, a prop that holds only a literal that is text, a number, a boolean or an array is written bare: `text = "Bread"` and `size = { 2, 4, 2 }`.
+An inserted node can omit `id`, and `props` or `children` when they are empty. An unknown field and another schema raise an error.
+
+`store(base: () -> string, delta: LinkStore, library, options: EmitOptions?) -> LinkStore` presents a variant module as the source of the resolved design.
+`read` returns `Design.emit` of the base with the variant applied. `write(expected, generated)` stores `emit(diff(base, generated))` through `delta.write`, and returns false when `expected` is stale or that write fails.
+`watch` and `defer` are the delta store's. `base` is read on each resolve and is never written.
+Pass the result to `Design.link` or to an editor's link, which then edits the variant as a whole design.
 
 ### `Design.assets`
 

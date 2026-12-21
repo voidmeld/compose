@@ -212,7 +212,7 @@ building frames. Keep materials, textures and effects in the shared Design and l
 `attachment0` and `attachment1` node references, including forward references. Attachment children
 remain attached. Beam references connect on the next host frame, after the complete tree exists.
 `Guides` with `enabled = false` removes grid and selection helpers from captures without hiding the Design.
-The 3D `Pattern` control plans its rows with [geometric patterns](../src/design/patterns.md).
+The 3D `Pattern` control plans its rows with [geometric patterns](patterns.md).
 Fit runs once on the next host frame.
 The stage and scene APIs can request another fit.
 

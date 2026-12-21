@@ -80,9 +80,22 @@ Subscriptions borrow their node and release native resources on unsubscribe.
 ```luau
 onFrame(listener) -> Unsubscribe
 now() -> number
+onPhase(phase, listener, priority?)? -> Unsubscribe
 ```
 Animation requires this capability.
 An animation call fails if the host has no frame capability.
+`onFrame` is the host's side of the shared frame clock. Application code uses [`runtime.onFrame`](api.md#frame-bindings).
+
+Implement `onPhase` if the host frame has more than one point where work can run.
+The host defines the phase names and the meaning of `priority`, and raises on a name it does not know.
+Each call is one subscription that the returned function releases.
+Omit it for a host with one phase. `runtime.onFrame` then raises `frames/no-phases` for a named phase.
+
+### `reducedMotion`, optional
+
+`reducedMotion` is a cell, a formula or a body that reads a boolean.
+It is the [reduced motion policy](api.md#reduced-motion) of animations that name none.
+Omit it if the host knows no such preference.
 
 ### `naming`, optional
 

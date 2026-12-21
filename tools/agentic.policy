@@ -5,7 +5,9 @@ skill .agents/skills/compose/SKILL.md
 skill .claude/skills/compose/SKILL.md
 doc CONTRIBUTING.md
 doc README.md
+doc docs/animation.md
 doc docs/api.md
+doc docs/design.md
 doc docs/benchmarks.md
 doc docs/checking.md
 doc docs/design-editor.md
@@ -19,9 +21,11 @@ doc .agents/skills/compose/references/design.md
 doc authoring/README.md
 doc examples/README.md
 doc verification/roblox/README.md
-doc src/design/patterns.md
+doc docs/patterns.md
 target CONTRIBUTING.md
+target docs/animation.md
 target docs/api.md
+target docs/design.md
 target docs/benchmarks.md
 target docs/checking.md
 target docs/design-editor.md
@@ -36,6 +40,10 @@ target tools/gate.luau
 target src/core/init.luau
 target tests/lifecycle/context.verify.luau
 target tools/agentic.policy
+target src/core/runtime/on-frame.luau
+target tests/runtime/on-frame.verify.luau
+target src/design/variants.luau
+target tests/design/variants.verify.luau
 target authoring/README.md
 target authoring/bake.luau
 target tests/authoring/bake.lute.verify.luau

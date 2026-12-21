@@ -5,6 +5,29 @@ release may change a public contract.
 
 ## Unreleased
 
+- `runtime.onFrame(listener, { phase?, priority? })` runs owned work on every frame and stops with its owner. Without a phase it runs on the shared frame clock in subscription order. A host can name more phases through the optional `frames.onPhase`. The Roblox host offers `PreRender`, `PreAnimation`, `PreSimulation`, `PostSimulation`, `Heartbeat` and `RenderStep` with a priority, so work can run before or after the camera update. `TestScene` gains `stepPhase(phase, delta)`.
+- `ComposeRoblox.reducedMotion()` reads `GuiService.ReducedMotionEnabled` as a cell. A host can supply `reducedMotion` as the policy of every spring, tween, ramp and sequence that names none, and `ComposeRoblox.createRuntime(engine?, { reducedMotion = true })` installs the platform setting for one runtime.
+- `Compose.version` and `Compose.commit` identify a copy of Compose. `src/core/version.luau` holds both in one line that a bundler rewrites with the commit it copied.
+- `Design.variants` keeps a family of near-identical designs as one base and small variant modules. `apply` builds a complete design from a base and a variant, `diff` records an edited design as a variant, `emit` and `parse` write and read variant modules, and `store` lets `Design.link` and the editor edit a variant while saving only its difference. A variant addresses nodes by name path, overrides properties without inputs, and removes or inserts nodes.
+- `Design.document.showWhen(document, library, id, enum, options)` shows a child for some options of a static enum input or an enum item field. The condition is stored in `Node.whenIs`, emitted as enum comparisons and read back.
+- `Author.bake.outputs` writes generated files into a build directory, or reports stale and extra files without writing. The new `authoring/design-views` module plans one emitted view module for each base design and each variant.
+- New guides: [animation and frames](docs/animation.md) and [design documents](docs/design.md). The geometric patterns guide moved to [docs/patterns.md](docs/patterns.md). Seven new examples run in the gate: animation, frame bindings, design rendering, design imports, design variants, authoring bakes and the design build.
+- The frame finding of `checks/lint-rules/compose_boundaries.luau` also suggests `runtime.onFrame`.
+- Verify, the development dependency, moves to `v0.19.0`.
+
+### Migration
+
+Nothing is removed, and existing calls keep their behaviour. Check these points when you update:
+
+- **Links.** `src/design/patterns.md` is now `docs/patterns.md`. Update a link to the old path.
+- **Per-frame work.** Replace a hand-connected frame signal in a component with `runtime.onFrame(listener)`. The listener stops with its owner, so delete the matching disconnect. Name a phase only for work that must run at a fixed point of the frame; see [update order](docs/animation.md#update-order).
+- **Reduced motion.** No runtime follows the platform setting unless you ask. To adopt it, create the interface runtime with `{ reducedMotion = true }`, or pass `ComposeRoblox.reducedMotion()` where you passed your own cell. Keep it off for a runtime that animates gameplay state, because a reduced value jumps to its target.
+- **Custom hosts.** `frames.onPhase` and `reducedMotion` are optional, so a host needs no change. A host table that already has a field named `reducedMotion` for another purpose must rename it.
+- **Test hosts.** `TestScene` counts phase listeners in `counts().frameListeners`. A test engine for the Roblox adapter can add the optional `phase(name, priority?)` to serve named phases.
+- **Design nodes.** `Node` has the new optional field `whenIs`. Code that builds or copies node tables by hand must carry it; `Design.document.copy` already does. Emitted source for existing documents is unchanged, so no module needs regenerating.
+- **Version checks.** A package that bundles Compose can stamp `src/core/version.luau` and compare `Compose.commit`, instead of keeping the commit in a second place.
+- **Lint text.** The `frame` finding has a longer message. Update a test that compares the whole message.
+
 ## 0.8.12
 
 - Support `context.options.allow` path and glob exemptions in `checks/lint-rules/compose_boundaries.luau` so consumers can declare host-adapter files in `lint.config.luau`.
