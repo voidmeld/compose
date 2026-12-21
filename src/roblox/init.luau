@@ -430,7 +430,7 @@ local function createHost(engine: Engine.Engine?): Compose.Host
 	return host
 end
 
-export type RuntimeOptions = { reducedMotion: (boolean | Compose.ReducedMotion)? }
+export type RuntimeOptions = { reducedMotion: (boolean | Compose.ReducedMotion)?, guiService: unknown? }
 
 local function createRuntime(engine: Engine.Engine?, options: RuntimeOptions?): Compose.Runtime
 	local wanted = if options ~= nil then options.reducedMotion else nil
@@ -446,7 +446,7 @@ local function createRuntime(engine: Engine.Engine?, options: RuntimeOptions?): 
 	inputModule = loaded
 	local platform: Compose.Value<boolean>? = nil
 	local scope = Compose.createRootOwner(function()
-		platform = loaded.reducedMotion(nil, engine)
+		platform = loaded.reducedMotion(if options ~= nil then options.guiService else nil, engine)
 	end)
 	host.reducedMotion = assert(platform)
 	local runtime = Compose.createRuntime(host)

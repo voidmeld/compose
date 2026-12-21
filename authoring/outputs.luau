@@ -33,7 +33,42 @@ local function present(directory: string, into: { [string]: true }, prefix: stri
 	end
 end
 
+local function linked(root: string, path: string): boolean
+	local current = root
+	for _, part in string.split(path, "/") do
+		if not fs.exists(current) or fs.type(current) ~= "dir" then
+			return false
+		end
+		for _, entry in fs.listDirectory(current) do
+			if entry.name == part and entry.type == "link" then
+				return true
+			end
+		end
+		current ..= "/" .. part
+	end
+	return false
+end
+
+local function emptied(root: string, path: string)
+	local folder = string.match(path, "^(.*)/[^/]+$")
+	while folder ~= nil do
+		local target = root .. "/" .. folder
+		if not fs.exists(target) or #fs.listDirectory(target) > 0 then
+			return
+		end
+		fs.removeDirectory(target)
+		folder = string.match(folder, "^(.*)/[^/]+$")
+	end
+end
+
 local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
+	local supplied: unknown = spec
+	if type(supplied) ~= "table" then
+		return Diagnostics.raise("bake/not-a-spec", "Author.bake.outputs was not given a spec table", {
+			actual = Diagnostics.describe(supplied),
+			expected = "a table with directory and files",
+		})
+	end
 	local directory: unknown, planned: unknown = spec.directory, spec.files
 	if type(directory) ~= "string" or directory == "" then
 		return Diagnostics.raise("bake/missing-directory", "the output spec names no directory", {
@@ -66,6 +101,13 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 				key = tostring(path),
 				expected = "a relative path below the directory, mapped to text",
 				contract = "generated files stay inside their build directory",
+			})
+		end
+		if linked(root, path) then
+			return Diagnostics.raise("bake/bad-output", ("output %q passes through a symbolic link"):format(path), {
+				key = path,
+				contract = "generated files stay inside their build directory",
+				fix = "remove the link from the build directory",
 			})
 		end
 		table.insert(paths, path)
@@ -101,6 +143,7 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 		if wanted == "write" then
 			for _, path in report.extra do
 				fs.remove(root .. "/" .. path)
+				emptied(root, path)
 			end
 		end
 	end

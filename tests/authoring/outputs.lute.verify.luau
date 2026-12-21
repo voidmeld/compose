@@ -5,6 +5,7 @@ local fs = require "@std/fs"
 local Author = require "../../authoring"
 local Design = require "../../src/design"
 local DesignViews = require "../../authoring/design-views"
+local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
@@ -56,6 +57,40 @@ describe("Author.bake.outputs", function()
 		expect(Author.bake.outputs(plan, "check").extra):toEqual {}
 		local kept = Author.bake.outputs({ directory = directory, files = {} }, "check")
 		expect(kept.extra):toEqual {}
+	end)
+
+	it("removes folders that pruning leaves empty and keeps the others", function()
+		local directory = fresh "folders"
+		Author.bake.outputs {
+			directory = directory,
+			files = { ["old/deep/a.luau"] = "A", ["kept/b.luau"] = "B", ["kept/c.luau"] = "C" },
+		}
+		Author.bake.outputs { directory = directory, files = { ["kept/b.luau"] = "B" }, prune = true }
+		expect(fs.exists(directory .. "/old")):toBe(false)
+		expect(fs.exists(directory .. "/kept/b.luau")):toBe(true)
+		expect(fs.exists(directory .. "/kept/c.luau")):toBe(false)
+	end)
+
+	it("refuses to write through a symbolic link inside the directory", function()
+		local directory = fresh "links"
+		local outside = fresh "links-outside"
+		fs.createDirectory(directory, { makeParents = true })
+		fs.createDirectory(outside, { makeParents = true })
+		fs.symbolicLink("../links-outside", directory .. "/escape")
+		local modes: { Author.OutputMode } = { "write", "check" }
+		for _, mode in modes do
+			expect(function()
+				Author.bake.outputs({ directory = directory, files = { ["escape/a.luau"] = "A" } }, mode)
+			end):toThrow "passes through a symbolic link"
+		end
+		expect(fs.exists(outside .. "/a.luau")):toBe(false)
+		fs.remove(directory .. "/escape")
+	end)
+
+	it("names a spec that is not a table", function()
+		expect(function()
+			Support.invoke(Author.bake.outputs, nil)
+		end):toThrow "bake/not-a-spec"
 	end)
 
 	it("refuses a path that leaves the directory and a spec without one", function()

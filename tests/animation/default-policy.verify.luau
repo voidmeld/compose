@@ -77,21 +77,14 @@ describe("host reduced motion default", function()
 		Compose.owner.dispose(owner)
 	end)
 
-	it("refuses a host policy that is not a source at the first animation", function()
+	it("refuses a host policy that is not a source when the runtime is created", function()
 		Compose.__resetForTests()
 		local host = TestScene.create()
 		local adapter = table.clone(host.adapter)
 		Support.invoke(rawset, adapter, "reducedMotion", true)
-		local runtime = Compose.createRuntime(adapter)
-		local owner = Compose.createOwner(runtime.reactor)
-		Compose.withOwner(owner, function()
-			expect(function()
-				runtime.spring(function(): number
-					return 0
-				end)
-			end):toThrow "animation/bad-reduced-motion"
-		end)
-		Compose.owner.dispose(owner)
+		expect(function()
+			Compose.createRuntime(adapter)
+		end):toThrow "host/bad-reduced-motion"
 	end)
 end)
 

@@ -185,6 +185,11 @@ local function validate(host: Host)
 		end
 	end
 
+	local reduced: unknown = host.reducedMotion
+	if reduced ~= nil and type(reduced) ~= "function" and type(reduced) ~= "table" then
+		return fail("bad-reduced-motion", host.name)
+	end
+
 	local frames = host.frames
 	if frames ~= nil then
 		if

@@ -79,13 +79,23 @@ local function share(frames: Host.Frames, reactor: Reactor.Reactor): Host.Frames
 		onPhase = if phased
 			then function(phase: string, body: (number) -> (), priority: number?): Host.Unsubscribe
 				local phaseDelta = 0
+				local live = true
 				local function run()
 					body(phaseDelta)
 				end
-				return phased(phase, function(delta)
+				local release = phased(phase, function(delta)
+					if not live then
+						return
+					end
 					phaseDelta = delta
 					Reactor.batch(reactor, run)
 				end, priority)
+				return function()
+					if live then
+						live = false
+						release()
+					end
+				end
 			end
 			else nil,
 		onFrame = function(body: (number) -> ()): Host.Unsubscribe

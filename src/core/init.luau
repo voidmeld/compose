@@ -703,8 +703,7 @@ return {
 	labelOf = nodes.labelOf,
 
 	createRuntime = RuntimeModule.createRuntime,
-	version = Version.version,
-	commit = Version.commit,
+	version = Version,
 	event = Props.event,
 	group = Props.group,
 	property = Props.property,

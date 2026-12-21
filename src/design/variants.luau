@@ -295,10 +295,39 @@ local function sortedKeys<V>(map: { [string]: V }): { string }
 	return keys
 end
 
+local function signature(node: Node, parent: Node?): string
+	local alike = 0
+	for _, sibling in if parent then parent.children else {} do
+		if sibling.name == node.name then
+			alike += 1
+		end
+	end
+	return if alike > 1 then `{node.kind}*{alike}` else node.kind
+end
+
+local function anchored(parent: Node, anchor: string): number?
+	local occurrences: { [string]: number } = {}
+	for at, child in parent.children do
+		if string.sub(below("/", child, occurrences), 2) == anchor then
+			return at
+		end
+	end
+	return nil
+end
+
 local function apply(base: Types.Document, variant: Variant, library: Library): Types.Document
 	assert(variant.schema == SCHEMA, "Unsupported design variant format")
 	local result = Copies.document(base)
 	local targets = index(result.root, nil)
+	local expected = variant.expect or {}
+	for _, path in sortedKeys(expected) do
+		local node = assert(targets.nodes[path], `A variant expects a node at {path}, which the base no longer has`)
+		local found = signature(node, targets.parents[path])
+		assert(
+			found == expected[path],
+			`A variant expects {expected[path]} at {path}, but the base has {found}; record the variant from the current base`
+		)
+	end
 	local nextId = result.nextId
 	local function fresh(_id: string): string
 		local id = `n{nextId}`
@@ -371,12 +400,20 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 	for _, insertion in variant.insert or {} do
 		local parent = target(insertion.into, "inserts into")
 		local node = rewriteNode(insertion.node, keep, fresh)
-		local at = insertion.at
+		local anchor = insertion.after
 		assert(
-			at == nil or (at % 1 == 0 and at >= 1 and at <= #parent.children + 1),
-			`A variant inserts {node.name} outside the children of {insertion.into}`
+			anchor == nil or insertion.first ~= true,
+			`A variant inserts {node.name} either first or after a sibling`
 		)
-		table.insert(parent.children, at or #parent.children + 1, node)
+		local at = #parent.children + 1
+		if insertion.first == true then
+			at = 1
+		elseif anchor ~= nil then
+			local found = anchored(parent, anchor)
+			at = assert(found, `A variant inserts {node.name} after {anchor}, which {insertion.into} no longer holds`)
+				+ 1
+		end
+		table.insert(parent.children, at, node)
 		table.insert(pending, function(resolve: Rewrite)
 			local resolved = rewriteNode(node, resolve, nil)
 			node.props, node.children, node.bind, node.rowVariant =
@@ -499,7 +536,8 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	local counterpart: { [string]: string } = {}
 	local matches: { { before: Node, after: Node } } = {}
 	local removed: { string } = {}
-	local inserted: { { into: string, at: number, node: Node } } = {}
+	local inserted: { { into: string, after: string?, node: Node } } = {}
+	local touched: { [string]: true } = {}
 	local function match(before: Node, after: Node)
 		counterpart[from.paths[before.id]] = to.paths[after.id]
 		table.insert(matches, { before = before, after = after })
@@ -509,14 +547,28 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 			local column = paired[row]
 			if column == nil then
 				table.insert(removed, from.paths[child.id])
+				touched[from.paths[child.id]] = true
 			else
 				taken[column] = true
 			end
 		end
+		local unpaired: { [number]: number } = {}
+		for row, column in paired do
+			unpaired[column] = row
+		end
+		local occurrences: { [string]: number } = {}
+		local previous: string? = nil
+		local previousRow: number? = nil
 		for column, child in after.children do
 			if not taken[column] then
-				table.insert(inserted, { into = from.paths[before.id], at = column, node = child })
+				table.insert(inserted, { into = from.paths[before.id], after = previous, node = child })
+				touched[from.paths[before.id]] = true
+				if previousRow ~= nil then
+					touched[from.paths[before.children[previousRow].id]] = true
+				end
 			end
+			previous = string.sub(below("/", child, occurrences), 2)
+			previousRow = unpaired[column]
 		end
 		for row, child in before.children do
 			local column = paired[row]
@@ -618,6 +670,7 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 			change.clear = cleared
 		end
 		if changed then
+			touched[from.paths[before.id]] = true
 			changes[from.paths[before.id]] = change
 		end
 	end
@@ -630,12 +683,22 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	if #inserted > 0 then
 		local insertions: { Types.VariantInsert } = {}
 		for _, entry in inserted do
-			table.insert(
-				insertions,
-				{ into = entry.into, at = entry.at, node = rewriteNode(entry.node, fromEdited, fromEdited) }
-			)
+			table.insert(insertions, {
+				into = entry.into,
+				after = entry.after,
+				first = if entry.after == nil then true else nil,
+				node = rewriteNode(entry.node, fromEdited, fromEdited),
+			})
 		end
 		variant.insert = insertions
+	end
+	if next(touched) ~= nil then
+		local parents = index(base.root, nil)
+		local expect: { [string]: string } = {}
+		for path in touched do
+			expect[path] = signature(parents.nodes[path], parents.parents[path])
+		end
+		variant.expect = expect
 	end
 
 	if base.name ~= edited.name then
@@ -701,6 +764,7 @@ end
 
 local KEYS: { [string]: string } = {
 	schema = "string",
+	expect = "table",
 	name = "string",
 	previews = "table",
 	contract = "table",
@@ -745,8 +809,41 @@ local function compactProps(props: Record)
 	end
 end
 
+local CHANGE_FIELDS: { [string]: string } = {
+	name = "string",
+	kind = "string",
+	props = "table",
+	unset = "table",
+	node = "table",
+	clear = "table",
+}
+
+local INSERTED_FIELDS: { [string]: string } = {
+	id = "string",
+	kind = "string",
+	name = "string",
+	props = "table",
+	children = "table",
+	when = "string",
+	whenIs = "table",
+	tags = "table",
+	bind = "table",
+	nameField = "string",
+	nameInput = "string",
+	hidden = "boolean",
+	locked = "boolean",
+	tagBinding = "table",
+	rowVariant = "table",
+	slot = "string",
+}
+
 local function completeNode(current: Literal)
 	local node = tableOf(current, "A design variant inserts node records")
+	for key, value in node do
+		local wanted = if type(key) == "string" then INSERTED_FIELDS[key] else nil
+		assert(wanted ~= nil, `An inserted node has no field {key}`)
+		assert(type(value) == wanted, `Inserted node field {key} is not a {wanted}`)
+	end
 	assert(type(node.kind) == "string" and type(node.name) == "string", "An inserted node needs a kind and a name")
 	local props = tableOf(node.props, "An inserted node holds props in a table")
 	local children = tableOf(node.children, "An inserted node holds children in a list")
@@ -773,35 +870,84 @@ local function compactNode(current: Literal)
 	end
 end
 
+local NODE_FIELDS: { [string]: string } = {
+	when = "string",
+	whenIs = "table",
+	tags = "table",
+	bind = "table",
+	nameField = "string",
+	nameInput = "string",
+	hidden = "boolean",
+	locked = "boolean",
+	tagBinding = "table",
+	rowVariant = "table",
+	slot = "string",
+}
+
+local function known(record: Record, fields: { [string]: string }, what: string)
+	for key, value in record do
+		local wanted = if type(key) == "string" then fields[key] else nil
+		assert(wanted ~= nil, `{what} has no field {key}`)
+		assert(type(value) == wanted, `{what} field {key} is not a {wanted}`)
+	end
+end
+
+local function entries(value: Literal?, what: string)
+	for _, entry in tableOf(value, `{what} is a list`) do
+		local declared = tableOf(entry, `{what} holds records`)
+		assert(type(declared.id) == "string", `{what} holds records with an id`)
+	end
+end
+
 local function shape(data: Record): Variant
 	assert(data.schema == SCHEMA, "Unsupported design variant format")
-	for key, value in data do
-		assert(type(key) == "string" and KEYS[key] ~= nil, `A design variant has no field {key}`)
-		assert(type(value) == KEYS[key], `Design variant field {key} is not a {KEYS[key]}`)
-	end
+	known(data, KEYS, "A design variant")
 	for _, list in { data.remove, data.clear, data.typeImports } do
 		for _, entry in tableOf(list, "A design variant lists text") do
 			assert(type(entry) == "string", "A design variant lists paths and field names as text")
 		end
 	end
+	for path, wanted in tableOf(data.expect, "A design variant expects kinds by path") do
+		assert(type(path) == "string" and type(wanted) == "string", "A design variant expects kinds by path")
+	end
+	local contract = data.contract
+	if contract ~= nil then
+		local declared = tableOf(contract, "A design variant contract is a table")
+		known(declared, { inputs = "table", outputs = "table" }, "A design variant contract")
+		local inputs, outputs = declared.inputs, declared.outputs
+		assert(inputs ~= nil and outputs ~= nil, "A design variant contract has inputs and outputs")
+		entries(inputs, "A design variant contract input list")
+		entries(outputs, "A design variant contract output list")
+	end
+	entries(data.state, "A design variant state list")
+	entries(data.sequences, "A design variant sequence list")
 	for path, entry in tableOf(data.change, "A design variant changes nodes by path") do
 		local change = tableOf(entry, "A design variant changes nodes by path")
 		assert(type(path) == "string", "A design variant changes nodes by path")
-		for key, value in change do
-			local wanted = if key == "name" or key == "kind"
-				then "string"
-				elseif key == "props" or key == "unset" or key == "node" or key == "clear" then "table"
-				else nil
-			assert(type(value) == wanted, `A design variant change has no field {key}`)
+		known(change, CHANGE_FIELDS, "A design variant change")
+		known(
+			tableOf(change.node, "A design variant sets node fields in a table"),
+			NODE_FIELDS,
+			"A design variant node change"
+		)
+		for _, field in tableOf(change.clear, "A design variant clears node fields by name") do
+			assert(
+				type(field) == "string" and NODE_FIELDS[field] ~= nil,
+				`A design variant cannot clear node field {field}`
+			)
 		end
 		expandProps(tableOf(change.props, "A design variant sets properties to values"))
 	end
 	for _, entry in tableOf(data.insert, "A design variant inserts records") do
 		local insertion = tableOf(entry, "A design variant inserts records")
-		assert(type(insertion.into) == "string", "A design variant inserts a node into a path")
-		assert(insertion.at == nil or type(insertion.at) == "number", "A design variant inserts at an index")
-		assert(insertion.node ~= nil, "A design variant inserts a node into a path")
-		completeNode(insertion.node)
+		known(
+			insertion,
+			{ into = "string", after = "string", first = "boolean", node = "table" },
+			"A design variant insertion"
+		)
+		local inserted = insertion.node
+		assert(insertion.into ~= nil and inserted ~= nil, "A design variant inserts a node into a path")
+		completeNode(inserted)
 	end
 	return checked(data)
 end
@@ -833,13 +979,16 @@ local function store(
 	options: Types.EmitOptions?
 ): Types.LinkStore
 	local heldDelta: string? = nil
+	local heldBase: string? = nil
 	local heldSource = ""
+	local function normal(document: Types.Document): string
+		return Source.emit(Source.parse(Source.emit(document, library, options), library), library, options)
+	end
 	local function resolved(): string
-		local current = delta.read()
-		if current ~= heldDelta then
-			local first = Source.emit(apply(Source.parse(base(), library), parse(current), library), library, options)
-			heldSource = Source.emit(Source.parse(first, library), library, options)
-			heldDelta = current
+		local current, source = delta.read(), base()
+		if current ~= heldDelta or source ~= heldBase then
+			heldSource = normal(apply(Source.parse(source, library), parse(current), library))
+			heldDelta, heldBase = current, source
 		end
 		return heldSource
 	end
@@ -849,12 +998,20 @@ local function store(
 			if resolved() ~= expected then
 				return false
 			end
-			local current = delta.read()
-			local written = emit(diff(Source.parse(base(), library), Source.parse(generated, library)))
+			local current, source = delta.read(), base()
+			local parsedBase = Source.parse(source, library)
+			local edited = Source.parse(generated, library)
+			local written = emit(diff(parsedBase, edited))
+			local ok, rebuilt = pcall(function(): string
+				return normal(apply(parsedBase, parse(written), library))
+			end)
+			if not ok or rebuilt ~= normal(edited) then
+				return false
+			end
 			if not delta.write(current, written) then
 				return false
 			end
-			heldDelta, heldSource = written, generated
+			heldDelta, heldBase, heldSource = written, source, generated
 			return true
 		end,
 		watch = delta.watch,

@@ -89,6 +89,7 @@ An animation call fails if the host has no frame capability.
 Implement `onPhase` if the host frame has more than one point where work can run.
 The host defines the phase names and the meaning of `priority`, and raises on a name it does not know.
 Each call is one subscription that the returned function releases.
+Core does not run a listener after its release, even if the host still delivers to it in that frame.
 Omit it for a host with one phase. `runtime.onFrame` then raises `frames/no-phases` for a named phase.
 
 ### `reducedMotion`, optional
@@ -96,6 +97,7 @@ Omit it for a host with one phase. `runtime.onFrame` then raises `frames/no-phas
 `reducedMotion` is a cell, a formula or a body that reads a boolean.
 It is the [reduced motion policy](api.md#reduced-motion) of animations that name none.
 Omit it if the host knows no such preference.
+`createRuntime` raises `host/bad-reduced-motion` for a value that is neither a table nor a function.
 
 ### `naming`, optional
 

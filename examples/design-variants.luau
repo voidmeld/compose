@@ -45,7 +45,7 @@ return {
 	name = "StallBakery",
 	change = { ["/Sign"] = { props = { text = "Bread" } } },
 	remove = { "/Awning" },
-	insert = { { into = "/", at = 2, node = { kind = "Label", name = "Oven", props = { text = "Warm" } } } },
+	insert = { { into = "/", after = "Sign", node = { kind = "Label", name = "Oven", props = { text = "Warm" } } } },
 }
 ]]
 	local resolved = Design.variants.apply(base, bakery, cards)

@@ -724,6 +724,8 @@ Motion, timelines and schedulers use that clock.
 With `phase`, the host subscribes the listener to that named point of its frame, ordered by `priority` where the phase has one.
 A host without `frames.onPhase` raises `frames/no-phases`. A `priority` without a `phase` raises `frames/priority-without-phase`.
 A listener that is not a function raises `frames/not-a-listener`.
+Options that are not a table, a phase that is not a string and a priority that is not a number raise `frames/bad-options`.
+A released listener never runs again, even when its release happens earlier in the same frame.
 Either way, the writes of one call publish in one batch of the runtime's reactor.
 The listener runs with no active owner, so create nodes and subscriptions outside it.
 
@@ -821,25 +823,13 @@ See the [mount-target example](../examples/mount-target.luau) for a complete lif
 
 ### `Compose.version`
 
-`version: string` is the package version of this copy of Compose, such as `"0.9.0"`. It equals `package.version` in `pkg.luau`.
+`version: string` is the package version of this copy of Compose, such as `"0.9.0"`. It equals `package.version` in `pkg.luau`, and the gate checks that.
+The release of that version is the tag `v<version>`, which names one commit.
+Compose does not report a commit, because a commit cannot contain its own id. The install path and the lockfile name it.
 
-### `Compose.commit`
-
-`commit: string` is the source commit of this copy, or `""` when nothing stamped it.
-A source checkout and a package install are not stamped, because a commit cannot contain its own id.
-The install path and the lockfile name the commit there.
-
-A bundler that copies Compose into another package stamps its copy.
-`src/core/version.luau` is the whole identity, and its text is exactly:
-
-```luau
---!strict
-
-return table.freeze { version = "<version>", commit = "<commit>" }
-```
-
-The bundler rewrites that file with the commit it copied.
-A consumer can then compare `Bundled.commit` with the commit of its own Compose pin.
+`src/core/version.luau` holds only that string, as `return "<version>"`, so a tool can read it without running Compose.
+A package that bundles Compose can compare the `version` of its copy with the version of its pin.
+A consumer can compare `Bundled.version` with its own `Compose.version` to find two different releases in one program.
 Two tables that are equal by `==` are one loaded copy. Cells and owners of one copy are not values of another copy.
 
 ### `Compose.labelOf`
@@ -1638,6 +1628,7 @@ runtime.spring(function(use) return use(progress) end, { period = 0.3, reducedMo
 
 Core reads the policy. It does not discover the setting, because core cannot read an accessibility preference.
 A host can supply one: `host.reducedMotion` is the policy of every `spring`, `tween`, `ramp` and `sequence` that names none.
+`createRuntime` raises `host/bad-reduced-motion` for a host policy that is neither a table nor a function.
 An animation's own `reducedMotion` replaces it. A body that returns `false` keeps that animation moving.
 On Roblox, [`ComposeRoblox.reducedMotion`](#composerobloxreducedmotion) reads the platform setting and
 [`ComposeRoblox.createRuntime`](#composerobloxcreateruntime) can install it as the host policy.
@@ -1948,7 +1939,7 @@ The surface is `engine`, `adapter`, `render`, `environment`, `root`, `createInst
 Use `environment` for time (`step`, `now`), engine-side changes (`poke`, `fire`), inspection (`childrenOf`, `propertyOf`, `liveObjects`, `liveConnections`) and `defineClass`.
 
 - `adapter` uses `ComposeRoblox.createHost(emulator.engine)`.
-- `render` wraps the renderer of that adapter, to log operations and inject failures. Tests therefore exercise `src/roblox/host.luau` itself. Like that adapter, it has no `moveChild`.
+- `render` wraps the renderer of that adapter, to log operations and inject failures. Tests therefore exercise the adapter in `src/roblox/init.luau` itself. Like that adapter, it has no `moveChild`.
 - `createInstance(className, props)` also takes children in the array part and sets them before the parent.
 - `log()` returns the ordered render operations `createNode`, `setProperty`, `setAttribute`, `clearProperty`, `insertChild`, `removeChild`, `destroyNode` and `setName`, each with the node and its class name.
 - `failNext(operation, times?)` makes those verbs raise, except `setAttribute`, which reports a refusal instead, exactly as `TestScene` does.
@@ -1961,7 +1952,7 @@ See [simulation limits](roblox.md#what-the-simulation-cannot-check).
 
 ### `ComposeRoblox.createRuntime`
 
-`createRuntime(engine?, options?: { reducedMotion: (boolean | Compose.ReducedMotion)? }) -> Runtime`
+`createRuntime(engine?, options?: { reducedMotion: (boolean | Compose.ReducedMotion)?, guiService: unknown? }) -> Runtime`
 
 Returns a runtime that is bound to the Roblox host. This is the usual entry point.
 Inside Roblox, call it with no argument. To run the adapter anywhere else, pass an engine.
@@ -1972,7 +1963,8 @@ local dispose = runtime.mount(Overlay, playerGui)
 ```
 
 `options.reducedMotion` sets the [reduced motion policy](#reduced-motion) of animations in this runtime that name none.
-`true` follows `GuiService.ReducedMotionEnabled` until `runtime:dispose()`. A source is used as given and stays borrowed.
+`true` follows `GuiService.ReducedMotionEnabled` until `runtime:dispose()`, which releases the connection. A source is used as given and stays borrowed.
+`guiService` replaces the ambient service for `true`; pass it with an injected engine.
 Absent or `false` leaves animations unchanged. The runtime shares the host's frame clock and property signals either way.
 
 ```luau
@@ -2058,6 +2050,7 @@ Returns a cell that holds `GuiService.ReducedMotionEnabled`.
 It follows property changes for the lifetime of the current owner.
 Pass it as a `reducedMotion` policy, or read it in a formula that combines it with an application setting.
 This is the only place where Compose reads the setting, so a control library and its application can share one reading.
+The cell belongs to the copy of Compose that made it. A package that bundles another copy must call its own copy's function.
 The optional arguments make adapter tests explicit.
 
 ```luau
@@ -2124,11 +2117,12 @@ The package guide [`../authoring/README.md`](../authoring/README.md) states what
 
 `outputs(spec: { directory, files, prune? }, mode: ("write" | "check")?) -> OutputReport` writes generated text below one build directory, or checks it.
 `files` maps a relative path to its text. A path that is absolute, empty or contains `.`, `..` or an empty segment raises `bake/bad-output`.
+So does a path that passes through a symbolic link inside the directory. A spec that is not a table raises `bake/not-a-spec`.
 The report is `{ written, stale, extra, unchanged }`, with sorted path lists.
 
 - `"write"`, the default, creates folders and writes each file whose bytes differ. It leaves an equal file untouched, so build tools see no change.
 - `"check"` writes nothing. `stale` lists each planned file that is missing or differs.
-- With `prune = true`, `extra` lists files below the directory that the plan does not name. `"write"` removes them and `"check"` only lists them.
+- With `prune = true`, `extra` lists files below the directory that the plan does not name. `"write"` removes them, with each folder that this leaves empty, and `"check"` only lists them.
 
 ### `authoring/design-views`
 
@@ -2439,13 +2433,14 @@ A `Variant` records how one design differs from a base design, as plain data. [T
 ```luau
 type Variant = {
     schema: "compose-design-variant/1",
+    expect: { [path]: string }?,
     name: string?,
     previews: { [inputId]: Literal }?,
     contract: Contract?, state: { State }?, sequences: { Sequence }?, typeImports: { string }?, rootVariant: RootVariant?,
     clear: { string }?,
     remove: { path }?,
     change: { [path]: VariantChange }?,
-    insert: { { into: path, at: number?, node: Node } }?,
+    insert: { { into: path, after: string?, first: boolean?, node: Node } }?,
 }
 type VariantChange = {
     name: string?, kind: string?,
@@ -2459,27 +2454,32 @@ The second sibling with one name is `/Post#2`. In a name, `~0`, `~1`, `~2` and `
 
 `apply(base, variant, library) -> Document` copies the base, applies the variant and validates the result. The base is unchanged. It applies in this order:
 
-1. `remove` deletes each named subtree. The root cannot be removed.
-2. `change` edits each named node. `name` and `kind` replace those fields. `unset` removes props, then `props` sets them. `clear` removes node fields, then `node` sets them. The node fields are `when`, `whenIs`, `tags`, `bind`, `nameField`, `nameInput`, `hidden`, `locked`, `tagBinding`, `rowVariant` and `slot`.
-3. `insert` adds each node, with its subtree, to the children of `into` at index `at`, or at the end. Later entries see earlier ones. Inserted nodes get new ids; any `id` they carry is ignored.
-4. `name` renames the document. `previews` replaces the preview of each named input. `contract`, `state`, `sequences`, `typeImports` and `rootVariant` replace those document fields, and the document-level `clear` removes the last four.
+1. `expect` is checked first. Each entry names a base node and its kind, such as `["/Roof/Thatch"] = "Block"`. A node whose name several siblings share is written `"Block*2"`, with the number of those siblings. A missing node, another kind or another count raises an error that names the path and both values.
+2. `remove` deletes each named subtree. The root cannot be removed.
+3. `change` edits each named node. `name` and `kind` replace those fields. `unset` removes props, then `props` sets them. `clear` removes node fields, then `node` sets them. The node fields are `when`, `whenIs`, `tags`, `bind`, `nameField`, `nameInput`, `hidden`, `locked`, `tagBinding`, `rowVariant` and `slot`.
+4. `insert` adds each node, with its subtree, to the children of `into`: first with `first = true`, directly after the sibling that `after` names, or at the end with neither. `after` is the last segment of that sibling's path among the children at that moment, such as `Sign` or `Post#2`, so it can name a base node or an earlier insertion. A missing sibling raises an error that names it. Inserted nodes get new ids; any `id` they carry is ignored.
+5. `name` renames the document. `previews` replaces the preview of each named input. `contract`, `state`, `sequences`, `typeImports` and `rootVariant` replace those document fields, and the document-level `clear` removes the last four.
 
 Paths in `remove`, `change` and `into` are read against the base before any step runs, so a rename does not move the address of a later step.
 A value in a variant refers to another node by that node's path in the finished design, in `node`, `nodes`, `bind.row` and `$template`. An id of a base node also works.
 An unknown path raises an error that names it, such as `A variant changes unknown node /Roof/Tiles`. Every other mistake raises the validation error of the finished document.
 
 `diff(base, edited) -> Variant` records `edited` as a variant of `base`. Applying the result to `base` rebuilds `edited`, except for node ids.
-It matches children by name in order. A node whose name changed in place, with the same kind, is a `change` with `name`. Any other unmatched node is a `remove` or an `insert` with its final index.
+It matches children by name in order. A node whose name changed in place, with the same kind, is a `change` with `name`. Any other unmatched node is a `remove`, or an `insert` anchored to the sibling before it.
+It records `expect` for every base node that the variant changes, removes, inserts into or anchors to.
 A moved node is a removal and an insertion. A contract that differs only in previews becomes `previews`. A changed row or root variant is replaced whole.
 Both documents use one library. Ids need not correspond, so either document can come from `Design.parse`.
 
 `emit(variant) -> string` writes a variant as a module that returns one table, with sorted keys. `parse(source) -> Variant` reads it without running it.
 Emitting a parsed module returns the same bytes. In a module, a prop that holds only a literal that is text, a number, a boolean or an array is written bare: `text = "Bread"` and `size = { 2, 4, 2 }`.
-An inserted node can omit `id`, and `props` or `children` when they are empty. An unknown field and another schema raise an error.
+An inserted node can omit `id`, and `props` or `children` when they are empty. Another schema raises an error.
+So does a field that the format does not have: at the top level, in a change, in its `node` table, in an insertion or in an inserted node.
+A contract whose `inputs` or `outputs` are not lists of records is refused too.
 
 `store(base: () -> string, delta: LinkStore, library, options: EmitOptions?) -> LinkStore` presents a variant module as the source of the resolved design.
-`read` returns `Design.emit` of the base with the variant applied. `write(expected, generated)` stores `emit(diff(base, generated))` through `delta.write`, and returns false when `expected` is stale or that write fails.
-`watch` and `defer` are the delta store's. `base` is read on each resolve and is never written.
+`read` returns `Design.emit` of the base with the variant applied, and resolves again when the base text or the variant text changed.
+`write(expected, generated)` stores `emit(diff(base, generated))` through `delta.write`. Before it stores, it applies that variant to the base and compares the result with `generated`. It returns false when `expected` is stale, when that comparison fails or when the delta write fails.
+`watch` and `defer` are the delta store's, so `watch` does not report a change of the base. `base` is never written.
 Pass the result to `Design.link` or to an editor's link, which then edits the variant as a whole design.
 
 ### `Design.assets`

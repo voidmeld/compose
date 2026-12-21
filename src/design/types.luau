@@ -231,10 +231,11 @@ export type VariantChange = {
 	clear: { string }?,
 }
 
-export type VariantInsert = { into: string, at: number?, node: Node }
+export type VariantInsert = { into: string, after: string?, first: boolean?, node: Node }
 
 export type Variant = {
 	schema: "compose-design-variant/1",
+	expect: { [string]: string }?,
 	name: string?,
 	previews: { [string]: Literal }?,
 	contract: Contract?,

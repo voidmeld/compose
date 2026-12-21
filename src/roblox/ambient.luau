@@ -69,6 +69,9 @@ local function frameSignal(signal: unknown): Signal<number>
 	}
 end
 
+local bindingToken = (string.gsub(tostring {}, "[^%w]", ""))
+local bound = 0
+
 local FRAME_PHASES: { [string]: true } = {
 	PreRender = true,
 	PreAnimation = true,
@@ -105,12 +108,11 @@ local function ambient(): Engine
 	local udim2: Library<(xScale: number, xOffset: number, yScale: number, yOffset: number) -> UDim2>? = UDim2
 	local cframe: Library<(...number) -> CFrame>? = CFrame
 
-	local bound = 0
 	local function renderStep(priority: number): Signal<number>
 		return {
 			Connect = function(_self, handler: (number) -> ()): Connection
 				bound += 1
-				local name = ("ComposeFrame%d"):format(bound)
+				local name = ("ComposeFrame_%s_%d"):format(bindingToken, bound)
 				invoke(readMember, runService, "BindToRenderStep", name, priority, function(delta: unknown)
 					assert(type(delta) == "number", "render step did not supply a numeric delta")
 					handler(delta)

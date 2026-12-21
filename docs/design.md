@@ -25,7 +25,7 @@ A `Document` is plain data: a name, a contract and a tree of nodes.
   and a slot child calls a factory that the caller supplies.
 
 Edit a document only through `Design.document`. Every edit returns a validated copy, so a document that exists is valid.
-A document holds at most 500 nodes and 32 levels.
+The reference owns the [size limits](api.md#designdocument).
 
 ## Two forms of one design
 
@@ -34,7 +34,8 @@ A document holds at most 500 nodes and 32 levels.
 | Document | Plain data in memory | `Design.document.new` and its edit calls, `Design.parse`, `Design.variants.apply` |
 | Source | A typed Luau component with a plain-data header | `Design.emit` |
 
-`Design.parse(Design.emit(document))` returns the same design, and emitting it again returns the same bytes.
+`Design.parse(Design.emit(document))` returns the same design. Source that the parser has read once emits to the same bytes again.
+The parser numbers node ids by position, so a document that was edited in memory can emit different ids for referenced nodes on its first pass.
 The parser reads source without running it. Source that is not in the emitted form is custom code, and the parser refuses it.
 
 ## Reuse: imports
@@ -65,7 +66,7 @@ return {
     name = "StallBakery",
     change = { ["/Sign"] = { props = { text = "Bread" } } },
     remove = { "/Awning" },
-    insert = { { into = "/", at = 2, node = { kind = "Label", name = "Oven", props = { text = "Warm" } } } },
+    insert = { { into = "/", after = "Sign", node = { kind = "Label", name = "Oven", props = { text = "Warm" } } } },
 }
 ```
 
@@ -75,19 +76,27 @@ That document is an ordinary design: render it, emit it or open it in the editor
 - A variant addresses a node by the names on its path from the root, such as `/Roof/Thatch`.
   Node ids change when source is read again, and names do not. A second sibling with the same name is `/Post#2`.
 - A property override needs no input. The base stays free of inputs that exist only to vary it.
-- Adding a node to the base does not disturb its variants. Removing or renaming a node that a variant changes makes
-  `apply` fail and name the path, so a stale variant cannot build silently.
+- An inserted node is placed after a named sibling, or first, so it stays beside that sibling when the base grows or reorders.
 - `Design.variants.diff(base, edited)` records an edited design as a variant. Applying the result rebuilds that design.
+- A recorded variant also states what it expects of the base: the kind of each node it changes, removes, inserts into or
+  anchors to, and how many siblings share that node's name. `apply` fails and names the path when the base no longer
+  has that node, when its kind differs, when another sibling took its name, or when an anchor is gone.
+- Adding other nodes to the base, and editing properties that a variant does not override, do not disturb the variant.
+  `apply` cannot see a base node whose meaning changed while its name and kind stayed, so review the variants of a node
+  when you repurpose it.
+- A variant written by hand is checked the same way when it has an `expect` table. Without one, only unknown paths and
+  missing anchors fail.
 
-A variant module costs about as much as the difference it records. A design that shares little with the base is
-smaller as its own design. The node limit applies to each resolved design, not to the family, so a base of ordinary
+A variant module costs somewhat more than the text difference it records, because each inserted node is written in full
+and each touched node adds one expectation. A design that shares little with the base is smaller as its own design. The node limit applies to each resolved design, not to the family, so a base of ordinary
 size supports any number of variants.
 
 ### Edit a variant in the editor
 
 `Design.variants.store(base, delta, library)` wraps the store of a variant module as the store of a complete design.
 Pass it to `Design.link` or to an editor. The editor shows and edits the resolved design, and each save writes only the
-variant module. The base source is never written.
+variant module. The base source is never written. The store reads the base on every resolve, but its `watch` reports
+only changes of the variant module, so reopen or import after the base changes.
 
 ## Emit or render
 

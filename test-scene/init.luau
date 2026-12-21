@@ -388,13 +388,14 @@ local function create(options: Options?): TestScene
 		end
 	end
 
-	local phaseListeners: { [string]: { { body: (number) -> (), priority: number, order: number } } } = {}
+	type PhaseEntry = { body: (number) -> (), priority: number, order: number, live: boolean }
+	local phaseListeners: { [string]: { PhaseEntry } } = {}
 	local phaseOrder = 0
 	local function onPhase(phase: string, listener: (number) -> (), priority: number?): () -> ()
 		local listeners = phaseListeners[phase] or {}
 		phaseListeners[phase] = listeners
 		phaseOrder += 1
-		local entry = { body = listener, priority = priority or 0, order = phaseOrder }
+		local entry: PhaseEntry = { body = listener, priority = priority or 0, order = phaseOrder, live = true }
 		counts.frameListeners += 1
 		table.insert(listeners, entry)
 		local removed = false
@@ -403,6 +404,7 @@ local function create(options: Options?): TestScene
 				return
 			end
 			removed = true
+			entry.live = false
 			counts.frameListeners -= 1
 			local at = table.find(listeners, entry)
 			if at then
@@ -591,15 +593,23 @@ local function create(options: Options?): TestScene
 		end,
 		stepPhase = function(phase: string, delta: number)
 			local ordered = table.clone(phaseListeners[phase] or {})
-			type Entry = { body: (number) -> (), priority: number, order: number }
-			table.sort(ordered, function(a: Entry, b: Entry): boolean
+			table.sort(ordered, function(a: PhaseEntry, b: PhaseEntry): boolean
 				if a.priority ~= b.priority then
 					return a.priority < b.priority
 				end
 				return a.order < b.order
 			end)
+			local failures: { string } = {}
 			for _, entry in ordered do
-				entry.body(delta)
+				if entry.live then
+					local ok, failure: unknown = pcall(entry.body, delta)
+					if not ok then
+						table.insert(failures, tostring(failure))
+					end
+				end
+			end
+			if #failures > 0 then
+				error(table.concat(failures, "\n"), 0)
 			end
 		end,
 		now = function(): number

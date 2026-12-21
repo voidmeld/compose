@@ -49,7 +49,7 @@ end
 A host has one shared frame clock. Springs, tweens, ramps, timelines, sequences, clocks, schedulers, settled sampling,
 collection admission and `runtime.onFrame` without a phase all run on it.
 
-- One native subscription serves every runtime that shares the host.
+- Each runtime holds one native subscription while it has frame work, however many listeners it runs.
 - Listeners run in subscription order. A component that subscribes earlier runs earlier in each frame.
 - Each runtime publishes the writes of a frame in one batch, after its listeners ran.
 
@@ -75,8 +75,7 @@ The camera scripts update the camera in the render step at `Enum.RenderPriority.
 - For work that moves what the camera follows, use a priority below 200, or `"PreSimulation"`.
 - The shared clock on a client is a `PreRender` connection. The engine does not document its order against
   render-step bindings, so do not use the shared clock for work that depends on that order.
-- An animation that drives a camera property is exact on the shared clock. An animation that reads the camera is not.
-- A named phase is a separate engine subscription for each `onFrame` call. The shared clock is one subscription.
+- A named phase is a separate engine subscription for each `onFrame` call. The shared clock is one subscription for each runtime.
 
 A headless test cannot show engine frame order. The [engine verification](../verification/roblox/README.md) runs on a native client.
 
@@ -89,6 +88,7 @@ The [reduced motion reference](api.md#reduced-motion) owns the exact behaviour.
 A host can supply one policy for every animation of a runtime that names none.
 On Roblox, `ComposeRoblox.createRuntime(nil, { reducedMotion = true })` follows the platform setting for that runtime.
 `ComposeRoblox.reducedMotion()` is the same reading as a cell, for a component or a control library that combines it with its own setting.
+A cell belongs to the copy of Compose that made it, so a package that bundles its own copy reads the setting through that copy.
 
 Use the runtime policy for interface motion. Leave it off for a runtime that animates gameplay state,
 because a reduced value jumps to its target.
