@@ -312,9 +312,10 @@ return {
 		base = Design.document.rename(base, library, row, "Stall")
 		base = Design.document.bind(base, library, "n1", { from = "stalls", key = "id" })
 		base, post = block(base, row, "Post", "oak")
+		local rowId: string = row
 		local function grand(gap: number): Design.Document
 			local copy = Design.document.copy(base)
-			local stall = Design.document.find(copy.root, row)
+			local stall = Design.document.find(copy.root, rowId)
 			assert(stall).rowVariant = {
 				item = "tier",
 				cases = {
