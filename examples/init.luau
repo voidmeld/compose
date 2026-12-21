@@ -21,6 +21,7 @@ local all: { Example } = {
 	require "@self/root-scope",
 	require "@self/roblox-emulator",
 	require "@self/animation",
+	require "@self/frame-binding",
 	require "@self/design-render",
 	require "@self/design-imports",
 }

@@ -346,6 +346,13 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 		return connectSignal(engine.heartbeat, listener)
 	end
 
+	local phaseOf = engine.phase
+	local onPhase = if phaseOf
+		then function(phase: string, listener: (delta: number) -> (), priority: number?): Compose.Unsubscribe
+			return connectSignal(phaseOf(phase, priority), listener)
+		end
+		else nil
+
 	return {
 		name = "roblox",
 		render = {
@@ -379,6 +386,7 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 		frames = {
 			onFrame = onFrame,
 			now = engine.clock,
+			onPhase = onPhase,
 		},
 		describeNode = function(node: Node): string
 			local ok, name = pcall(function()
@@ -422,8 +430,32 @@ local function createHost(engine: Engine.Engine?): Compose.Host
 	return host
 end
 
-local function createRuntime(engine: Engine.Engine?): Compose.Runtime
-	return Compose.createRuntime(createHost(engine))
+export type RuntimeOptions = { reducedMotion: (boolean | Compose.ReducedMotion)? }
+
+local function createRuntime(engine: Engine.Engine?, options: RuntimeOptions?): Compose.Runtime
+	local wanted = if options ~= nil then options.reducedMotion else nil
+	if wanted == nil or wanted == false then
+		return Compose.createRuntime(createHost(engine))
+	end
+	local host = table.clone(createHost(engine))
+	if wanted ~= true then
+		host.reducedMotion = wanted
+		return Compose.createRuntime(host)
+	end
+	local loaded = inputModule or require "@self/input"
+	inputModule = loaded
+	local platform: Compose.Value<boolean>? = nil
+	local scope = Compose.createRootOwner(function()
+		platform = loaded.reducedMotion(nil, engine)
+	end)
+	host.reducedMotion = assert(platform)
+	local runtime = Compose.createRuntime(host)
+	local dispose = runtime.dispose
+	runtime.dispose = function(self: Compose.Runtime)
+		scope.dispose()
+		dispose(self)
+	end
+	return runtime
 end
 
 local function designEnvironment(options: {
@@ -511,6 +543,12 @@ local function preferredInput(inputService: unknown, engine: Engine.Engine?): Co
 	return loaded.preferredInput(inputService, engine)
 end
 
+local function reducedMotion(guiService: unknown, engine: Engine.Engine?): Compose.Value<boolean>
+	local loaded = inputModule or require "@self/input"
+	inputModule = loaded
+	return loaded.reducedMotion(guiService, engine)
+end
+
 local function preferredInputSpec(value: unknown): Engine.PreferredInputSpec
 	local loaded = inputModule or require "@self/input"
 	inputModule = loaded
@@ -532,6 +570,7 @@ return {
 	createViewport = createViewport,
 	usableViewportSize = usableViewportSize,
 	preferredInput = preferredInput,
+	reducedMotion = reducedMotion,
 	preferredInputSpec = preferredInputSpec,
 	__resetForTests = __resetForTests,
 }

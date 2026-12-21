@@ -177,7 +177,11 @@ local function lint(root: syntax.CstStatBlock, file: path.Path?, context: unknow
 	end
 	local function frame(key: string?, location: syntax.Span)
 		if key == "BindToRenderStep" or key == "Heartbeat" or key == "RenderStepped" or key == "PreRender" then
-			report(location, "frame", "Use runtime.scheduler(owner) or runtime.motion(codec) for presentation.")
+			report(
+				location,
+				"frame",
+				"Use runtime.onFrame(listener), runtime.scheduler(owner) or runtime.motion(codec) for presentation."
+			)
 		elseif key == "TweenService" then
 			report(location, "tween", "Use runtime.tween or runtime.motion(codec).tween.")
 		end

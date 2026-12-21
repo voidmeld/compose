@@ -73,8 +73,21 @@ local function share(frames: Host.Frames, reactor: Reactor.Reactor): Host.Frames
 	local function runBatched()
 		Reactor.batch(reactor, runDispatch)
 	end
+	local phased = frames.onPhase
 	return {
 		now = frames.now,
+		onPhase = if phased
+			then function(phase: string, body: (number) -> (), priority: number?): Host.Unsubscribe
+				local phaseDelta = 0
+				local function run()
+					body(phaseDelta)
+				end
+				return phased(phase, function(delta)
+					phaseDelta = delta
+					Reactor.batch(reactor, run)
+				end, priority)
+			end
+			else nil,
 		onFrame = function(body: (number) -> ()): Host.Unsubscribe
 			local entry = { live = true, body = body }
 			table.insert(listeners, entry)

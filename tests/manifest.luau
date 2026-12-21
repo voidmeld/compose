@@ -1,6 +1,7 @@
 --!strict
 
 return table.freeze {
+	"tests/animation/default-policy.verify.luau",
 	"tests/animation/motion.verify.luau",
 	"tests/animation/ramp.verify.luau",
 	"tests/animation/spring.verify.luau",
@@ -62,7 +63,9 @@ return table.freeze {
 	"tests/roblox/constructors.verify.luau",
 	"tests/roblox/emulator.verify.luau",
 	"tests/roblox/event-ownership.verify.luau",
+	"tests/roblox/frame-phase.verify.luau",
 	"tests/roblox/preferred-input.verify.luau",
+	"tests/roblox/reduced-motion.verify.luau",
 	"tests/roblox/viewport.verify.luau",
 	"tests/runtime/architecture.verify.luau",
 	"tests/runtime/attribute-key.verify.luau",
@@ -73,7 +76,9 @@ return table.freeze {
 	"tests/runtime/mount-target-custody.verify.luau",
 	"tests/runtime/mount.verify.luau",
 	"tests/runtime/named.verify.luau",
+	"tests/runtime/on-frame.verify.luau",
 	"tests/runtime/primitives.verify.luau",
+	"tests/runtime/version.lute.verify.luau",
 	"tests/structure/admission.verify.luau",
 	"tests/structure/arguments.verify.luau",
 	"tests/structure/branches.verify.luau",

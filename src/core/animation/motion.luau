@@ -151,7 +151,8 @@ local function createMotion<T>(
 	host: Host.Host,
 	ownerOf: (primitive: string) -> Owner.Owner,
 	codec: Codec.Codec<T>,
-	reactor: Types.Reactor?
+	reactor: Types.Reactor?,
+	defaultPolicy: Types.Body<boolean>?
 ): Motion<T>
 	Codec.validate(codec)
 	local active: { State<T>? } = {}
@@ -385,7 +386,7 @@ local function createMotion<T>(
 			stiffness,
 			drag,
 			if options ~= nil and options.tolerance ~= nil then options.tolerance else DEFAULT_TOLERANCE,
-		}, policyOf(if options ~= nil then options.reducedMotion else nil, "spring"))
+		}, policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy)
 	end
 
 	local function tween(source: Types.Body<T>, options: TweenOptions?): Types.ReadOnlyValue<T>
@@ -430,17 +431,18 @@ local function createMotion<T>(
 			"tween",
 			source,
 			settings,
-			policyOf(if options ~= nil then options.reducedMotion else nil, "tween")
+			policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
 		)
 	end
 
-	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf) }
+	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy) }
 end
 
 local function createScalarMotion(
 	host: Host.Host,
 	ownerOf: (primitive: string) -> Owner.Owner,
-	reactor: Types.Reactor?
+	reactor: Types.Reactor?,
+	defaultPolicy: Types.Body<boolean>?
 ): Motion<number>
 	local active: { ScalarState? } = {}
 	local count, live = 0, 0
@@ -732,7 +734,7 @@ local function createScalarMotion(
 			tolerance,
 			nil,
 			nil,
-			policyOf(if options ~= nil then options.reducedMotion else nil, "spring")
+			policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy
 		)
 	end
 
@@ -780,14 +782,15 @@ local function createScalarMotion(
 			0,
 			ease,
 			dynamicDuration,
-			policyOf(if options ~= nil then options.reducedMotion else nil, "tween")
+			policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
 		)
 	end
 
-	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf) }
+	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy) }
 end
 
 return {
+	policyOf = policyOf,
 	createMotion = createMotion,
 	createScalarMotion = createScalarMotion,
 }

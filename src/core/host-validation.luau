@@ -43,7 +43,7 @@ local failures: { [string]: Failure } = {
 	},
 	["incomplete-frames"] = {
 		summary = "host %q declares frames but does not implement it",
-		contract = "frames requires both onFrame and now",
+		contract = "frames requires both onFrame and now, and onPhase is a function when present",
 		fix = "either implement both or omit host.frames entirely",
 	},
 }

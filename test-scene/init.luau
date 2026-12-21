@@ -53,6 +53,7 @@ export type TestScene = {
 	poke: (node: Node, key: string, value: unknown) -> (),
 
 	step: (delta: number) -> (),
+	stepPhase: (phase: string, delta: number) -> (),
 	now: () -> number,
 
 	failNext: (operation: Operation, times: number?) -> (),
@@ -387,6 +388,29 @@ local function create(options: Options?): TestScene
 		end
 	end
 
+	local phaseListeners: { [string]: { { body: (number) -> (), priority: number, order: number } } } = {}
+	local phaseOrder = 0
+	local function onPhase(phase: string, listener: (number) -> (), priority: number?): () -> ()
+		local listeners = phaseListeners[phase] or {}
+		phaseListeners[phase] = listeners
+		phaseOrder += 1
+		local entry = { body = listener, priority = priority or 0, order = phaseOrder }
+		counts.frameListeners += 1
+		table.insert(listeners, entry)
+		local removed = false
+		return function()
+			if removed then
+				return
+			end
+			removed = true
+			counts.frameListeners -= 1
+			local at = table.find(listeners, entry)
+			if at then
+				table.remove(listeners, at)
+			end
+		end
+	end
+
 	local function describeNode(node: Node): string
 		local record = records[node]
 		if record == nil then
@@ -421,6 +445,7 @@ local function create(options: Options?): TestScene
 			now = function(): number
 				return clock
 			end,
+			onPhase = onPhase,
 		},
 		describeNode = describeNode,
 	}
@@ -562,6 +587,19 @@ local function create(options: Options?): TestScene
 			clock += delta
 			for _, listener in table.clone(frameListeners) do
 				listener(delta)
+			end
+		end,
+		stepPhase = function(phase: string, delta: number)
+			local ordered = table.clone(phaseListeners[phase] or {})
+			type Entry = { body: (number) -> (), priority: number, order: number }
+			table.sort(ordered, function(a: Entry, b: Entry): boolean
+				if a.priority ~= b.priority then
+					return a.priority < b.priority
+				end
+				return a.order < b.order
+			end)
+			for _, entry in ordered do
+				entry.body(delta)
 			end
 		end,
 		now = function(): number
