@@ -38,6 +38,7 @@ local Props = require "@self/runtime/props"
 local OwnerModule = require "@self/ownership/owner"
 local CoreTypes = require "@self/types"
 local RuntimeModule = require "@self/runtime"
+local Version = require "@self/version"
 local Types = require "@self/reactive/types"
 local cellModule = require "@self/reactive/cell"
 local nodes = require "@self/ownership/nodes"
@@ -125,12 +126,14 @@ export type Codec<T> = CoreTypes.Codec<T>
 export type Motion<T> = CoreTypes.Motion<T>
 export type SpringState = CoreTypes.SpringState
 export type SpringOptions = RuntimeModule.SpringOptions
+export type ReducedMotion = CoreTypes.ReducedMotion
 export type TweenOptions = RuntimeModule.TweenOptions
 export type RampOptions = RuntimeModule.RampOptions
 export type Ramp<T> = RuntimeModule.Ramp<T>
 export type Scheduler = RuntimeModule.Scheduler
 export type ObserveOptions = RuntimeModule.ObserveOptions
 export type ClockOptions = RuntimeModule.ClockOptions
+export type FrameOptions = RuntimeModule.FrameOptions
 export type SettledOptions<T, R = unknown> = RuntimeModule.SettledOptions<T, R>
 export type SequenceOptions = RuntimeModule.SequenceOptions
 export type SequenceStep = RuntimeModule.SequenceStep
@@ -700,6 +703,7 @@ return {
 	labelOf = nodes.labelOf,
 
 	createRuntime = RuntimeModule.createRuntime,
+	version = Version,
 	event = Props.event,
 	group = Props.group,
 	property = Props.property,

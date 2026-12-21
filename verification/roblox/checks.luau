@@ -484,6 +484,78 @@ local checks: { Check } = {
 		end,
 	},
 	{
+		id = "frame-phases",
+		name = "frame bindings run around the camera priority and stop with their owner",
+		requires = { "roblox-engine", "roblox-client" },
+		run = function(_container: Instance): string
+			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
+			local order: { string } = {}
+			local deltas = 0
+			local owner = Compose.createOwner(runtime.reactor)
+			Compose.withOwner(owner, function()
+				runtime.onFrame(function(delta: number)
+					deltas += delta
+					table.insert(order, "after")
+				end, { phase = "RenderStep", priority = Enum.RenderPriority.Camera.Value + 1 })
+				runtime.onFrame(function()
+					table.insert(order, "before")
+				end, { phase = "RenderStep", priority = Enum.RenderPriority.Camera.Value - 1 })
+				runtime.onFrame(function()
+					table.insert(order, "simulation")
+				end, { phase = "PreSimulation" })
+				runtime.onFrame(function()
+					table.insert(order, "shared")
+				end)
+			end)
+			local deadline = os.clock() + 5
+			while os.clock() < deadline and #order < 12 do
+				task.wait()
+			end
+			Compose.owner.dispose(owner)
+			local seen: { [string]: number } = {}
+			local render: { string } = {}
+			for _, phase in order do
+				seen[phase] = (seen[phase] or 0) + 1
+				if phase == "before" or phase == "after" then
+					table.insert(render, phase)
+				end
+			end
+			for _, phase in { "before", "after", "simulation", "shared" } do
+				assertThat((seen[phase] or 0) > 0, ("the %s binding never ran"):format(phase))
+			end
+			for at, phase in render do
+				assertThat(
+					phase == (if at % 2 == 1 then "before" else "after"),
+					("render step %d ran %s out of priority order"):format(at, phase)
+				)
+			end
+			assertThat(deltas > 0, "a render step binding received no delta")
+			local settled = #order
+			for _ = 1, 3 do
+				task.wait()
+			end
+			assertThat(#order == settled, "a frame binding ran after its owner ended")
+			return ("%d bindings ran in priority order, then stopped"):format(settled)
+		end,
+	},
+	{
+		id = "reduced-motion-source",
+		name = "the reduced motion source reads the platform setting",
+		requires = { "roblox-engine", "roblox-client" },
+		run = function(_container: Instance): string
+			local owner = Compose.createOwner()
+			local source = Compose.withOwner(owner, function()
+				return ComposeRoblox.reducedMotion()
+			end)
+			local platform = game:GetService("GuiService").ReducedMotionEnabled
+			assertThat(source:peek() == platform, "the source differs from GuiService.ReducedMotionEnabled")
+			Compose.owner.dispose(owner)
+			local runtime: Compose.Runtime = ComposeRoblox.createRuntime(nil, { reducedMotion = true })
+			runtime:dispose()
+			return ("reduced motion reads %s"):format(tostring(platform))
+		end,
+	},
+	{
 		id = "disposed-tree-collectable",
 		name = "a disposed tree is collectable",
 		run = function(container: Instance): string

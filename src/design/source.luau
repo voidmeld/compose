@@ -82,6 +82,8 @@ local function layoutHeader(header: Literal): string
 	return lay(header, 0, 16)
 end
 
+source.layout = layoutHeader
+
 local function tokenExpression(library: Library, token: string): string
 	local call = assert(library.token, `{library.name} has no theme tokens`)
 	return if string.sub(call, -1) == "." then call .. token else `{call} {literal(token)}`
@@ -1141,7 +1143,16 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				else
 					local showCall = assert(library.show)
 					local source
-					if Document.stateOf(value, condition) ~= nil then
+					local options = child.whenIs
+					if options ~= nil then
+						local reads = Document.input(value, condition) == nil
+						local read = if reads then `use(current).{condition}` else `props.{condition}`
+						local tests: { string } = {}
+						for _, option in options do
+							table.insert(tests, `{read} == {literal(option)}`)
+						end
+						source = returning(if reads then "use" else "", table.concat(tests, " or "), depth + 1)
+					elseif Document.stateOf(value, condition) ~= nil then
 						source = `state.{condition}`
 					elseif Document.input(value, condition) == nil then
 						source = returning("use", `use(current).{condition} == true`, depth + 1)

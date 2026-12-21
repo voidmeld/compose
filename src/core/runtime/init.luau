@@ -58,6 +58,7 @@ export type Ramp<T> = CoreTypes.Ramp<T>
 export type Scheduler = CoreTypes.Scheduler
 export type ObserveOptions = CoreTypes.ObserveOptions
 export type ClockOptions = CoreTypes.ClockOptions
+export type FrameOptions = CoreTypes.FrameOptions
 export type SettledOptions<T, R = unknown> = CoreTypes.SettledOptions<T, R>
 export type SequenceOptions = CoreTypes.SequenceOptions
 export type SequenceStep = CoreTypes.SequenceStep
@@ -103,6 +104,7 @@ export type Runtime = {
 	observe: (node: Node, property: string, options: ObserveOptions?) -> Types.ReadOnlyValue<unknown>,
 	settled: <T, R>(options: SettledOptions<T, R>) -> Types.ReadOnlyValue<boolean>,
 	clock: (options: ClockOptions?) -> Types.ReadOnlyValue<number>,
+	onFrame: (listener: (delta: number) -> (), options: FrameOptions?) -> Dispose,
 	sequence: (options: SequenceOptions) -> Sequence,
 
 	reactor: Reactor.Reactor,
@@ -583,11 +585,17 @@ local function createRuntime(host: Host.Host): Runtime
 		return loaded.borrow(inspector, node)
 	end
 
+	local defaultReduced = supplied.reducedMotion
+	if defaultReduced ~= nil then
+		local loaded = motionModule or require "./animation/motion"
+		motionModule = loaded
+		loaded.policyOf(defaultReduced, "host")
+	end
 	local motion: CoreTypes.Motion<number>? = nil
 	local function typedMotion<T>(codec: CoreTypes.Codec<T>): CoreTypes.Motion<T>
 		local loaded = motionModule or require "./animation/motion"
 		motionModule = loaded
-		return loaded.createMotion(host, requireOwner, codec, reactor)
+		return loaded.createMotion(host, requireOwner, codec, reactor, loaded.policyOf(defaultReduced, "host"))
 	end
 	local function motionOf(): CoreTypes.Motion<number>
 		local made = motion
@@ -596,7 +604,7 @@ local function createRuntime(host: Host.Host): Runtime
 		end
 		local loaded = motionModule or require "./animation/motion"
 		motionModule = loaded
-		local created = loaded.createScalarMotion(host, requireOwner, reactor)
+		local created = loaded.createScalarMotion(host, requireOwner, reactor, loaded.policyOf(defaultReduced, "host"))
 		motion = created
 		return created
 	end
@@ -660,13 +668,24 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(options)
 	end
 
+	local frameBindings: ((listener: (delta: number) -> (), options: FrameOptions?) -> Dispose)? = nil
+	local function onFrame(listener: (delta: number) -> (), options: FrameOptions?): Dispose
+		local made = frameBindings
+		if made ~= nil then
+			return made(listener, options)
+		end
+		local created = (require "@self/on-frame")(host, requireOwner)
+		frameBindings = created
+		return created(listener, options)
+	end
+
 	local sequences: ((options: SequenceOptions) -> Sequence)? = nil
 	local function sequence(options: SequenceOptions): Sequence
 		local made = sequences
 		if made ~= nil then
 			return made(options)
 		end
-		local created = (require "@self/sequence")(timeline, requireOwner)
+		local created = (require "@self/sequence")(timeline, requireOwner, defaultReduced)
 		sequences = created
 		return created(options)
 	end
@@ -722,6 +741,7 @@ local function createRuntime(host: Host.Host): Runtime
 		observe = observe,
 		settled = settled,
 		clock = clock,
+		onFrame = onFrame,
 		sequence = sequence,
 	}
 end

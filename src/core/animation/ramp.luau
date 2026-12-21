@@ -18,19 +18,26 @@ local function createRamps<T>(
 		source: Types.Body<T>,
 		options: CoreTypes.TweenOptions?
 	) -> Types.ReadOnlyValue<T>,
-	requireOwner: (operation: string) -> Owner.Owner
+	requireOwner: (operation: string) -> Owner.Owner,
+	defaultPolicy: Types.Body<boolean>?
 ): (initial: T, options: Options?) -> Ramp<T>
 	return function(initial: T, options: Options?): Ramp<T>
 		local owner = requireOwner "ramp"
 		local target = cellModule.cell(initial)
 		local seconds = cellModule.cell(DEFAULT_SECONDS)
 		local instant = cellModule.cell(false)
+		local fallback = defaultPolicy
+		local reduced: CoreTypes.ReducedMotion = if fallback
+			then function(use: Types.Use): boolean
+				return use(instant) or fallback(use) == true
+			end
+			else instant
 		local value = tween(function(use: Types.Use): T
 			return use(target)
 		end, {
 			seconds = seconds,
 			ease = if options ~= nil then options.ease else nil,
-			reducedMotion = instant,
+			reducedMotion = reduced,
 		})
 		return {
 			value = value,

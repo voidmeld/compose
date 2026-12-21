@@ -18,7 +18,21 @@ local function preferredInput(inputService: unknown, engine: Engine.Engine?): Co
 	return value
 end
 
+local function reducedMotion(guiService: unknown, engine: Engine.Engine?): Compose.Value<boolean>
+	local resolvedEngine = if engine ~= nil then engine else Engine.ambient()
+	local service = if guiService ~= nil then guiService else Engine.service "GuiService"
+	local value = Compose.cell(Engine.readMember(service, "ReducedMotionEnabled") == true)
+	local connection = resolvedEngine.propertyChanged(service, "ReducedMotionEnabled"):Connect(function()
+		value:set(Engine.readMember(service, "ReducedMotionEnabled") == true)
+	end)
+	Compose.cleanup(function()
+		connection:Disconnect()
+	end)
+	return value
+end
+
 return {
+	reducedMotion = reducedMotion,
 	preferredInput = preferredInput,
 	preferredInputSpec = PreferredInput.specOf,
 }

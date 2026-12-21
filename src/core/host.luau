@@ -89,6 +89,7 @@ export type Naming = {
 export type Frames = {
 	onFrame: (listener: (delta: number) -> ()) -> Unsubscribe,
 	now: () -> number,
+	onPhase: ((phase: string, listener: (delta: number) -> (), priority: number?) -> Unsubscribe)?,
 }
 
 export type Host = {
@@ -97,6 +98,7 @@ export type Host = {
 	events: Events?,
 	observation: Observation?,
 	frames: Frames?,
+	reducedMotion: (Types.ReadOnlyValue<boolean> | Types.Body<boolean>)?,
 	naming: Naming?,
 	describeNode: ((node: Node) -> string)?,
 	typeNameOf: ((value: unknown) -> string)?,
@@ -185,7 +187,11 @@ local function validate(host: Host)
 
 	local frames = host.frames
 	if frames ~= nil then
-		if type(frames.onFrame) ~= "function" or type(frames.now) ~= "function" then
+		if
+			type(frames.onFrame) ~= "function"
+			or type(frames.now) ~= "function"
+			or (frames.onPhase ~= nil and type(frames.onPhase) ~= "function")
+		then
 			return fail("incomplete-frames", host.name)
 		end
 	end

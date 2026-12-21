@@ -591,6 +591,7 @@ function document.validate(value: Document, library: Library): Document
 			assert(
 				node.bind == nil
 					and node.when == nil
+					and node.whenIs == nil
 					and node.rowVariant == nil
 					and node.tags == nil
 					and node.tagBinding == nil
@@ -682,15 +683,38 @@ function document.validate(value: Document, library: Library): Document
 			local declared = inputOf(value, condition)
 			local held = stateOf(value, condition)
 			local typed = if declared then declared.type elseif held then held.type else nil
+			local options = if declared then declared.options else nil
 			local itemFields = if collection then collection.fields else nil
 			if typed == nil and itemFields ~= nil then
 				for _, field in itemFields do
 					if field.id == condition then
-						typed = field.type
+						typed, options = field.type, field.options
 					end
 				end
 			end
-			assert(typed == "boolean", `{node.name} is shown by {condition}, which is not a true or false input`)
+			local chosen = node.whenIs
+			if chosen == nil then
+				assert(typed == "boolean", `{node.name} is shown by {condition}, which is not a true or false input`)
+			else
+				local choices = assert(
+					if typed == "string" and held == nil then options else nil,
+					`{node.name} is shown by {condition}, which is not a text enum input or item field`
+				)
+				assert(
+					#chosen > 0 and #chosen < #choices,
+					`{node.name} is shown for some enum options, not all or none`
+				)
+				local selected: { [string]: true } = {}
+				for _, option in chosen do
+					assert(
+						type(option) == "string" and table.find(choices, option) ~= nil and not selected[option],
+						`{node.name} is shown for distinct options of {condition}`
+					)
+					selected[option] = true
+				end
+			end
+		else
+			assert(node.whenIs == nil, `{node.name} names enum options without a condition`)
 		end
 		local ownBind = node.bind
 		local own = if ownBind then listOf(value, ownBind.from, collection) else nil
@@ -1301,10 +1325,17 @@ function document.nameFromInput(value: Document, library: Library, id: string, i
 	return document.validate(nextValue, library)
 end
 
-function document.showWhen(value: Document, library: Library, id: string, condition: string?): Document
+function document.showWhen(
+	value: Document,
+	library: Library,
+	id: string,
+	condition: string?,
+	options: { string }?
+): Document
 	local nextValue = copyDocument(value)
 	local node = assert(document.find(nextValue.root, id), "Choose a node")
 	node.when = condition
+	node.whenIs = if condition ~= nil and options ~= nil then table.clone(options) else nil
 	return document.validate(nextValue, library)
 end
 

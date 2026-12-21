@@ -16,7 +16,11 @@ export type Sequence = CoreTypes.Sequence
 type Phase = { start: number, finish: number, step: Step, clock: Timeline.Timeline?, ended: boolean, started: boolean }
 type Event = { at: number, order: number, phase: Phase, start: boolean }
 
-return function(timeline: (Timeline.Options?) -> Timeline.Timeline, ownerOf: (string) -> Owner.Owner)
+return function(
+	timeline: (Timeline.Options?) -> Timeline.Timeline,
+	ownerOf: (string) -> Owner.Owner,
+	defaultPolicy: CoreTypes.ReducedMotion?
+)
 	return function(options: Options): Sequence
 		local parent = ownerOf "sequence"
 		local scope = Owner.createChild(parent)
@@ -88,9 +92,8 @@ return function(timeline: (Timeline.Options?) -> Timeline.Timeline, ownerOf: (st
 				completed:set(false)
 			end
 			Owner.own(scope, cancel)
-			local policy = if options.reducedMotion
-				then Support.sourceOf(options.reducedMotion, "sequence", "reducedMotion")
-				else nil
+			local wanted = options.reducedMotion or defaultPolicy
+			local policy = if wanted then Support.sourceOf(wanted, "sequence", "reducedMotion") else nil
 			local function invoke(body: () -> ())
 				local ok, failure: unknown = pcall(function(): nil
 					Active.withOwner(scope, body)

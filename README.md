@@ -116,12 +116,14 @@ Then require the public roots, such as `@compose/src/core`. For Rojo, mount
 | Find public calls, types and errors | [API reference](docs/api.md) |
 | Control resource lifetimes | [Ownership](docs/ownership.md) |
 | Read state and schedule updates | [Reactive state](docs/reactive.md) |
+| Animate values and run work on every frame | [Animation and frames](docs/animation.md) |
+| Author, vary and build designs | [Design documents](docs/design.md) |
 | Implement a host | [Host protocol](docs/host-protocol.md) |
 | Use the Roblox host | [Roblox](docs/roblox.md) |
 | Build or test a scene | [Scenes](docs/scenes.md) |
 | Check consumer ownership and names | [Consumer source checks](docs/checking.md) |
 | Use the visual editor | [Design editor](docs/design-editor.md) |
-| Plan repeated 3D parts with Pattern | [Geometric patterns](src/design/patterns.md) |
+| Plan repeated 3D parts with Pattern | [Geometric patterns](docs/patterns.md) |
 | Generate content, layouts and project trees | [Build-time authoring](authoring/README.md) |
 | Measure time and memory | [Benchmarks](docs/benchmarks.md) |
 | Run checks in Roblox Studio | [Engine verification](verification/roblox/README.md) |

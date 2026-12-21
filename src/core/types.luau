@@ -384,6 +384,8 @@ export type Scheduler = {
 
 export type ObserveOptions = { frame: boolean?, poll: boolean?, styled: boolean? }
 
+export type FrameOptions = { phase: string?, priority: number? }
+
 export type ClockOptions = { duration: number?, deadline: number?, start: number?, interval: number?, step: number? }
 
 export type SettledOptions<T, R = unknown> = {

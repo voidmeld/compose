@@ -69,6 +69,17 @@ local function frameSignal(signal: unknown): Signal<number>
 	}
 end
 
+local bindingToken = (string.gsub(tostring {}, "[^%w]", ""))
+local bound = 0
+
+local FRAME_PHASES: { [string]: true } = {
+	PreRender = true,
+	PreAnimation = true,
+	PreSimulation = true,
+	PostSimulation = true,
+	Heartbeat = true,
+}
+
 local function service(name: string): unknown
 	local dataModel: DataModel? = game
 	return assert(dataModel, "Roblox is absent; inject the requested service"):GetService(name)
@@ -97,11 +108,47 @@ local function ambient(): Engine
 	local udim2: Library<(xScale: number, xOffset: number, yScale: number, yOffset: number) -> UDim2>? = UDim2
 	local cframe: Library<(...number) -> CFrame>? = CFrame
 
+	local function renderStep(priority: number): Signal<number>
+		return {
+			Connect = function(_self, handler: (number) -> ()): Connection
+				bound += 1
+				local name = ("ComposeFrame_%s_%d"):format(bindingToken, bound)
+				invoke(readMember, runService, "BindToRenderStep", name, priority, function(delta: unknown)
+					assert(type(delta) == "number", "render step did not supply a numeric delta")
+					handler(delta)
+				end)
+				return {
+					Disconnect = function(_connection)
+						invoke(readMember, runService, "UnbindFromRenderStep", name)
+					end,
+				}
+			end,
+		}
+	end
+	local function phase(name: string, priority: number?): Signal<number>
+		if name == "RenderStep" then
+			assert(client, "the RenderStep frame phase runs only on a client")
+			assert(
+				priority ~= nil and priority == priority and math.abs(priority) < math.huge,
+				"the RenderStep frame phase needs a finite priority"
+			)
+			return renderStep(priority)
+		end
+		assert(priority == nil, ("frame phase %s takes no priority"):format(name))
+		assert(FRAME_PHASES[name] == true, ("unknown frame phase %s"):format(name))
+		assert(
+			client or name == "Heartbeat" or name == "PreSimulation" or name == "PostSimulation",
+			("frame phase %s runs only on a client"):format(name)
+		)
+		return frameSignal(readMember(runService, name))
+	end
+
 	return {
 		new = function(className: string): Instance
 			return instances.new(className)
 		end,
 		heartbeat = frameSignal(readMember(runService, if client then "PreRender" else "Heartbeat")),
+		phase = phase,
 		clock = os.clock,
 		typeName = typeName,
 		destroy = function(object: unknown)

@@ -4,6 +4,7 @@ local Bake = require "@self/bake"
 local Coverage = require "@self/coverage"
 local Digest = require "@self/digest"
 local LayoutSheet = require "@self/layout-sheet"
+local Outputs = require "@self/outputs"
 local Placement = require "@self/placement"
 local ProjectTree = require "@self/project-tree"
 local Set = require "@self/set"
@@ -12,6 +13,10 @@ local Validate = require "@self/validate"
 export type Entry = Set.Entry
 export type EntrySet = Set.EntrySet
 export type SetOptions = Set.SetOptions
+
+export type OutputSpec = Outputs.OutputSpec
+export type OutputMode = Outputs.OutputMode
+export type OutputReport = Outputs.OutputReport
 
 export type Rules = Validate.Rules
 export type RefRule = Validate.RefRule
@@ -74,5 +79,6 @@ return {
 		layoutSheet = LayoutSheet.layoutSheet,
 		registryModule = Bake.registryModule,
 		dataModule = Bake.dataModule,
+		outputs = Outputs.outputs,
 	},
 }

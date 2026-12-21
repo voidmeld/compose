@@ -61,6 +61,7 @@ export type Engine = {
 	read readProperty: ((object: unknown, key: string) -> unknown)?,
 	read writeProperty: ((object: unknown, key: string, value: unknown) -> ())?,
 	read heartbeat: Signal<number>,
+	read phase: ((name: string, priority: number?) -> Signal<number>)?,
 	read clock: () -> number,
 	read typeName: (value: unknown) -> string,
 	read destroy: (object: unknown) -> (),
