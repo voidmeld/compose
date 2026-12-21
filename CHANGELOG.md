@@ -13,7 +13,7 @@ release may change a public contract.
 - `Author.bake.outputs` writes generated files into a build directory, or reports stale and extra files without writing. The new `authoring/design-views` module plans one emitted view module for each base design and each variant.
 - New guides: [animation and frames](docs/animation.md) and [design documents](docs/design.md). The geometric patterns guide moved to [docs/patterns.md](docs/patterns.md). Seven new examples run in the gate: animation, frame bindings, design rendering, design imports, design variants, authoring bakes and the design build.
 - The frame finding of `checks/lint-rules/compose_boundaries.luau` also suggests `runtime.onFrame`.
-- Verify, the development dependency, moves to `v0.19.0`.
+- Verify, the development dependency, moves to `v0.20.0`.
 
 ### Migration
 
