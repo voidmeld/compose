@@ -287,6 +287,82 @@ return {
 		expect(Design.emit(Design.variants.apply(base, variant, library), library)):toBe(Design.emit(edited, library))
 	end)
 
+	it("keeps unchanged root and row variants out of a variant, and replaces a changed one whole", function()
+		local fields: { Design.ItemField } = {
+			{ id = "id", type = "string" },
+			{ id = "tier", type = "string", options = { "plain", "grand" } },
+		}
+		local base = Design.document.new("Market", library, "Group")
+		base = Design.document.setContract(base, library, {
+			inputs = {
+				{
+					id = "layout",
+					kind = "value",
+					type = "string",
+					required = true,
+					options = { "open", "walled" },
+					preview = "open",
+				},
+				{ id = "stalls", kind = "readable", type = "list", fields = fields, preview = {} },
+			},
+			outputs = {},
+		})
+		local row, post
+		base, row = Design.document.insert(base, library, "n1", "Group")
+		base = Design.document.rename(base, library, row, "Stall")
+		base = Design.document.bind(base, library, "n1", { from = "stalls", key = "id" })
+		base, post = block(base, row, "Post", "oak")
+		local function grand(gap: number): Design.Document
+			local copy = Design.document.copy(base)
+			local stall = Design.document.find(copy.root, row)
+			assert(stall).rowVariant = {
+				item = "tier",
+				cases = {
+					{
+						value = "grand",
+						kind = "Group",
+						props = { gap = { literal = gap } },
+						children = {
+							{
+								id = "n4",
+								kind = "Block",
+								name = "Pillar",
+								props = { color = { literal = "marble" } },
+								children = {},
+							},
+							{
+								id = "n5",
+								kind = "Flash",
+								name = "Glint",
+								props = { target = { node = "n4" } },
+								children = {},
+							},
+						},
+					},
+				},
+			}
+			copy.nextId = 6
+			return Design.document.validate(copy, library)
+		end
+		base = grand(2)
+		local reread = Design.parse(Design.emit(base, library), library)
+		expect(Design.variants.diff(base, reread)):toEqual { schema = "compose-design-variant/1" }
+
+		local edited = Design.document.change(base, library, post, "color", { literal = "ash" })
+		local variant = Design.variants.diff(reread, edited)
+		expect(count(variant.change)):toBe(1)
+		expect(assert(variant.change)["/Stall/Post"].node):toBe(nil)
+
+		local regrouped = grand(6)
+		local replaced = Design.variants.diff(reread, regrouped)
+		local stall = assert(replaced.change)["/Stall"]
+		expect(assert(assert(stall.node).rowVariant).cases[1].children[2].props.target.node):toBe "/Stall?grand/Pillar"
+		local rebuilt = Design.variants.apply(reread, Design.variants.parse(Design.variants.emit(replaced)), library)
+		expect(Design.variants.diff(regrouped, rebuilt)):toEqual { schema = "compose-design-variant/1" }
+		local cases = assert(rebuilt.root.children[1].rowVariant).cases
+		expect(cases[1].children[2].props.target.node):toBe(cases[1].children[1].id)
+	end)
+
 	it("lets a design link edit a variant and store only its difference", function()
 		local base = hall()
 		local baseSource = Design.emit(base, library)

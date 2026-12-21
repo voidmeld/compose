@@ -533,11 +533,14 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 			return id
 		end
 		local owner, suffix = string.match(path, "^([^?]*)(%?.*)$")
+		if owner == "" then
+			return path
+		end
 		local moved = counterpart[owner or path]
 		if moved == nil then
 			return "!" .. path
 		end
-		return if owner == nil then moved else (if owner == "" then "" else moved) .. assert(suffix)
+		return if suffix == nil then moved else moved .. suffix
 	end
 	local function fromEdited(id: string): string
 		return to.paths[id] or id
