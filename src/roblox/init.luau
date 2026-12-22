@@ -437,25 +437,9 @@ local function createRuntime(engine: Engine.Engine?, options: RuntimeOptions?): 
 	if wanted == nil or wanted == false then
 		return Compose.createRuntime(createHost(engine))
 	end
-	local host = table.clone(createHost(engine))
-	if wanted ~= true then
-		host.reducedMotion = wanted
-		return Compose.createRuntime(host)
-	end
 	local loaded = inputModule or require "@self/input"
 	inputModule = loaded
-	local platform: Compose.Value<boolean>? = nil
-	local scope = Compose.createRootOwner(function()
-		platform = loaded.reducedMotion(if options ~= nil then options.guiService else nil, engine)
-	end)
-	host.reducedMotion = assert(platform)
-	local runtime = Compose.createRuntime(host)
-	local dispose = runtime.dispose
-	runtime.dispose = function(self: Compose.Runtime)
-		scope.dispose()
-		dispose(self)
-	end
-	return runtime
+	return loaded.createRuntime(createHost(engine), wanted, if options ~= nil then options.guiService else nil, engine)
 end
 
 local function designEnvironment(options: {

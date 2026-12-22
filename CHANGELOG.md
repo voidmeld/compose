@@ -5,6 +5,23 @@ release may change a public contract.
 
 ## Unreleased
 
+- A program that loads Compose no longer loads code for `Compose.version` and for the reduced-motion policy that it does not use. The policy code loads when `ComposeRoblox.createRuntime` receives `reducedMotion`. The modules that run at start-up are the same as in 0.8.12.
+- `Author.bake.registryModule` and the `into` rules of `Author.validate` take time in proportion to the number of entries. Both took quadratic time in a set of thousands of entries. Results and messages are the same.
+- The gate now counts executed work instead of time or heap size for start-up, core updates, teardown, storage after teardown and authoring. See [recorded work](docs/benchmarks.md#recorded-work).
+- The unused internal module `src/roblox/host.luau` is gone. No public entry point loaded it.
+- Compose, its test scenes and its Studio plugin type-check without errors under luau-lsp `1.71.0` and still do under `1.70.1`. The internal reactive node type was an unnoticed error type that accepted anything; it is now a checked record. No new call or allocation runs on a hot path, and loading Compose runs fewer calls than in 0.8.12.
+- `Compose.keyed` accepts a call without `key` under luau-lsp `1.71.0`. Its options are now one table type with an optional `key`.
+- `RobloxEmulator.create` keeps the instance and environment types that you pass, and accepts a test engine whose type does not name the optional engine members.
+- The repository runs on Lute `1.0.1-nightly.20261219`, luau-lsp `1.71.0`, Rojo `7.8.1` and StyLua `2.7.0`. An application still needs Lute `1.0.1-nightly.20261120` or newer.
+
+### Migration
+
+Nothing is required at run time. Every public name and result is unchanged. luau-lsp `1.71.0` itself checks more strictly than `1.70.1`, so an application that moves to it may have to do the following:
+
+- **Emulator types.** Write `RobloxEmulator.Emulator<Verify.Instance, Verify.Environment>` and `Verify.Instance` where you named `RobloxEmulator.Emulator` and `RobloxEmulator.Instance` for a Verify environment. The analyzer reports the two copies of these recursive types as too complex to compare.
+- **Optional members.** Give a cell or a table its Compose type before you pass it, for example `local start: Compose.OrderedCollectionViewport = { offset = 0, size = 400 }`. A variable whose inferred type leaves out an optional member is an error.
+- **Row callbacks.** Annotate the parameters of an inline `render` or `recycle` function that reads them, for example `render = function(value: Compose.ReadOnlyValue<Item>)`. The analyzer no longer takes these types from the constructor.
+
 ## 0.9.0
 
 - `runtime.onFrame(listener, { phase?, priority? })` runs owned work on every frame and stops with its owner. Without a phase it runs on the shared frame clock in subscription order. A host can name more phases through the optional `frames.onPhase`. The Roblox host offers `PreRender`, `PreAnimation`, `PreSimulation`, `PostSimulation`, `Heartbeat` and `RenderStep` with a priority, so work can run before or after the camera update. `TestScene` gains `stepPhase(phase, delta)`.

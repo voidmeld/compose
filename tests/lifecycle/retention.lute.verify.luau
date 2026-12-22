@@ -1,75 +1,58 @@
 --!strict
 
-local Bindings = require "../../src/core/runtime/bindings"
-local Compose = require "../../src/core"
-local TestScene = require "../../test-scene"
-local Lute = require "@verify/src/lute"
-local Verify = require "@verify/src/core"
 local Test = require "../harness"
+local Types = require "../../src/core"
+local Work = require "../support/work"
+
+local work = Work.create("src", { "test-scene" })
+local loadBindings: (string) -> typeof(require "../../src/core/runtime/bindings") = work.load
+local loadCompose: (string) -> typeof(Types) = work.load
+local loadTestScene: (string) -> typeof(require "../../test-scene") = work.load
+local Bindings = loadBindings "src/core/runtime/bindings"
+local Compose = loadCompose "src/core"
+local TestScene = loadTestScene "test-scene"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-type Sample = { run: () -> (), dispose: () -> () }
-type Build = (runtime: Compose.Runtime, target: Compose.Node, remember: (Compose.Node) -> ()) -> Sample
+local FIRST_USE = 16
 
-local function measure(context: Verify.Context, name: string, build: Build)
-	local readings: { number } = {}
+type Sample = { run: () -> (), dispose: () -> () }
+type Build = (runtime: Types.Runtime, target: Types.Node) -> Sample
+
+local function expectNoGrowth(before: Work.Live, after: Work.Live)
+	expect(after.objects - before.objects):toBeLessThan(FIRST_USE)
+	expect(after.fields - before.fields):toBeLessThan(FIRST_USE)
+end
+
+local function expectReleased(build: Build)
 	for _, anchored in { false, true } do
 		local host = TestScene.create()
-		local weak: { Compose.Node } = {}
-		setmetatable(weak, { __mode = "v" })
-		local count = 0
-		local function remember(node: Compose.Node)
-			count += 1
-			weak[count] = node
-		end
-		local function rehearse()
-			local runtime = Compose.createRuntime(host.adapter)
-			local sample = build(runtime, host.root, remember)
-			sample.run()
-			sample.dispose()
-			runtime:dispose()
-		end
-		for _ = 1, 4 do
-			rehearse()
-			Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
-		end
+		local rehearsed = Compose.createRuntime(host.adapter)
+		local rehearsal = build(rehearsed, host.root)
+		rehearsal.run()
+		rehearsal.dispose()
+		rehearsed:dispose()
 		local runtime = Compose.createRuntime(host.adapter)
 		local releaseAnchor = if anchored
 			then runtime.mount(function()
 				return runtime.create "Frame" {}
 			end, host.root)
 			else function() end
-		local result = Lute.memory.measure({
-			setup = function(): Sample
-				return build(runtime, host.root, remember)
-			end,
-			run = function(sample: Sample)
-				sample.run()
-			end,
-			teardown = function(sample: Sample)
-				sample.dispose()
-			end,
-			iterations = 1,
-		}, { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 })
-		context:attach(`{name} anchored={anchored}`, "application/json", Lute.encode(result))
-		local survivors = 0
-		for _ in weak do
-			survivors += 1
-		end
+		local before = work.live()
+		local sample = build(runtime, host.root)
+		sample.run()
+		local mounted = work.live()
+		sample.dispose()
+		local after = work.live()
 		releaseAnchor()
 		runtime:dispose()
 		expect(host.liveNodes()):toBe(1)
-		expect(survivors):toBe(0)
-		expect(result.mountedKb):toBeGreaterThan(64)
-		table.insert(readings, result.teardownRetainedKb)
-	end
-	for _, retained in readings do
-		expect(retained):toBeLessThan(24)
+		expect(mounted.objects - before.objects):toBeGreaterThan(1024)
+		expectNoGrowth(before, after)
 	end
 end
 
-describe("teardown heap", function()
+describe("storage after teardown", function()
 	it("releases the reactors used by direct, mapped and effect property classes", function()
 		local weak: { unknown } = {}
 		setmetatable(weak, { __mode = "v" })
@@ -91,7 +74,7 @@ describe("teardown heap", function()
 			runtime:dispose()
 		end
 		mount()
-		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		work.live()
 		expect(weak[1]):toBe(nil)
 	end)
 
@@ -101,7 +84,7 @@ describe("teardown heap", function()
 		setmetatable(weak, { __mode = "v" })
 		local targets = Bindings.newTargets()
 		weak[1] = Bindings.propertyTarget(host.adapter, targets)
-		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		work.live()
 		expect(weak[1] == Bindings.propertyTarget(host.adapter, targets)):toBe(true)
 	end)
 
@@ -109,38 +92,35 @@ describe("teardown heap", function()
 		local host = TestScene.create()
 		local runtime = Compose.createRuntime(host.adapter)
 		local Frame = runtime.create "Frame"
-		local targets: { Compose.Node } = {}
+		local targets: { Types.Node } = {}
 		local release = runtime.mount(function()
 			for index = 1, 1024 do
 				targets[index] = Frame {}
 			end
 			return Frame(targets)
 		end, host.root)
-		local function mountAndRelease(target: Compose.Node)
+		local function mountAndRelease(target: Types.Node)
 			local dispose = runtime.mount(function()
 				return Frame {}
 			end, target)
 			dispose()
 		end
 		mountAndRelease(targets[1])
-		local function heap(): number
-			return Lute.memory.settle({ cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }).heapKb
-		end
-		local before = heap()
+		local before = work.live()
 		for _, target in targets do
 			mountAndRelease(target)
 		end
-		local retained = heap() - before
+		local after = work.live()
 		release()
 		runtime:dispose()
 		expect(host.liveNodes()):toBe(1)
-		expect(retained):toBeLessThan(128)
+		expect(after):toEqual(before)
 	end)
 
 	it("does not root unreachable owners through node metadata", function()
 		local host = table.clone(TestScene.create().adapter)
 		host.render = table.clone(host.render)
-		host.render.createNode = function(): Compose.Node
+		host.render.createNode = function(): Types.Node
 			return {}
 		end
 		local runtime = Compose.createRuntime(host)
@@ -154,17 +134,17 @@ describe("teardown heap", function()
 			end)
 		end
 		build()
-		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		work.live()
 		expect(weak[1]):toBe(nil)
 		expect(weak[2]):toBe(nil)
 		runtime:dispose()
 	end)
 
-	it("releases animation activity storage while its runtime remains alive", function(_own, context)
+	it("releases animation activity storage while its runtime remains alive", function()
 		local host = TestScene.create()
 		local runtime = Compose.createRuntime(host.adapter)
 		local target = Compose.cell(0)
-		local function source(use: Compose.Use): number
+		local function source(use: Types.Use): number
 			return use(target)
 		end
 		local warm = Compose.createOwner(runtime.reactor)
@@ -172,28 +152,20 @@ describe("teardown heap", function()
 			runtime.spring(source)
 		end)
 		Compose.owner.dispose(warm)
-		local result = Lute.memory.measure({
-			setup = function(): Compose.Owner
-				local owner = Compose.createOwner(runtime.reactor)
-				Compose.withOwner(owner, function()
-					for _ = 1, 1024 do
-						runtime.spring(source)
-					end
-				end)
-				return owner
-			end,
-			run = function(_owner: Compose.Owner)
-				target:set(1)
-				runtime:settle()
-			end,
-			teardown = function(owner: Compose.Owner)
-				Compose.owner.dispose(owner)
-			end,
-			iterations = 1,
-		}, { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 })
-		context:attach("animation activity", "application/json", Lute.encode(result))
-		expect(result.mountedKb):toBeGreaterThan(64)
-		expect(result.teardownRetainedKb):toBeLessThan(48)
+		local before = work.live()
+		local owner = Compose.createOwner(runtime.reactor)
+		Compose.withOwner(owner, function()
+			for _ = 1, 1024 do
+				runtime.spring(source)
+			end
+		end)
+		target:set(1)
+		runtime:settle()
+		local moving = work.live()
+		Compose.owner.dispose(owner)
+		local after = work.live()
+		expect(moving.objects - before.objects):toBeGreaterThan(1024)
+		expectNoGrowth(before, after)
 		expect(host.counts().frameListeners):toBe(0)
 		runtime:dispose()
 	end)
@@ -203,13 +175,13 @@ describe("teardown heap", function()
 		local runtime = Compose.createRuntime(host.adapter)
 		local Frame = runtime.create "Frame"
 		local list = Compose.cell { 1, 2, 3, 4 }
-		local weak: { Compose.Node } = {}
+		local weak: { Types.Node } = {}
 		setmetatable(weak, { __mode = "v" })
 		local dispose = runtime.mount(function()
 			return Frame {
 				Compose.keyed {
 					from = list,
-					render = function(value: Compose.ReadOnlyValue<number>, index: Compose.ReadOnlyValue<number>)
+					render = function(value: Types.ReadOnlyValue<number>, index: Types.ReadOnlyValue<number>)
 						local row = Frame { LayoutOrder = index }
 						weak[value:peek()] = row
 						return row
@@ -220,23 +192,22 @@ describe("teardown heap", function()
 		list:set { 3, 4, 2, 1 }
 		expect(#weak):toBe(4)
 		list:set { 3, 2, 1 }
-		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		work.live()
 		expect(weak[4] == nil):toBe(true)
 		list:set {}
-		Lute.memory.settle { cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }
+		work.live()
 		expect(next(weak) == nil):toBe(true)
 		dispose()
 		runtime:dispose()
 	end)
 
-	it("releases static child ownership storage", function(_own, context)
-		measure(context, "static children", function(runtime, target, remember)
+	it("releases static child ownership storage", function()
+		expectReleased(function(runtime, target)
 			local Frame = runtime.create "Frame"
 			local dispose = runtime.mount(function()
-				local children: { Compose.Node } = {}
+				local children: { Types.Node } = {}
 				for index = 1, 1024 do
 					local child = Frame { Frame {} }
-					remember(child)
 					children[index] = child
 				end
 				return Frame(children)
@@ -245,16 +216,16 @@ describe("teardown heap", function()
 		end)
 	end)
 
-	it("releases recycled rows and spare rows after changing windows", function(_own, context)
-		measure(context, "recycled windows", function(runtime, target, remember)
+	it("releases recycled rows and spare rows after changing windows", function()
+		expectReleased(function(runtime, target)
 			local Frame = runtime.create "Frame"
 			local items: { number } = {}
 			for index = 1, 2048 do
 				items[index] = index
 			end
-			local initial: Compose.OrderedCollectionViewport = { offset = 0, size = 5120 }
+			local initial: Types.OrderedCollectionViewport = { offset = 0, size = 5120 }
 			local viewport = Compose.cell(initial)
-			local layout: Compose.OrderedCollectionLayout = { itemSize = 10 }
+			local layout: Types.OrderedCollectionLayout = { itemSize = 10 }
 			local dispose = runtime.mount(function()
 				return Frame {
 					Compose.OrderedCollection {
@@ -274,7 +245,6 @@ describe("teardown heap", function()
 									return use(placement).offset
 								end,
 							}
-							remember(node)
 							return node
 						end,
 					},
@@ -292,8 +262,8 @@ describe("teardown heap", function()
 		end)
 	end)
 
-	it("releases keyed rows after updates and replacement", function(_own, context)
-		measure(context, "keyed rows", function(runtime, target, remember)
+	it("releases keyed rows after updates and replacement", function()
+		expectReleased(function(runtime, target)
 			local Frame = runtime.create "Frame"
 			local values: { number } = {}
 			for index = 1, 1024 do
@@ -309,7 +279,6 @@ describe("teardown heap", function()
 						end,
 						render = function(value)
 							local node = Frame { Value = value }
-							remember(node)
 							return node
 						end,
 					},
@@ -329,18 +298,17 @@ describe("teardown heap", function()
 		end)
 	end)
 
-	it("releases a tree bound to a propagated theme", function(_own, context)
-		measure(context, "theme propagation", function(runtime, target, remember)
+	it("releases a tree bound to a propagated theme", function()
+		expectReleased(function(runtime, target)
 			local Frame = runtime.create "Frame"
 			local tint = Compose.cell(0)
 			local theme = Compose.createContext(tint)
 			local dispose = runtime.mount(function()
 				return theme.provide(tint, function()
-					local children: { Compose.Node } = {}
+					local children: { Types.Node } = {}
 					for index = 1, 1024 do
 						local color = theme.read()
 						local child = Frame { Tint = color }
-						remember(child)
 						children[index] = child
 					end
 					return Frame(children)
@@ -357,7 +325,7 @@ describe("teardown heap", function()
 	end)
 end)
 
-describe("mounted heap", function()
+describe("storage while mounted", function()
 	it("bounds cached placements while a window scrolls through a long list", function()
 		local host = TestScene.create()
 		local runtime = Compose.createRuntime(host.adapter)
@@ -367,7 +335,7 @@ describe("mounted heap", function()
 		for index = 1, count do
 			values[index] = index
 		end
-		local initial: Compose.OrderedCollectionViewport = { offset = 0, size = 200 }
+		local initial: Types.OrderedCollectionViewport = { offset = 0, size = 200 }
 		local viewport = Compose.cell(initial)
 		local dispose = runtime.mount(function()
 			return Frame {
@@ -383,13 +351,12 @@ describe("mounted heap", function()
 			}
 		end, host.root)
 		runtime:settle()
-		local mounted = Lute.memory.settle({ cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }).heapKb
+		local mounted = work.live()
 		for offset = 200, count * 10 - 200, 200 do
 			viewport:set { offset = offset, size = 200 }
 			runtime:settle()
 		end
-		local scrolled = Lute.memory.settle({ cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }).heapKb
-		expect(scrolled - mounted):toBeLessThan(512)
+		expectNoGrowth(mounted, work.live())
 		dispose()
 		runtime:dispose()
 	end)
@@ -399,9 +366,9 @@ describe("mounted heap", function()
 		local runtime = Compose.createRuntime(host.adapter)
 		local Frame = runtime.create "Frame"
 		local count = 2048
-		local sources: { Compose.Value<number> } = {}
+		local sources: { Types.Value<number> } = {}
 		local dispose = runtime.mount(function()
-			local children: { Compose.Node } = {}
+			local children: { Types.Node } = {}
 			for index = 1, count do
 				local source = Compose.cell(index)
 				sources[index] = source
@@ -417,7 +384,7 @@ describe("mounted heap", function()
 			return Frame(children)
 		end, host.root)
 		runtime:settle()
-		local mounted = Lute.memory.settle({ cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }).heapKb
+		local mounted = work.live()
 		for round = 1, 3 do
 			runtime:batch(function()
 				for index = 1, count do
@@ -426,8 +393,9 @@ describe("mounted heap", function()
 			end)
 			runtime:settle()
 		end
-		local updated = Lute.memory.settle({ cycles = 8, maxAllocations = 2500000, deadlineSeconds = 10 }).heapKb
-		expect(updated - mounted):toBeLessThan(count * 96 / 1024)
+		local updated = work.live()
+		expect(updated.objects - mounted.objects):toBeLessThan(FIRST_USE)
+		expect(updated.fields - mounted.fields):toBeLessThan(3 * count + 1)
 		dispose()
 		runtime:dispose()
 	end)
