@@ -12,15 +12,19 @@ release may change a public contract.
 - Compose, its test scenes and its Studio plugin type-check without errors under luau-lsp `1.71.0` and still do under `1.70.1`. The internal reactive node type was an unnoticed error type that accepted anything; it is now a checked record. No new call or allocation runs on a hot path, and loading Compose runs fewer calls than in 0.8.12.
 - `Compose.keyed` accepts a call without `key` under luau-lsp `1.71.0`. Its options are now one table type with an optional `key`.
 - `RobloxEmulator.create` keeps the instance and environment types that you pass, and accepts a test engine whose type does not name the optional engine members.
+- The [device frames](docs/design-editor.md#device-frames) of the design editor have the true size of their devices, such as 1920 × 1080 for `monitor` and 390 × 763 for `phone-portrait`. Those of the phones, the monitors, the TV and the handheld were one pixel too small.
 - The repository runs on Lute `1.0.1-nightly.20261219`, luau-lsp `1.71.0`, Rojo `7.8.1` and StyLua `2.7.0`. An application still needs Lute `1.0.1-nightly.20261120` or newer.
+- Verify, the development dependency, moves to `v0.21.1`.
 
 ### Migration
 
-Nothing is required at run time. Every public name and result is unchanged. luau-lsp `1.71.0` itself checks more strictly than `1.70.1`, so an application that moves to it may have to do the following:
+Nothing is required at run time. Every public name and every result of the runtime is unchanged. luau-lsp `1.71.0` itself checks more strictly than `1.70.1`, so an application that moves to it may have to do the following:
 
 - **Emulator types.** Write `RobloxEmulator.Emulator<Verify.Instance, Verify.Environment>` and `Verify.Instance` where you named `RobloxEmulator.Emulator` and `RobloxEmulator.Instance` for a Verify environment. The analyzer reports the two copies of these recursive types as too complex to compare.
 - **Optional members.** Give a cell or a table its Compose type before you pass it, for example `local start: Compose.OrderedCollectionViewport = { offset = 0, size = 400 }`. A variable whose inferred type leaves out an optional member is an error.
 - **Row callbacks.** Annotate the parameters of an inline `render` or `recycle` function that reads them, for example `render = function(value: Compose.ReadOnlyValue<Item>)`. The analyzer no longer takes these types from the constructor.
+
+A tool that pins the size of a design editor frame must take the new value from `DesignEditor.devices`, for example 1920 instead of 1919.
 
 ## 0.9.0
 
