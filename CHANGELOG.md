@@ -3,6 +3,16 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.9.2
+
+- A repeated tracked read is as fast as in 0.9.0 again. In 0.9.1, each one ran one more comparison. A formula that reads 1,000 cells took 4% longer because of it, and form validation 1%.
+- An effect uses the direct protected call of 0.9.0 again, and a selector makes its projections without an extra call.
+- The gate records the compiled size of the read, write and effect paths. See [recorded work](docs/benchmarks.md#recorded-work).
+
+### Migration
+
+Nothing is required. Every public name, type and result is unchanged.
+
 ## 0.9.1
 
 - A program that loads Compose no longer loads code for `Compose.version` and for the reduced-motion policy that it does not use. The policy code loads when `ComposeRoblox.createRuntime` receives `reducedMotion`. The modules that run at start-up are the same as in 0.8.12.
