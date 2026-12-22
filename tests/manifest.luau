@@ -73,6 +73,7 @@ return table.freeze {
 	"tests/runtime/attribute-key.verify.luau",
 	"tests/runtime/binding-replacement.verify.luau",
 	"tests/runtime/child-key.verify.luau",
+	"tests/runtime/code-size.lute.verify.luau",
 	"tests/runtime/group.verify.luau",
 	"tests/runtime/mapped-binding.verify.luau",
 	"tests/runtime/mount-target-custody.verify.luau",

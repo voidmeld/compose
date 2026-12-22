@@ -734,12 +734,14 @@ local function useNode<T>(value: Types.ReadOnlyValue<T> & Node): T
 			currentConsumer.depCount = following
 			local edge = subscribe(node, currentConsumer)
 			if edge ~= nil then
-				local held = currentConsumer.edges
-				local edges: { [number]: Node? } = if held ~= nil then held else {}
-				if held == nil then
-					currentConsumer.edges = edges
+				local edges = currentConsumer.edges
+				if edges == nil then
+					local fresh: { [number]: Node? } = {}
+					currentConsumer.edges = fresh
+					fresh[following] = edge
+				else
+					edges[following] = edge
 				end
-				edges[following] = edge
 			end
 			slot = following
 		end
@@ -758,12 +760,14 @@ local function useNode<T>(value: Types.ReadOnlyValue<T> & Node): T
 			currentConsumer[1] = node
 			local edge = subscribe(node, currentConsumer)
 			if edge ~= nil then
-				local held = currentConsumer.edges
-				local edges: { [number]: Node? } = if held ~= nil then held else {}
-				if held == nil then
-					currentConsumer.edges = edges
+				local edges = currentConsumer.edges
+				if edges == nil then
+					local fresh: { [number]: Node? } = {}
+					currentConsumer.edges = fresh
+					fresh[1] = edge
+				else
+					edges[1] = edge
 				end
-				edges[1] = edge
 			end
 		else
 			local freshDeps: { Node? } = { currentConsumer[1], node }
@@ -775,12 +779,14 @@ local function useNode<T>(value: Types.ReadOnlyValue<T> & Node): T
 			currentConsumer.depCount = 2
 			local edge = subscribe(node, currentConsumer)
 			if edge ~= nil then
-				local held = currentConsumer.edges
-				local edges: { [number]: Node? } = if held ~= nil then held else {}
-				if held == nil then
-					currentConsumer.edges = edges
+				local edges = currentConsumer.edges
+				if edges == nil then
+					local fresh: { [number]: Node? } = {}
+					currentConsumer.edges = fresh
+					fresh[2] = edge
+				else
+					edges[2] = edge
 				end
-				edges[2] = edge
 			end
 		end
 		slot = following
@@ -848,19 +854,18 @@ local function dependenciesMoved(consumer: Node): boolean
 end
 
 local function runFastFormula(
-	body: (use: Types.Use) -> ...unknown,
+	body: (use: Types.NodeUse) -> ...unknown,
 	deps: { Node? },
 	vers: { number? },
 	current: Evaluation.Evaluation
 ): (unknown, number)
 	local fastReads = 0
 	local active = true
-	local function fastUse<T>(value: Types.ReadOnlyValue<T>): T
+	local function fastUse<T>(value: Types.Versioned<T>): T
 		if active then
 			local following = fastReads + 1
-			local node = deps[following]
-			if node ~= nil and node == value then
-				local ver = node.version
+			if deps[following] == value then
+				local ver = value.version
 				if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
 					fastReads = following
 					vers[following] = ver
@@ -886,7 +891,7 @@ local function makeFormulaRefresh(
 	defaultEquals: (unknown, unknown) -> boolean,
 	compare: (unknown, unknown, unknown) -> boolean,
 	disposed: () -> never,
-	none: (Types.Use) -> unknown
+	none: (Types.NodeUse) -> unknown
 ): (Node) -> ()
 	local RELEASED = 4
 	local refresh: (Node) -> ()
@@ -1515,7 +1520,7 @@ end
 local function listenEdge(
 	reactor: Types.Reactor,
 	producer: Node,
-	listener: (value: unknown, edge: Node?) -> (),
+	listener: (value: unknown, ...Node) -> (),
 	subject: {},
 	key: string,
 	transform: ((unknown) -> unknown)?,
@@ -1540,7 +1545,7 @@ local function unlisten(edge: Node)
 	end
 end
 
-local function listen(reactor: Types.Reactor, producer: Node, listener: (unknown, Node?) -> ()): Dispose
+local function listen(reactor: Types.Reactor, producer: Node, listener: (unknown, ...Node) -> ()): Dispose
 	local edge = makeListener(reactor, producer)
 	edge.listener = listener
 	startListener(edge)

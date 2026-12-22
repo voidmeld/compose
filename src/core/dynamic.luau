@@ -5,7 +5,6 @@ local Host = require "./host"
 local Types = require "./reactive/types"
 
 export type Views = {
-	attempt: (target: unknown, ...unknown) -> (boolean, unknown),
 	class: (methods: {}) -> Types.Class,
 	classify: (set: unknown) -> (node: {}, class: {}) -> Types.Node,
 	easing: (proxy: unknown) -> typeof(require "./animation/easing"),
@@ -15,16 +14,27 @@ export type Views = {
 	) -> <T>(body: Types.Body<T>, equals: Types.Equals<T>?, owner: Types.Owner?) -> Types.Value<T>,
 	handler: (callback: Host.PropFunction) -> (...unknown) -> (),
 	invoke: (target: unknown, ...unknown) -> ...unknown,
-	listener: (callback: unknown) -> (unknown, Types.Node?) -> (),
+	listener: (callback: unknown) -> (unknown, ...Types.Node) -> (),
 	mapping: (entry: unknown) -> Types.Mapping,
 	node: (subject: unknown) -> Types.Node,
 	nodeCell: (make: unknown) -> <T>(initial: T) -> Types.Node & Types.Value<T>,
 	nodeList: (produced: unknown) -> { Host.Node },
-	project: (node: Types.Node, class: {}) -> Types.Node & Types.ReadOnlyValue<boolean>,
+	propEffect: (
+		make: unknown
+	) -> (
+		reactor: Types.Reactor,
+		source: (use: Types.Use) -> ...unknown,
+		write: (subject: {}, key: string, value: unknown) -> (),
+		liveRead: ((subject: {}, key: string) -> unknown)?,
+		subject: {},
+		key: string,
+		unwritten: unknown
+	) -> Types.Node?,
 	props: (source: unknown) -> Host.PropTable,
 	raw: (object: unknown, key: unknown) -> unknown,
 	read: (object: unknown, key: unknown) -> unknown,
 	secondIndex: <S>(index: number) -> S,
+	selector: (make: unknown) -> <K>(source: Types.ReadOnlyValue<K>) -> (K) -> Types.ReadOnlyValue<boolean>,
 	teardown: (callback: unknown) -> () -> (),
 	use: (run: unknown) -> Types.Use,
 	valueNode: (subject: unknown) -> Types.Node & Types.ReadOnlyValue<unknown>,
@@ -64,7 +74,6 @@ local function cache(target: Types.Node, value: unknown)
 end
 
 return erase<<Views>> {
-	attempt = pcall,
 	class = identity,
 	classify = identity,
 	easing = identity,
@@ -77,11 +86,12 @@ return erase<<Views>> {
 	node = identity,
 	nodeCell = identity,
 	nodeList = identity,
-	project = setmetatable,
+	propEffect = identity,
 	props = identity,
 	raw = rawget,
 	read = read,
 	secondIndex = identity,
+	selector = identity,
 	teardown = identity,
 	use = identity,
 	valueNode = identity,

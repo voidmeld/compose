@@ -823,7 +823,7 @@ See the [mount-target example](../examples/mount-target.luau) for a complete lif
 
 ### `Compose.version`
 
-`version: string` is the package version of this copy of Compose, such as `"0.9.1"`. It equals `package.version` in `pkg.luau`, and the gate checks that.
+`version: string` is the package version of this copy of Compose, such as `"0.9.2"`. It equals `package.version` in `pkg.luau`, and the gate checks that.
 The release of that version is the tag `v<version>`, which names one commit.
 Compose does not report a commit, because a commit cannot contain its own id. The install path and the lockfile name it.
 

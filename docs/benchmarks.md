@@ -57,6 +57,10 @@ The counts do not depend on the speed or load of the machine, so the check compa
 A change of work fails the gate and prints the new rows.
 Find the cause first. When the change is intended, replace the rows of `RECORDED` with the printed rows and give the reason in the pull request.
 
+`tests/runtime/code-size.lute.verify.luau` records the compiled size of the functions that run on every read, write and effect.
+A function can run the same blocks with more instructions in them, which the block counts do not see.
+The sizes belong to the pinned Lute version. Update them together with a new Lute version, and otherwise only for an intended change.
+
 ## Required CI comparison
 
 The required `Gate` check waits for `Repository suite` and the six `Paired performance` shards.

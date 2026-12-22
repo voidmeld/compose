@@ -377,7 +377,7 @@ end)
 
 local function propEffectNode(
 	reactor: Reactor,
-	source: (use: Types.Use) -> ...unknown,
+	source: (use: Types.NodeUse) -> ...unknown,
 	write: WriteFn,
 	liveRead: ReadFn?,
 	subject: {},
@@ -425,7 +425,7 @@ return {
 	installScope = installScope,
 	watchStatic = watchStatic,
 	terminalNode = terminalNode,
-	propEffectNode = propEffectNode,
+	propEffectNode = Dynamic.propEffect(propEffectNode),
 	releaseHeld = releaseHeld,
 	releaseEdge = releaseEdge,
 	watchTerminal = watchTerminal,
