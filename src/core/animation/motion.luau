@@ -37,7 +37,7 @@ type ScalarState = {
 	[number]: number,
 	ease: Easing.Easing?,
 	duration: (() -> number)?,
-	output: Types.Value<number>,
+	output: Types.Node & Types.Value<number>,
 	active: boolean,
 	value: Types.Value<boolean>?,
 }
@@ -109,7 +109,7 @@ type State<T> = Spring.State & {
 	current: { number },
 	target: { number },
 	reference: { number },
-	output: Types.Value<T>,
+	output: Types.Node & Types.Value<T>,
 	activity: { active: boolean, value: Types.Value<boolean>? },
 	settings: Settings,
 }
@@ -288,13 +288,12 @@ local function createMotion<T>(
 					position = if settings.ease == nil and codec.normalise then table.clone(current) else current,
 					velocity = if settings.ease then reference else table.create(codec.arity, 0),
 					arity = codec.arity,
-					output = cellModule.cell(wanted),
+					output = cellModule.nodeCell(wanted),
 					activity = { active = false },
 					settings = settings,
 				}
 				state = created
-				local output: Types.Node = created.output
-				output.activity = created.activity
+				created.output.activity = created.activity
 				Owner.holdSubject(owner, stop, settings)
 				return
 			end
@@ -623,7 +622,7 @@ local function createScalarMotion(
 			if currentState == nil then
 				typeName = Host.typeNameOf(host, wanted)
 				local initial = requireNumber(wanted)
-				local output = cellModule.cell(initial)
+				local output = cellModule.nodeCell(initial)
 				local created: ScalarState = {
 					initial,
 					0,
@@ -639,8 +638,7 @@ local function createScalarMotion(
 					active = false,
 				}
 				state = created
-				local outputNode: Types.Node = output
-				outputNode.activity = created
+				output.activity = created
 				Owner.holdSubject(owner, stop, created)
 				return
 			end

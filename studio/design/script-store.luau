@@ -4,6 +4,7 @@ export type Store = {
 	read: () -> string,
 	write: (expected: string, generated: string) -> boolean,
 	watch: (changed: () -> ()) -> () -> (),
+	read defer: ((save: () -> ()) -> ())?,
 }
 
 return function(target: ModuleScript): Store

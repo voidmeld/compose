@@ -49,6 +49,14 @@ The runner is the CI Ubuntu runner, so compare values from the same branch histo
 
 The comparison with other Roblox scene composition libraries is in the [Luau library benchmarks](https://github.com/voidmeld/luau-library-benchmarks) repository.
 
+## Recorded work
+
+`tests/runtime/work.lute.verify.luau` counts the work of start-up, row creation, a row swap, a value change in every frame, a hundred springs and teardown.
+It counts executed blocks of `src`, elements that `table` functions scan, and tables and functions that `src` creates.
+The counts do not depend on the speed or load of the machine, so the check compares them exactly with the numbers in its `RECORDED` table.
+A change of work fails the gate and prints the new rows.
+Find the cause first. When the change is intended, replace the rows of `RECORDED` with the printed rows and give the reason in the pull request.
+
 ## Required CI comparison
 
 The required `Gate` check waits for `Repository suite` and the six `Paired performance` shards.

@@ -101,17 +101,11 @@ export type KeyedRender<V, K> = (value: Types.ReadOnlyValue<V>, index: Types.Rea
 
 export type KeyedSource<V> = Types.ReadOnlyValue<{ V }> | Types.Body<{ V }>
 
-export type KeyedOptions<V, K = V> =
-	{
-		read from: KeyedSource<V>,
-		read key: (value: V, index: number) -> K,
-		read render: KeyedRender<V, K>,
-	}
-	| {
-		read from: KeyedSource<V>,
-		read key: nil?,
-		read render: KeyedRender<V, V>,
-	}
+export type KeyedOptions<V, K = V> = {
+	read from: KeyedSource<V>,
+	read key: ((value: V, index: number) -> K)?,
+	read render: KeyedRender<V, K> | KeyedRender<V, V>,
+}
 
 export type IndexedRender<V> = (value: Types.ReadOnlyValue<V>, index: number) -> Host.Node
 

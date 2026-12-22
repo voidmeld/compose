@@ -823,11 +823,12 @@ See the [mount-target example](../examples/mount-target.luau) for a complete lif
 
 ### `Compose.version`
 
-`version: string` is the package version of this copy of Compose, such as `"0.9.0"`. It equals `package.version` in `pkg.luau`, and the gate checks that.
+`version: string` is the package version of this copy of Compose, such as `"0.9.1"`. It equals `package.version` in `pkg.luau`, and the gate checks that.
 The release of that version is the tag `v<version>`, which names one commit.
 Compose does not report a commit, because a commit cannot contain its own id. The install path and the lockfile name it.
 
 `src/core/version.luau` holds only that string, as `return "<version>"`, so a tool can read it without running Compose.
+Compose does not load that file at run time.
 A package that bundles Compose can compare the `version` of its copy with the version of its pin.
 A consumer can compare `Bundled.version` with its own `Compose.version` to find two different releases in one program.
 Two tables that are equal by `==` are one loaded copy. Cells and owners of one copy are not values of another copy.
@@ -1933,6 +1934,7 @@ Verify owns the simulated engine: Instances, classes, signals, virtual time, dis
 Compose adds operation logging and failure injection.
 Pass the environment and `Verify.environmentEngine(environment)`. Verify supplies datatype conversion without wrapping objects or signals.
 Compose does not require Verify at runtime.
+The emulator keeps the types of the environment that you pass. To name its type, write `RobloxEmulator.Emulator<Verify.Instance, Verify.Environment>`.
 The [runnable emulator example](../examples/roblox-emulator.luau) shows the complete setup.
 
 The surface is `engine`, `adapter`, `render`, `environment`, `root`, `createInstance`, `log`, `clearLog`, `failNext` and `clearFailures`.

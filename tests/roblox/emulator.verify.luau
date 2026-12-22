@@ -2,7 +2,6 @@
 
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
-local Emulator = require "../../test-scene/roblox"
 local Support = require "../support"
 local Test = require "../harness"
 
@@ -13,13 +12,13 @@ end
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function fresh(): Emulator.Emulator
+local function fresh(): Support.Emulator
 	Compose.__resetForTests()
 	ComposeRoblox.__resetForTests()
 	return Support.emulator()
 end
 
-local function operations(emulator: Emulator.Emulator): { string }
+local function operations(emulator: Support.Emulator): { string }
 	local names: { string } = {}
 	for _, entry in emulator.log() do
 		table.insert(names, entry.operation)

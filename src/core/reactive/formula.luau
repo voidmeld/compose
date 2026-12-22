@@ -2,6 +2,7 @@
 --!native
 
 local Diagnostics = require "../diagnostics"
+local Dynamic = require "../dynamic"
 local Graph = require "./graph"
 local Nodes = require "./node"
 local Types = require "./types"
@@ -9,9 +10,6 @@ local cellModule = require "./cell"
 local Owner = require "../ownership/owner"
 
 type Node = Types.Node
-type Value<T> = Types.Value<T>
-type Equals<T> = Types.Equals<T>
-type Body<T> = Types.Body<T>
 
 local DIRTY = Graph.DIRTY
 local RELEASED = 4
@@ -38,7 +36,7 @@ FORMULA.retry = false
 local refresh = Graph.makeFormulaRefresh(cellModule.defaultEquals, cellModule.compare, disposed, none)
 FORMULA.refresh = refresh
 
-function FORMULA.peek<T>(self: Types.Cache<T>): T
+function FORMULA.peek(self: Node): unknown
 	refresh(self)
 	local cached = self.cache
 	if cached == nil then
@@ -96,7 +94,7 @@ local function cutoff(self: Node)
 	end
 end
 
-function FORMULA.dispose<T>(self: Value<T>)
+function FORMULA.dispose(self: Node)
 	dispose(Nodes.nodeOf(self))
 end
 
@@ -108,8 +106,8 @@ local function releaseOwnedFormula(subject: unknown)
 	end
 end
 
-local function formula<T>(body: Body<T>, equals: Equals<T>?, owner: Owner.Owner?): Value<T>
-	local node: Types.NodeData<T> = {
+local function formula(body: Types.Body<unknown>, equals: unknown, owner: Owner.Owner?): Node
+	local node: Node = {
 		version = -1,
 		state = DIRTY,
 		body = body,
@@ -121,12 +119,12 @@ local function formula<T>(body: Body<T>, equals: Equals<T>?, owner: Owner.Owner?
 	else
 		node.cache = node
 	end
-	local value = setmetatable(node, FORMULA)
+	setmetatable(node, FORMULA)
 	if owner ~= nil then
 		node.owner = owner
-		Owner.holdSubject(owner, releaseOwnedFormula, value)
+		Owner.holdSubject(owner, releaseOwnedFormula, node)
 	end
-	return value
+	return node
 end
 
-return formula
+return Dynamic.formula(formula)

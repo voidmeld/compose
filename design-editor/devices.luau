@@ -56,12 +56,12 @@ local function profile(
 end
 
 local profiles: { Profile } = {
-	profile("phone-portrait", "Phone portrait", 389, 762, "touch", 1, "iphone_14", "Portrait", insets(0, 47, 0, 34)),
+	profile("phone-portrait", "Phone portrait", 390, 763, "touch", 1, "iphone_14", "Portrait", insets(0, 47, 0, 34)),
 	profile(
 		"phone-landscape",
 		"Phone landscape",
-		749,
-		389,
+		750,
+		390,
 		"touch",
 		1,
 		"iphone_14",
@@ -70,13 +70,13 @@ local profiles: { Profile } = {
 	),
 	profile("tablet-portrait", "Tablet portrait", 820, 1180, "touch", 1),
 	profile("tablet-landscape", "Tablet landscape", 1180, 820, "touch", 1),
-	profile("monitor", "Monitor", 1919, 1080, "mouse", 1, "hd_1080"),
-	profile("ultrawide", "Ultrawide monitor", 3439, 1440, "mouse", 1),
-	profile("tv", "TV · 10-foot", 1919, 1080, "gamepad", 1.3, "xbox", nil, nil, insets(96, 112, 96, 54)),
+	profile("monitor", "Monitor", 1920, 1080, "mouse", 1, "hd_1080"),
+	profile("ultrawide", "Ultrawide monitor", 3440, 1440, "mouse", 1),
+	profile("tv", "TV · 10-foot", 1920, 1080, "gamepad", 1.3, "xbox", nil, nil, insets(96, 112, 96, 54)),
 	profile("vr", "VR headset", 2064, 2208, "VR", 1.15),
 }
 
-local capturedHandheld = profile("generic_handheld_720", "Handheld", 1279, 720, "gamepad", 1, "generic_handheld_720")
+local capturedHandheld = profile("generic_handheld_720", "Handheld", 1280, 720, "gamepad", 1, "generic_handheld_720")
 
 local function get(id: string): Profile
 	for _, device in profiles do

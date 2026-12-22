@@ -37,7 +37,7 @@ local function format(code: string, summary: string, fields: Fields?): string
 	return table.concat(lines, "\n")
 end
 
-local function raise<R...>(code: string, summary: string, fields: Fields?): R...
+local function raise<Code, R...>(code: Code & string, summary: string, fields: Fields?): R...
 	error(format(code, summary, fields), 0)
 end
 

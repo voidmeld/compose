@@ -7,16 +7,15 @@ local Dynamic = require "./dynamic"
 local Graph = require "./reactive/graph"
 local Nodes = require "./reactive/node"
 local Types = require "./reactive/types"
-type Projection = Types.NodeData<boolean> & Types.ReadOnlyValue<boolean>
+type Projection = Types.Node & Types.ReadOnlyValue<boolean>
 
 local PROJECTION = {}
 PROJECTION.__index = PROJECTION
 
-function PROJECTION.peek<T>(self: Types.Cache<T>): T
-	local node: Types.Node = self
-	local refresh = node.refresh
+function PROJECTION.peek(self: Types.Node): unknown
+	local refresh = self.refresh
 	if refresh ~= nil then
-		refresh(node)
+		refresh(self)
 	end
 	return Nodes.readCached(self)
 end
@@ -141,14 +140,14 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 		if existing ~= nil then
 			return existing
 		end
-		local node: Types.NodeData<boolean> = {
+		local node: Types.Node = {
 			version = Graph.nextVersion(),
 			value = nil,
 			cache = nil,
 			refresh = refreshProjection,
 		}
 		Dynamic.cache(node, rawequal(current, key))
-		local value = setmetatable(node, PROJECTION)
+		local value = Dynamic.project(node, PROJECTION)
 		if key == nil then
 			nilProjection = value
 		else

@@ -38,7 +38,6 @@ local Props = require "@self/runtime/props"
 local OwnerModule = require "@self/ownership/owner"
 local CoreTypes = require "@self/types"
 local RuntimeModule = require "@self/runtime"
-local Version = require "@self/version"
 local Types = require "@self/reactive/types"
 local cellModule = require "@self/reactive/cell"
 local nodes = require "@self/ownership/nodes"
@@ -703,7 +702,7 @@ return {
 	labelOf = nodes.labelOf,
 
 	createRuntime = RuntimeModule.createRuntime,
-	version = Version,
+	version = "0.9.1",
 	event = Props.event,
 	group = Props.group,
 	property = Props.property,

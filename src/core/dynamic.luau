@@ -4,6 +4,34 @@
 local Host = require "./host"
 local Types = require "./reactive/types"
 
+export type Views = {
+	attempt: (target: unknown, ...unknown) -> (boolean, unknown),
+	class: (methods: {}) -> Types.Class,
+	classify: (set: unknown) -> (node: {}, class: {}) -> Types.Node,
+	easing: (proxy: unknown) -> typeof(require "./animation/easing"),
+	entries: (props: unknown) -> { [number]: Host.Child? },
+	formula: (
+		make: unknown
+	) -> <T>(body: Types.Body<T>, equals: Types.Equals<T>?, owner: Types.Owner?) -> Types.Value<T>,
+	handler: (callback: Host.PropFunction) -> (...unknown) -> (),
+	invoke: (target: unknown, ...unknown) -> ...unknown,
+	listener: (callback: unknown) -> (unknown, Types.Node?) -> (),
+	mapping: (entry: unknown) -> Types.Mapping,
+	node: (subject: unknown) -> Types.Node,
+	nodeCell: (make: unknown) -> <T>(initial: T) -> Types.Node & Types.Value<T>,
+	nodeList: (produced: unknown) -> { Host.Node },
+	project: (node: Types.Node, class: {}) -> Types.Node & Types.ReadOnlyValue<boolean>,
+	props: (source: unknown) -> Host.PropTable,
+	raw: (object: unknown, key: unknown) -> unknown,
+	read: (object: unknown, key: unknown) -> unknown,
+	secondIndex: <S>(index: number) -> S,
+	teardown: (callback: unknown) -> () -> (),
+	use: (run: unknown) -> Types.Use,
+	valueNode: (subject: unknown) -> Types.Node & Types.ReadOnlyValue<unknown>,
+	write: (object: unknown, key: unknown, value: unknown) -> (),
+	cache: (target: Types.Node, value: unknown) -> (),
+}
+
 local function identity<T>(value: T): T
 	return value
 end
@@ -28,22 +56,6 @@ local function write(object: { [unknown]: unknown }, key: unknown, value: unknow
 	object[key] = value
 end
 
-local dynamicRaw = erase<<(object: unknown, key: unknown) -> unknown>>(rawget)
-local dynamicInvoke = erase<<(target: unknown, ...unknown) -> ...unknown>>(invoke)
-local dynamicRead = erase<<(object: unknown, key: unknown) -> unknown>>(read)
-local dynamicWrite = erase<<(object: unknown, key: unknown, value: unknown) -> ()>>(write)
-local entries = erase<<(props: unknown) -> { [number]: Host.Child? }>>(identity)
-local props = erase<<(source: unknown) -> Host.PropTable>>(identity)
-local handler = erase<<(callback: Host.PropFunction) -> (...unknown) -> ()>>(identity)
-local listener = erase<<(callback: unknown) -> (unknown) -> ()>>(identity)
-local mapper = erase<<(callback: unknown) -> (unknown) -> unknown>>(identity)
-local node = erase<<(subject: unknown) -> Types.Node>>(identity)
-local valueNode = erase<<(subject: unknown) -> Types.Node & Types.ReadOnlyValue<unknown>>>(identity)
-local nodeList = erase<<(produced: unknown) -> { Host.Node }>>(identity)
-local teardown = erase<<(callback: unknown) -> () -> ()>>(identity)
-local easing = erase<<(proxy: unknown) -> typeof(require "./animation/easing")>>(identity)
-local secondIndex = erase<<<S>(index: number) -> S>>(identity)
-
 local function cache(target: Types.Node, value: unknown)
 	target.value = value
 	if target.cache == nil then
@@ -51,21 +63,28 @@ local function cache(target: Types.Node, value: unknown)
 	end
 end
 
-return {
-	nodeList = nodeList,
-	teardown = teardown,
-	easing = easing,
-	secondIndex = secondIndex,
-	node = node,
-	valueNode = valueNode,
-	entries = entries,
-	handler = handler,
-	listener = listener,
-	mapper = mapper,
-	props = props,
-	invoke = dynamicInvoke,
-	raw = dynamicRaw,
-	read = dynamicRead,
-	write = dynamicWrite,
+return erase<<Views>> {
+	attempt = pcall,
+	class = identity,
+	classify = identity,
+	easing = identity,
+	entries = identity,
+	formula = identity,
+	handler = identity,
+	invoke = invoke,
+	listener = identity,
+	mapping = identity,
+	node = identity,
+	nodeCell = identity,
+	nodeList = identity,
+	project = setmetatable,
+	props = identity,
+	raw = rawget,
+	read = read,
+	secondIndex = identity,
+	teardown = identity,
+	use = identity,
+	valueNode = identity,
+	write = write,
 	cache = cache,
 }

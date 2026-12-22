@@ -21,9 +21,9 @@ local function run(): string
 	local clip = emulator.createInstance "Animation"
 
 	local tier = Compose.cell(1)
-	local track: RobloxEmulator.Instance? = nil
+	local track: Verify.Instance? = nil
 
-	local arm: RobloxEmulator.Instance? = nil
+	local arm: Verify.Instance? = nil
 
 	local dispose, mounted = runtime.mount(function()
 		return Host.ScreenGui {

@@ -1,6 +1,5 @@
 [tools]
-lute = "luau-lang/lute@1.0.1-nightly.20261120"
-luau-lsp = "JohnnyMorganz/luau-lsp@1.70.1"
-rojo = "rojo-rbx/rojo@7.7.1"
-stylua = "JohnnyMorganz/StyLua@2.5.2"
-luau = "luau-lang/luau@0.741.0"
+lute = "luau-lang/lute@1.0.1-nightly.20261219"
+luau-lsp = "JohnnyMorganz/luau-lsp@1.71.0"
+rojo = "rojo-rbx/rojo@7.8.1"
+stylua = "JohnnyMorganz/StyLua@2.7.0"

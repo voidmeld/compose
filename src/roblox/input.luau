@@ -31,7 +31,33 @@ local function reducedMotion(guiService: unknown, engine: Engine.Engine?): Compo
 	return value
 end
 
+local function createRuntime(
+	shared: Compose.Host,
+	policy: true | Compose.ReducedMotion,
+	guiService: unknown,
+	engine: Engine.Engine?
+): Compose.Runtime
+	local host = table.clone(shared)
+	if policy ~= true then
+		host.reducedMotion = policy
+		return Compose.createRuntime(host)
+	end
+	local platform: Compose.Value<boolean>? = nil
+	local scope = Compose.createRootOwner(function()
+		platform = reducedMotion(guiService, engine)
+	end)
+	host.reducedMotion = assert(platform)
+	local runtime = Compose.createRuntime(host)
+	local dispose = runtime.dispose
+	runtime.dispose = function(self: Compose.Runtime)
+		scope.dispose()
+		dispose(self)
+	end
+	return runtime
+end
+
 return {
+	createRuntime = createRuntime,
 	reducedMotion = reducedMotion,
 	preferredInput = preferredInput,
 	preferredInputSpec = PreferredInput.specOf,

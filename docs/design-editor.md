@@ -238,16 +238,16 @@ The Device control selects one named frame. All devices opens a grid; Single dev
 
 | ID | Viewport | Input | Text scale |
 | --- | --- | --- | --- |
-| `phone-portrait` | 389 × 762 | touch | 1 |
-| `phone-landscape` | 749 × 389 | touch | 1 |
+| `phone-portrait` | 390 × 763 | touch | 1 |
+| `phone-landscape` | 750 × 390 | touch | 1 |
 | `tablet-portrait` | 820 × 1180 | touch | 1 |
 | `tablet-landscape` | 1180 × 820 | touch | 1 |
-| `monitor` | 1919 × 1080 | mouse | 1 |
-| `ultrawide` | 3439 × 1440 | mouse | 1 |
-| `tv` | 1919 × 1080 | gamepad | 1.3 |
+| `monitor` | 1920 × 1080 | mouse | 1 |
+| `ultrawide` | 3440 × 1440 | mouse | 1 |
+| `tv` | 1920 × 1080 | gamepad | 1.3 |
 | `vr` | 2064 × 2208 per eye | VR | 1.15 |
 
-Profiles include aspect, native GUI insets, cutouts, safe area and camera field of view. Phone, monitor and TV retain Verify's captured viewport and GUI inset values. `devices.get("generic_handheld_720")` exposes its captured 1279 × 720 gamepad profile without adding it to the standard grid. Tablet, ultrawide and VR are design presets. TV adds an overscan safe area of 96 left/right, 112 top and 54 bottom pixels; its native GUI inset remains 58 pixels at the top.
+Profiles include aspect, native GUI insets, cutouts, safe area and camera field of view. Phone, monitor and TV retain Verify's captured viewport and GUI inset values. `devices.get("generic_handheld_720")` exposes its captured 1280 × 720 gamepad profile without adding it to the standard grid. Tablet, ultrawide and VR are design presets. TV adds an overscan safe area of 96 left/right, 112 top and 54 bottom pixels; its native GUI inset remains 58 pixels at the top.
 
 Supply `Workspace.frame(device, scale)` to build each frame's library using the same layout sources as the game. A shared viewport cell cannot represent simultaneous frames. Frame-local sources resolve at the profile's full logical resolution; zoom scales their display. Native measurements used for layout must normalize by `scale`.
 

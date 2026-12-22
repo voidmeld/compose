@@ -287,10 +287,10 @@ local function registryModule(spec: RegistrySpec, outPath: string?): string
 	local set = spec.set
 
 	local ids: { string } = {}
-	local seen: { [string]: true } = {}
+	local entryOf: { [string]: Entry } = {}
 	for _, entry in set.entries do
 		local id = set:idOf(entry)
-		if seen[id] ~= nil then
+		if entryOf[id] ~= nil then
 			return Diagnostics.raise(
 				"bake/duplicate-id",
 				("id %q appears more than once in set %q"):format(id, set.name),
@@ -302,7 +302,7 @@ local function registryModule(spec: RegistrySpec, outPath: string?): string
 				}
 			)
 		end
-		seen[id] = true
+		entryOf[id] = entry
 		table.insert(ids, id)
 	end
 	table.sort(ids)
@@ -341,7 +341,7 @@ local function registryModule(spec: RegistrySpec, outPath: string?): string
 	}
 
 	for _, id in ids do
-		local entry = assert(set:byId(id))
+		local entry = entryOf[id]
 		table.insert(bodyLines, ("\t[%q] = {"):format(id))
 		for _, planned in attributePlan(entry, spec.mapping) do
 			table.insert(bodyLines, ("\t\t{ key = %q, value = %s },"):format(planned.key, renderValue(planned.value)))

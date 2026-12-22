@@ -102,7 +102,7 @@ end
 
 type Node = Host.Node
 
-type Mapping = { source: Types.ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
+type Mapping = Types.Mapping
 local mapped: { [unknown]: Mapping } = {}
 setmetatable(mapped, WEAK_KEYS)
 local applying: { key: string? } = { key = nil }
@@ -239,9 +239,9 @@ local function map<T, R>(source: Types.ReadOnlyValue<T>, transform: (T) -> R): T
 	local function body(use: Types.Use): R
 		return transform(use(source))
 	end
-	mapped[body] = {
+	mapped[body] = Dynamic.mapping {
 		source = source,
-		transform = Dynamic.mapper(transform),
+		transform = transform,
 	}
 	return body
 end

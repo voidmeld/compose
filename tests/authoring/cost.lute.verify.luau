@@ -1,16 +1,16 @@
 --!strict
 
-local fs = require "@std/fs"
-local time = require "@lute/time"
-
 local Author = require "../../authoring"
 local Test = require "../harness"
+local Work = require "../support/work"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local SAMPLES = 3
-local WARMUP = 1
-local N = 10000
+local work = Work.create "authoring"
+local loadAuthor: (string) -> typeof(Author) = work.load
+local Counted = loadAuthor "authoring"
+local SMALL = 1000
+local LARGE = 2 * SMALL
 
 local function sequence(seed: number)
 	local state = seed % 2147483647
@@ -78,134 +78,104 @@ local function rules(zones: Author.EntrySet): Author.Rules
 	}
 end
 
-local CALIBRATION_SEED = 20260905
-local CALIBRATION_ITERATIONS = 200000
-
-local function calibrationBaseline(): number
-	local spin = sequence(CALIBRATION_SEED)
-	local accumulator = 0
-	local started = time.now()
-	for _ = 1, CALIBRATION_ITERATIONS do
-		accumulator += spin()
-	end
-	local elapsed = time.since(started)
-	assert(accumulator > 0, "calibration spin produced no output")
-	return elapsed
+local function expectBounded(perEntry: number, prepare: (count: number) -> () -> ())
+	local small, large = work.count(prepare(SMALL)).steps, work.count(prepare(LARGE)).steps
+	expect(small):toBeGreaterThan(SMALL)
+	expect(small):toBeLessThan(SMALL * perEntry + 1)
+	expect(large):toBeLessThan(2 * small + 1)
 end
 
-local function medianRatio(body: () -> ()): number
-	local ratios = {}
-	for round = 1, SAMPLES + WARMUP do
-		local before = calibrationBaseline()
-		local started = time.now()
-		body()
-		local elapsed = time.since(started)
-		local after = calibrationBaseline()
-		if round > WARMUP then
-			ratios[#ratios + 1] = elapsed / ((before + after) / 2)
-		end
-	end
-	table.sort(ratios)
-	return ratios[(#ratios + 1) // 2]
+local function zonesOf(entries: { Author.Entry }): Author.EntrySet
+	return Counted.set { name = "zones", idKey = "id", entries = entries }
 end
 
-local RATIO_CEILING_SET = 0.4
-local RATIO_CEILING_VALIDATE = 6
-local RATIO_CEILING_DIGEST = 120
-local RATIO_CEILING_COVERAGE = 10
-local RATIO_CEILING_ATTRIBUTE_PLAN = 5
-
-local RATIO_CEILING_REGISTRY_MODULE = 40
-
-local RATIO_CEILING_VALIDATE_PATHOLOGICAL = 8
+local function propsOf(count: number, collideIds: boolean?): Author.EntrySet
+	return Counted.set { name = "props", idKey = "id", entries = propEntries(count, collideIds) }
+end
 
 describe("authoring bake-time cost", function()
-	local zones = Author.set { name = "zones", idKey = "id", entries = zoneEntries() }
-	local rawEntries = propEntries(N)
-	local propsSet = Author.set { name = "props", idKey = "id", entries = rawEntries }
-	local RULES = rules(zones)
-
-	it(("Author.set stays proportionate to a calibrated baseline at %d entries"):format(N), function()
-		local ratio = medianRatio(function()
-			local set = Author.set { name = "props", idKey = "id", entries = rawEntries }
-			assert(#set.entries == N, "set did not retain every entry")
-		end)
-		expect(ratio):toBeLessThan(RATIO_CEILING_SET)
-	end)
-
-	it(("Author.validate stays proportionate to a calibrated baseline at %d entries"):format(N), function()
-		local ratio = medianRatio(function()
-			local ok, violations = Author.validate(propsSet, RULES)
-			assert(ok and #violations == 0, "clean fixture produced violations")
-		end)
-		expect(ratio):toBeLessThan(RATIO_CEILING_VALIDATE)
-	end)
-
-	it(("Author.digest stays proportionate to a calibrated baseline at %d entries"):format(N), function()
-		local ratio = medianRatio(function()
-			assert(#Author.digest(propsSet) == 16, "digest did not produce 16 hex characters")
-		end)
-		expect(ratio):toBeLessThan(RATIO_CEILING_DIGEST)
-	end)
-
-	it(("Author.coverage stays proportionate to a calibrated baseline at %d entries"):format(N), function()
-		local allocateKeys: (number, string?) -> { string } = table.create
-		local keys: { string } = allocateKeys(N)
-		for _, entry in rawEntries do
-			keys[#keys + 1] = propsSet:idOf(entry)
-		end
-		local ratio = medianRatio(function()
-			local report = Author.coverage(propsSet, keys)
-			assert(#report.missingIds == 0, "coverage fixture was not clean")
-		end)
-		expect(ratio):toBeLessThan(RATIO_CEILING_COVERAGE)
-	end)
-
-	it(("Author.bake.attributePlan stays proportionate to a calibrated baseline over %d entries"):format(N), function()
-		local ratio = medianRatio(function()
-			local total = 0
-			for _, entry in propsSet.entries do
-				total += #Author.bake.attributePlan(entry, ATTRIBUTE_MAPPING)
+	it("Author.set does a bounded amount of work for each entry", function()
+		expectBounded(2, function(count)
+			local entries = propEntries(count)
+			return function()
+				expect(#Counted.set({ name = "props", idKey = "id", entries = entries }).entries):toBe(count)
 			end
-			assert(total == N * #ATTRIBUTE_MAPPING, "attribute plan did not emit every mapped field")
 		end)
-		expect(ratio):toBeLessThan(RATIO_CEILING_ATTRIBUTE_PLAN)
 	end)
 
-	it("Author.bake.registryModule stays proportionate to a calibrated baseline at 1,000 entries", function()
-		local count = 1000
-		local smallSet = Author.set { name = "props", idKey = "id", entries = propEntries(count) }
-		local scratch = "build/authoring-cost-spec"
-		fs.createDirectory(scratch, { makeParents = true })
-		local outPath = scratch .. "/registry.luau"
-
-		local ratio = medianRatio(function()
-			local source = Author.bake.registryModule({
-				name = "PropRegistry",
-				set = smallSet,
-				mapping = ATTRIBUTE_MAPPING,
-			}, outPath)
-			assert(#source > 0, "registryModule produced no source")
+	it("Author.validate does a bounded amount of work for each entry", function()
+		expectBounded(15, function(count)
+			local props, declared = propsOf(count), rules(zonesOf(zoneEntries()))
+			return function()
+				expect((Counted.validate(props, declared))):toBe(true)
+			end
 		end)
-		expect(ratio):toBeLessThan(RATIO_CEILING_REGISTRY_MODULE)
-
-		fs.remove(outPath)
 	end)
 
-	it(
-		"stays proportionate to a calibrated baseline when every id collides against a zero-entry refs target",
-		function()
-			local emptyZones = Author.set { name = "zones", idKey = "id", entries = {} }
-			local pathological = Author.set { name = "props", idKey = "id", entries = propEntries(N, true) }
-			local pathologicalRules = rules(emptyZones)
+	it("Author.validate does a bounded amount of work for each reference into a set of the same size", function()
+		expectBounded(8, function(count)
+			local props = propsOf(count)
+			local declared: Author.Rules = { refs = { { field = "id", into = props } } }
+			return function()
+				expect((Counted.validate(props, declared))):toBe(true)
+			end
+		end)
+	end)
 
-			local ratio = medianRatio(function()
-				local ok, violations = Author.validate(pathological, pathologicalRules)
-				assert(not ok and #violations > 0, "pathological fixture produced no violations")
-			end)
-			expect(ratio):toBeLessThan(RATIO_CEILING_VALIDATE_PATHOLOGICAL)
-		end
-	)
+	it("Author.validate does a bounded amount of work for each entry when every id collides", function()
+		expectBounded(20, function(count)
+			local props, declared = propsOf(count, true), rules(zonesOf {})
+			return function()
+				local ok, violations = Counted.validate(props, declared)
+				expect(ok):toBe(false)
+				expect(#violations):toBe(2 * count - 1)
+			end
+		end)
+	end)
+
+	it("Author.digest does a bounded amount of work for each entry", function()
+		expectBounded(270, function(count)
+			local props = propsOf(count)
+			return function()
+				expect(#Counted.digest(props)):toBe(16)
+			end
+		end)
+	end)
+
+	it("Author.coverage does a bounded amount of work for each entry", function()
+		expectBounded(5, function(count)
+			local props = propsOf(count)
+			local keys: { string } = {}
+			for index, entry in props.entries do
+				keys[index] = props:idOf(entry)
+			end
+			return function()
+				expect(#Counted.coverage(props, keys).missingIds):toBe(0)
+			end
+		end)
+	end)
+
+	it("Author.bake.attributePlan does a bounded amount of work for each entry", function()
+		expectBounded(16, function(count)
+			local entries = propEntries(count)
+			return function()
+				local total = 0
+				for _, entry in entries do
+					total += #Counted.bake.attributePlan(entry, ATTRIBUTE_MAPPING)
+				end
+				expect(total):toBe(count * #ATTRIBUTE_MAPPING)
+			end
+		end)
+	end)
+
+	it("Author.bake.registryModule does a bounded amount of work for each entry", function()
+		expectBounded(800, function(count)
+			local spec = { name = "PropRegistry", set = propsOf(count), mapping = ATTRIBUTE_MAPPING }
+			return function()
+				expect(#Counted.bake.registryModule(spec)):toBeGreaterThan(0)
+			end
+		end)
+	end)
 end)
 
 return nil
