@@ -322,10 +322,9 @@ function LAZY.peek(self: Node): unknown
 	return Nodes.readCached(self)
 end
 
-function LAZY.set(self: Node, incoming: unknown)
+function LAZY.set(self: Node & Value<unknown>, incoming: unknown)
 	establish(self)
-	local set = if self.equals ~= nil then EQUAL.set else CELL.set
-	set(self, incoming)
+	self:set(incoming)
 end
 
 Nodes.adopt(CELL)

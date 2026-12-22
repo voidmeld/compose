@@ -123,6 +123,10 @@ export type Reactor = {
 	abandoned: boolean,
 }
 
+export type Versioned<T> = ReadOnlyValue<T> & { read version: number? }
+
+export type NodeUse = <T>(Versioned<T>) -> T
+
 export type Node = {
 	read peek: (<S>(Cache<S>) -> S)?,
 	kind: number?,
@@ -132,16 +136,16 @@ export type Node = {
 	cache: { read value: unknown }?,
 	first: Node?,
 	refresh: ((Node) -> ())?,
-	body: ((use: Use) -> ...unknown)?,
+	body: ((use: NodeUse) -> ...unknown)?,
 	initial: (() -> unknown)?,
 	activity: { active: boolean, value: Value<boolean>? }?,
 	equals: unknown,
 	state: number?,
 	reads: number?,
-	run: ((Node, { consumer: Node?, order: number }?) -> ())?,
+	run: ((Node, ...{ consumer: Node?, order: number }) -> ())?,
 	runIn: ((Node, { consumer: Node?, order: number }) -> ())?,
 	effect: ((use: Use, consumer: Node?) -> ())?,
-	listener: ((unknown, Node?) -> ())?,
+	listener: ((unknown, ...Node) -> ())?,
 	listenerGroup: boolean?,
 	groupReactor: (Reactor | false)?,
 	subject: {}?,

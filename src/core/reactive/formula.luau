@@ -22,7 +22,7 @@ local function disposed(): never
 	})
 end
 
-local function none(_use: Types.Use): unknown
+local function none(_use: Types.NodeUse): unknown
 	return nil
 end
 
@@ -106,7 +106,7 @@ local function releaseOwnedFormula(subject: unknown)
 	end
 end
 
-local function formula(body: Types.Body<unknown>, equals: unknown, owner: Owner.Owner?): Node
+local function formula(body: (use: Types.NodeUse) -> unknown, equals: unknown, owner: Owner.Owner?): Node
 	local node: Node = {
 		version = -1,
 		state = DIRTY,

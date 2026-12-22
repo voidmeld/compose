@@ -7,7 +7,7 @@ local Dynamic = require "./dynamic"
 local Graph = require "./reactive/graph"
 local Nodes = require "./reactive/node"
 local Types = require "./reactive/types"
-type Projection = Types.Node & Types.ReadOnlyValue<boolean>
+type Projection = Types.Node
 
 local PROJECTION = {}
 PROJECTION.__index = PROJECTION
@@ -22,7 +22,7 @@ end
 
 Nodes.adopt(PROJECTION)
 
-local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnlyValue<boolean>
+local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 	local owner = Active.current()
 	if owner == nil then
 		return Diagnostics.raise("selector/no-active-owner", "selector ran with no owner to hold it", {
@@ -134,27 +134,27 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnl
 		release()
 		error(initialFailure, 0)
 	end
-	return function(key: K): Types.ReadOnlyValue<boolean>
+	return function(key: K): Projection
 		requireLive()
 		local existing = projectionOf(key)
 		if existing ~= nil then
 			return existing
 		end
-		local node: Types.Node = {
+		local node: Projection = {
 			version = Graph.nextVersion(),
 			value = nil,
 			cache = nil,
 			refresh = refreshProjection,
 		}
 		Dynamic.cache(node, rawequal(current, key))
-		local value = Dynamic.project(node, PROJECTION)
+		setmetatable(node, PROJECTION)
 		if key == nil then
-			nilProjection = value
+			nilProjection = node
 		else
-			projections[key] = value
+			projections[key] = node
 		end
-		return value
+		return node
 	end
 end
 
-return selector
+return Dynamic.selector(selector)

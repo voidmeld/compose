@@ -677,7 +677,7 @@ end
 local function listenHeld(
 	owner: Owner,
 	producer: Types.Node,
-	body: (value: unknown, edge: Types.Node?) -> (),
+	body: (value: unknown, ...Types.Node) -> (),
 	subject: {},
 	key: string,
 	transform: ((unknown) -> unknown)?,
