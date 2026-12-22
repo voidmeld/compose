@@ -36,6 +36,7 @@ end
 
 local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 	local refs = rules.refs
+	local targets: { { [string]: true } } = {}
 	if refs ~= nil then
 		for index, rule in ipairs(refs) do
 			if rule.into == nil and rule.oneOf == nil then
@@ -50,6 +51,13 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 					}
 				)
 			end
+			local ids: { [string]: true } = {}
+			if rule.into ~= nil then
+				for _, entry in rule.into.entries do
+					ids[rule.into:idOf(entry)] = true
+				end
+			end
+			targets[index] = ids
 		end
 	end
 
@@ -88,14 +96,14 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 		end
 
 		if refs ~= nil then
-			for _, rule in refs do
+			for position, rule in refs do
 				local value = entry[rule.field]
 				if value == nil then
 					continue
 				end
 				local into = rule.into
 				if into ~= nil then
-					if type(value) ~= "string" or into:byId(value) == nil then
+					if type(value) ~= "string" or targets[position][value] == nil then
 						violate(
 							id,
 							"refs",
