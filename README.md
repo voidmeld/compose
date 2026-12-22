@@ -142,7 +142,8 @@ time and retained memory; see [benchmarks](docs/benchmarks.md).
 
 The supported unit is an exact commit. The package version follows
 [semantic versioning](https://semver.org) at `0.x`, so a minor release may change a contract;
-[CHANGELOG.md](CHANGELOG.md) records releases. Compose supports Lute `1.0.1-nightly.20261120`.
+[CHANGELOG.md](CHANGELOG.md) records releases. Compose supports Lute `1.0.1-nightly.20261120`
+or newer. Its gate runs on the version that `rokit.toml` pins.
 Exported declarations and documented error names are contracts, and a contract changes
 together with its consumers. Modules under `src` that the API reference does not list are
 internal. Source analysis uses Luau Solver V2, including read-only types.

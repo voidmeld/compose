@@ -6,7 +6,7 @@ This guide owns checkout setup and the procedure for checking and submitting a c
 
 1. Install [Rokit](https://github.com/rojo-rbx/rokit).
 2. Run `rokit install` in the repository root. This installs the pinned tools
-   from `rokit.toml`: Lute, luau-lsp, Rojo, StyLua and Luau.
+   from `rokit.toml`: Lute, luau-lsp, Rojo and StyLua.
 3. Run `lute setup` to install the Luau SDK type definitions.
 4. Run `lute pkg install --vendor` to install Verify, the development dependency
    pinned in `pkg.luau` and `pkg.lock.luau`, into `.lpm/`. The gate runs this step too.

@@ -4,7 +4,7 @@ local fs = require "@std/fs"
 local process = require "@lute/process"
 local RobloxTypes = require "./roblox-types"
 
-local CACHE = ".lute/roblox-types/" .. RobloxTypes.sha256 .. ".d.luau"
+local CACHE = `.lute/roblox-types/{RobloxTypes.version}-{RobloxTypes.sha256}.d.luau`
 local SOURCEMAP = ".lute/studio-sourcemap.json"
 
 local function checked(arguments: { string }): boolean
