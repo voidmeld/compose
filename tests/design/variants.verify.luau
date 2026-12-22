@@ -576,6 +576,66 @@ return {
 		expect(store.read()):toContain '"chalk"'
 		expect(Design.variants.parse(deltaSource).expect ~= nil):toBe(true)
 	end)
+
+	describe("store writes", function()
+		local function open(): (Design.LinkStore, { source: string, accepts: boolean, writes: { { string } } }, string)
+			local base = hall()
+			local baseSource = Design.emit(base, library)
+			local delta = {
+				source = Design.variants.emit(Design.variants.diff(base, base)),
+				accepts = true,
+				writes = {},
+			}
+			local store = Design.variants.store(function(): string
+				return baseSource
+			end, {
+				read = function(): string
+					return delta.source
+				end,
+				write = function(expected: string, generated: string): boolean
+					table.insert(delta.writes, { expected, generated })
+					if delta.accepts then
+						delta.source = generated
+					end
+					return delta.accepts
+				end,
+				watch = function(_changed: () -> ()): () -> ()
+					return function() end
+				end,
+			}, library)
+			return store, delta, Design.emit(northern(), library)
+		end
+
+		it("stores the difference between the base and the written design", function()
+			local store, delta, generated = open()
+			local unchanged = delta.source
+			expect(store.write(store.read(), generated)):toBe(true)
+			local difference = Design.variants.emit(Design.variants.diff(hall(), Design.parse(generated, library)))
+			expect(delta.writes):toEqual { { unchanged, difference } }
+			expect(store.read()):toBe(generated)
+		end)
+
+		it("refuses a write that did not start from the current design", function()
+			local store, delta, generated = open()
+			local opened = store.read()
+			expect(store.write("stale", generated)):toBe(false)
+			delta.source = Design.variants.emit(Design.variants.diff(hall(), northern()))
+			expect(store.write(opened, opened)):toBe(false)
+			expect(delta.writes):toEqual {}
+		end)
+
+		it("keeps the current design when the delta refuses the write", function()
+			local store, delta, generated = open()
+			local opened = store.read()
+			delta.accepts = false
+			expect(store.write(opened, generated)):toBe(false)
+			expect(#delta.writes):toBe(1)
+			expect(store.read()):toBe(opened)
+			delta.accepts = true
+			expect(store.write(opened, generated)):toBe(true)
+			expect(store.read()):toBe(generated)
+		end)
+	end)
 end)
 
 describe("Design enum conditions", function()
