@@ -3,7 +3,7 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
-## Unreleased
+## 0.9.1
 
 - A program that loads Compose no longer loads code for `Compose.version` and for the reduced-motion policy that it does not use. The policy code loads when `ComposeRoblox.createRuntime` receives `reducedMotion`. The modules that run at start-up are the same as in 0.8.12.
 - `Author.bake.registryModule` and the `into` rules of `Author.validate` take time in proportion to the number of entries. Both took quadratic time in a set of thousands of entries. Results and messages are the same.
