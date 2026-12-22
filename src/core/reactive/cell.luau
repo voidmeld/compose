@@ -118,8 +118,8 @@ local function coalesced(self: Node, incoming: unknown)
 	end
 end
 
-function CELL.set<T>(self: Value<T>, incoming: T)
-	local node: Node = self
+function CELL.set(self: Node, incoming: unknown)
+	local node = self
 	local current = node.value
 	if validationState.validating then
 		if Evaluation.call(same, current, incoming) then
@@ -274,8 +274,8 @@ EQUAL.__index = EQUAL
 EQUAL.version = 0
 EQUAL.state = Graph.CLEAN
 
-function EQUAL.set<T>(self: Value<T>, incoming: T)
-	local node: Node = self
+function EQUAL.set(self: Node, incoming: unknown)
+	local node = self
 	if Evaluation.call(compare, node.equals, node.value, incoming) then
 		if statsOn.enabled then
 			suppress(node)
@@ -317,34 +317,41 @@ local function establish(node: Node)
 	setmetatable(node, if node.equals ~= nil then EQUAL else CELL)
 end
 
-function LAZY.peek<T>(self: Types.Cache<T>): T
+function LAZY.peek(self: Node): unknown
 	establish(self)
 	return Nodes.readCached(self)
 end
 
-function LAZY.set<T>(self: Value<T>, incoming: T)
+function LAZY.set(self: Node, incoming: unknown)
 	establish(self)
-	self:set(incoming)
+	local set = if self.equals ~= nil then EQUAL.set else CELL.set
+	set(self, incoming)
 end
 
 Nodes.adopt(CELL)
 Nodes.adopt(EQUAL)
 Nodes.adopt(LAZY)
 
+local cellClass = Dynamic.class(CELL)
+local equalClass = Dynamic.class(EQUAL)
+local lazyClass = Dynamic.class(LAZY)
+
 type CellData<T> = { value: T, cache: { read value: T }?, equals: Equals<T>? }
+type LazyData<T> = { initial: () -> T, refresh: (Node) -> (), equals: Equals<T>?, cache: { read value: T }? }
 
 local function cell<T>(initial: T, equals: Equals<T>?): Value<T>
 	local node: CellData<T> = { value = initial, cache = nil }
 	node.cache = node
 	if equals ~= nil then
 		node.equals = equals
-		return setmetatable(node, EQUAL)
+		return setmetatable(node, equalClass)
 	end
-	return setmetatable(node, CELL)
+	return setmetatable(node, cellClass)
 end
 
 local function lazyCell<T>(initial: () -> T, equals: Equals<T>?): Value<T>
-	return setmetatable({ initial = initial, refresh = establish, equals = equals }, LAZY)
+	local node: LazyData<T> = { initial = initial, refresh = establish, equals = equals }
+	return setmetatable(node, lazyClass)
 end
 
 return {
@@ -352,6 +359,7 @@ return {
 	lazyCell = lazyCell,
 	isValue = Nodes.isNode,
 	asValue = Nodes.asValue,
+	nodeCell = Dynamic.nodeCell(cell),
 	defaultEquals = same,
 	compare = compare,
 }

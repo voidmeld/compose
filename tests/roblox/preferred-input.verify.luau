@@ -2,13 +2,12 @@
 
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
-local Emulator = require "../../test-scene/roblox"
 local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function serviceWith(preferred: string): (Emulator.Emulator, Emulator.Instance)
+local function serviceWith(preferred: string): (Support.Emulator, Support.Instance)
 	Compose.__resetForTests()
 	ComposeRoblox.__resetForTests()
 	local emulator = Support.emulator()

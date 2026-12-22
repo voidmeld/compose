@@ -123,14 +123,13 @@ export type Reactor = {
 	abandoned: boolean,
 }
 
-export type Node = NodeData<unknown> & { read peek: (<S>(Cache<S>) -> S)? }
-
-export type NodeData<T> = {
+export type Node = {
+	read peek: (<S>(Cache<S>) -> S)?,
 	kind: number?,
 	[number]: Node?,
 	version: number?,
 	value: unknown,
-	cache: { read value: T }?,
+	cache: { read value: unknown }?,
 	first: Node?,
 	refresh: ((Node) -> ())?,
 	body: ((use: Use) -> ...unknown)?,
@@ -175,6 +174,18 @@ export type NodeData<T> = {
 	edges: { [number]: Node? }?,
 	inherited: Owner?,
 	child: Owner?,
+}
+
+export type Mapping = { source: Node & ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
+
+export type Class = {
+	read __index: {
+		read coalescing: number?,
+		read peek: <S>(self: Cache<S>) -> S,
+		read set: <S>(self: Value<S>, value: S) -> (),
+		read update: <S>(self: Value<S>, change: (previous: S) -> S) -> (),
+		read dispose: <S>(self: Value<S>) -> (),
+	},
 }
 
 export type InspectOptions = {

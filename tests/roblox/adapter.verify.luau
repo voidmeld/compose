@@ -83,7 +83,7 @@ describe("nodes parented across owners", function()
 end)
 
 type World = {
-	emulator: Emulator.Emulator,
+	emulator: Support.Emulator,
 	runtime: Compose.Runtime,
 	create: (kind: string) -> Compose.Constructor,
 	root: Compose.Node,

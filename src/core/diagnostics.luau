@@ -52,7 +52,7 @@ local function format(code: string, summary: string, fields: Fields?): string
 	return table.concat(lines, "\n")
 end
 
-local function raise<R...>(code: string, summary: string, fields: Fields?, level: number?): R...
+local function raise<Code, R...>(code: Code & string, summary: string, fields: Fields?, level: number?): R...
 	error(format(code, summary, fields), if level ~= nil then level else 0)
 end
 

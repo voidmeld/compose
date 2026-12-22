@@ -1,11 +1,13 @@
 --!strict
 --!native
 
+local Dynamic = require "../dynamic"
 local Evaluation = require "./evaluation"
 local stats = Evaluation.stats
 local evaluationCache = Evaluation.cache
 local Types = require "./types"
 local statsOn = stats.state
+local attempt = Dynamic.attempt
 local runningThread = coroutine.running
 
 type Node = Types.Node
@@ -478,11 +480,11 @@ local function runNow(node: Node)
 		elseif node.subject ~= nil then
 			ok, failure = pcall(listener, value, node)
 		else
-			ok, failure = pcall(listener, value)
+			ok, failure = attempt(listener, value)
 		end
 	else
 		consumer, at, reads = Evaluation.snapshot()
-		ok, failure = pcall(run, node)
+		ok, failure = attempt(run, node)
 	end
 	if not ok and not direct then
 		Evaluation.leave(consumer, at, reads)

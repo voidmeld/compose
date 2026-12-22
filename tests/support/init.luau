@@ -7,6 +7,8 @@ local Records = require "../tools/lib/records"
 local ReactiveNodes = require "../src/core/reactive/node"
 local Dynamic = require "../src/core/dynamic"
 
+export type Instance = VerifyRoblox.Instance
+export type Emulator = RobloxEmulator.Emulator<Instance, VerifyRoblox.Environment>
 export type World = {
 	host: TestScene.TestScene,
 	runtime: Compose.Runtime,
@@ -44,7 +46,7 @@ local function owned<T>(body: () -> T): (T, Compose.Owner)
 	return result, owner
 end
 
-local function emulator(options: VerifyRoblox.EnvironmentOptions?): RobloxEmulator.Emulator
+local function emulator(options: VerifyRoblox.EnvironmentOptions?): Emulator
 	local environment = VerifyRoblox.testEnvironment(options)
 	return RobloxEmulator.create(environment, VerifyRoblox.environmentEngine(environment))
 end
@@ -54,7 +56,7 @@ local function node(value: unknown): Compose.Node
 	return value
 end
 
-local function instance(value: unknown): RobloxEmulator.Instance
+local function instance(value: unknown): Instance
 	return VerifyRoblox.assertInstance(value)
 end
 

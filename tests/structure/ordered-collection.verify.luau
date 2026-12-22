@@ -230,7 +230,7 @@ describe("OrderedCollection recycle", function()
 						return value
 					end) { itemSize = 10 },
 					overscan = 0,
-					recycle = function(value, _placement, key)
+					recycle = function(value, _placement, key: Compose.ReadOnlyValue<string>)
 						Compose.cleanup(function()
 							table.insert(released, key:peek())
 						end)

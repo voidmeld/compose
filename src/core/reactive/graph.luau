@@ -42,13 +42,11 @@ local function adopt(class: {})
 	classes[class] = Dynamic.read(class, "peek") ~= nil
 end
 
-local function classify(node: Node, class: {})
-	setmetatable(node, class)
-end
+local classify = Dynamic.classify(function(node: {}, class: {})
+	return setmetatable(node, class)
+end)
 
-local function nodeOf<T>(value: Types.Cache<T>): Node
-	return value
-end
+local nodeOf: <T>(value: Types.Cache<T>) -> Node = Dynamic.node
 
 local function uninitialized(): never
 	return error("Compose value has not initialized", 0)
@@ -638,7 +636,7 @@ local function markRouterClean()
 	dirtyRouters -= 1
 end
 
-local function use<T>(value: Types.ReadOnlyValue<T>): T
+local function useNode<T>(value: Types.ReadOnlyValue<T> & Node): T
 	local frame = evaluationCache.frame
 	local consumer = if frame ~= nil then frame.consumer else nil
 	if consumer ~= nil and frame ~= nil and evaluationCache.thread == runningThread() then
@@ -687,14 +685,14 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 		consumer = if frame ~= nil then frame.consumer else nil
 	end
 	if frame == nil then
-		if type(value) ~= "table" or nodeOf(value).version == nil then
+		if type(value) ~= "table" or value.version == nil then
 			return notANode("use", value)
 		end
 		noEvaluation()
 		return Nodes.readCached(value)
 	end
 	if consumer == nil then
-		if type(value) ~= "table" or nodeOf(value).version == nil then
+		if type(value) ~= "table" or value.version == nil then
 			return notANode("use", value)
 		end
 		noEvaluation()
@@ -736,11 +734,10 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 			currentConsumer.depCount = following
 			local edge = subscribe(node, currentConsumer)
 			if edge ~= nil then
-				local edges = currentConsumer.edges
-				if edges == nil then
-					local fresh: { [number]: Node? } = {}
-					edges = fresh
-					currentConsumer.edges = fresh
+				local held = currentConsumer.edges
+				local edges: { [number]: Node? } = if held ~= nil then held else {}
+				if held == nil then
+					currentConsumer.edges = edges
 				end
 				edges[following] = edge
 			end
@@ -761,11 +758,10 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 			currentConsumer[1] = node
 			local edge = subscribe(node, currentConsumer)
 			if edge ~= nil then
-				local edges = currentConsumer.edges
-				if edges == nil then
-					local fresh: { [number]: Node? } = {}
-					edges = fresh
-					currentConsumer.edges = fresh
+				local held = currentConsumer.edges
+				local edges: { [number]: Node? } = if held ~= nil then held else {}
+				if held == nil then
+					currentConsumer.edges = edges
 				end
 				edges[1] = edge
 			end
@@ -779,11 +775,10 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 			currentConsumer.depCount = 2
 			local edge = subscribe(node, currentConsumer)
 			if edge ~= nil then
-				local edges = currentConsumer.edges
-				if edges == nil then
-					local fresh: { [number]: Node? } = {}
-					edges = fresh
-					currentConsumer.edges = fresh
+				local held = currentConsumer.edges
+				local edges: { [number]: Node? } = if held ~= nil then held else {}
+				if held == nil then
+					currentConsumer.edges = edges
 				end
 				edges[2] = edge
 			end
@@ -811,6 +806,8 @@ local function use<T>(value: Types.ReadOnlyValue<T>): T
 	end
 	return cached.value
 end
+
+local use = Dynamic.use(useNode)
 
 local function dependenciesMoved(consumer: Node): boolean
 	local deps = consumer.deps
@@ -861,8 +858,8 @@ local function runFastFormula(
 	local function fastUse<T>(value: Types.ReadOnlyValue<T>): T
 		if active then
 			local following = fastReads + 1
-			if deps[following] == value then
-				local node: Node = value
+			local node = deps[following]
+			if node ~= nil and node == value then
 				local ver = node.version
 				if ver ~= nil and ver >= 0 and dirtyRouters == 0 then
 					fastReads = following
@@ -1543,7 +1540,7 @@ local function unlisten(edge: Node)
 	end
 end
 
-local function listen(reactor: Types.Reactor, producer: Node, listener: (unknown) -> ()): Dispose
+local function listen(reactor: Types.Reactor, producer: Node, listener: (unknown, Node?) -> ()): Dispose
 	local edge = makeListener(reactor, producer)
 	edge.listener = listener
 	startListener(edge)

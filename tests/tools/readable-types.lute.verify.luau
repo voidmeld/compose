@@ -218,7 +218,7 @@ local function supplied(
 	heartbeat: EmittingSignal,
 	propertyChanged: (unknown, string) -> Roblox.Signal<()>
 ): Roblox.Engine
-	local engine = {
+	local engine: Roblox.Engine = {
 		new = new,
 		heartbeat = heartbeat,
 		propertyChanged = propertyChanged,

@@ -74,13 +74,12 @@ local function library(base: Types.Library, resolve: Resolve): Types.Library
 		local build = kind.build
 		local wrapped = table.clone(kind)
 		wrapped.build = function(props: { [string]: Types.Resolved }, children: { unknown }, label: string): unknown
-			local resolved = props
+			local changed: { [string]: Types.Resolved }? = nil
 			for field, property in props do
 				local id = semanticId(property.literal)
 				if id then
-					if resolved == props then
-						resolved = table.clone(props)
-					end
+					local resolved: { [string]: Types.Resolved } = changed or table.clone(props)
+					changed = resolved
 					local value = resolve(id, field)
 					if value == nil then
 						resolved[field] = nil
@@ -91,7 +90,7 @@ local function library(base: Types.Library, resolve: Resolve): Types.Library
 					end
 				end
 			end
-			return build(resolved, children, label)
+			return build(changed or props, children, label)
 		end
 		kinds[name] = wrapped
 	end

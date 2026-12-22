@@ -79,6 +79,8 @@ export type Constructor =
 	((props: ConstructorProps, label: string?) -> Node)
 	& ((label: string) -> (props: unknown) -> Node)
 
+type Adopt = <T>(node: T & Node) -> T
+
 export type Runtime = {
 	host: Host.Host,
 	create: (kind: string) -> Constructor,
@@ -90,7 +92,7 @@ export type Runtime = {
 
 	connect: <Args...>(node: Node, event: string, handler: (Args...) -> ()) -> () -> (),
 
-	adopt: <T>(node: T & Node) -> T,
+	adopt: Adopt,
 	borrow: (node: Node) -> Node,
 
 	motion: <T>(codec: CoreTypes.Codec<T>) -> CoreTypes.Motion<T>,
@@ -573,7 +575,7 @@ local function createRuntime(host: Host.Host): Runtime
 		return loaded.connect(host, requireOwner, node, event, handler)
 	end
 
-	local adopt: index<Runtime, "adopt"> = function<T>(node: T & Node): T
+	local adopt: Adopt = function(node)
 		local loaded = extensionsModule or require "@self/extensions"
 		extensionsModule = loaded
 		return loaded.adopt(host, requireOwner, destroyOwnedNode, inspector, node)

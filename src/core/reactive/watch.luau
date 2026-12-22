@@ -217,14 +217,14 @@ end
 GUARDED.runIn = GUARDED.run
 
 local function begin(reactor: Reactor, body: Body, class: {}, label: string?, scope: Types.Owner?): Node
-	local node: Node = {
+	local fresh: { reactor: Reactor, effect: Body, inherited: Types.Owner? } = {
 		reactor = reactor,
 		effect = body,
 	}
 	if scope ~= nil then
-		node.inherited = scope
+		fresh.inherited = scope
 	end
-	Nodes.classify(node, class)
+	local node = Nodes.classify(fresh, class)
 	if statsOn.enabled then
 		statsOn.recorder.born(node, label)
 	end

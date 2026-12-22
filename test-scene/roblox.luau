@@ -117,14 +117,24 @@ export type Environment = {
 	liveConnections: () -> number,
 }
 
-export type Emulator = {
+export type Engine = {
+	read new: index<ComposeRoblox.Engine, "new">,
+	read heartbeat: index<ComposeRoblox.Engine, "heartbeat">,
+	read clock: index<ComposeRoblox.Engine, "clock">,
+	read typeName: index<ComposeRoblox.Engine, "typeName">,
+	read destroy: index<ComposeRoblox.Engine, "destroy">,
+	read propertyChanged: index<ComposeRoblox.Engine, "propertyChanged">,
+	read datatypes: index<ComposeRoblox.Engine, "datatypes">,
+}
+
+export type Emulator<I = Instance, E = Environment> = {
 	engine: ComposeRoblox.Engine,
 	adapter: Compose.Host,
 	render: Compose.Renderer,
-	environment: Environment,
-	root: Instance,
+	read environment: E,
+	read root: I,
 
-	createInstance: (className: string, props: { [unknown]: unknown }?) -> Instance,
+	read createInstance: (className: string, props: { [unknown]: unknown }?) -> I,
 
 	log: () -> { LogEntry },
 	clearLog: () -> (),
@@ -133,7 +143,26 @@ export type Emulator = {
 	clearFailures: () -> (),
 }
 
-local function create(environment: Environment, engine: ComposeRoblox.Engine): Emulator
+local function identity<T>(value: T): T
+	return value
+end
+
+local views: { [string]: (engine: Engine) -> ComposeRoblox.Engine } = {}
+setmetatable(views, {
+	__index = function()
+		return identity
+	end,
+})
+local complete = views.engine
+
+local function create<I, E>(
+	environment: E & {
+		read root: I,
+		read createInstance: (className: string, props: { [unknown]: unknown }?) -> I,
+	},
+	source: Engine
+): Emulator<I, E>
+	local engine = complete(source)
 	local failures: { [string]: number } = {}
 	local log: { LogEntry } = {}
 
@@ -245,7 +274,7 @@ local function create(environment: Environment, engine: ComposeRoblox.Engine): E
 		typeNameOf = adapter.typeNameOf,
 	}
 
-	local function createInstance(className: string, props: { [unknown]: unknown }?): Instance
+	local function createInstance(className: string, props: { [unknown]: unknown }?): I
 		local object = environment.createInstance(className)
 		if props == nil then
 			return object
@@ -258,7 +287,7 @@ local function create(environment: Environment, engine: ComposeRoblox.Engine): E
 		end
 		table.sort(keys)
 		for _, key in keys do
-			object[key] = props[key]
+			Dynamic.write(object, key, props[key])
 		end
 		for index = 1, #props do
 			Dynamic.write(props[index], "Parent", object)

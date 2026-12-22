@@ -9,13 +9,7 @@ local function diagnostics(): typeof(require "../diagnostics")
 	return loaded
 end
 local Host = require "../host"
-
-type OwnerNode = {
-	nodeToken: number?,
-	head: OwnerNode?,
-	following: OwnerNode?,
-	read [number]: unknown,
-}
+local Owners = require "./types"
 
 type Node = Host.Node
 
@@ -62,7 +56,7 @@ local function markOwned(node: Node, token: number)
 	custody[node] = token
 end
 
-local function belongsTo(node: Node, owner: OwnerNode): boolean
+local function belongsTo<R>(node: Node, owner: Owners.Owner<R>): boolean
 	local known = custody[node]
 	if type(known) == "table" or type(known) == "userdata" then
 		for index = 1, #owner do
@@ -104,7 +98,11 @@ local function isOwnedDestructible(node: Node, token: number?): boolean?
 	return false
 end
 
-local function foreignLeaves<R>(children: { [number]: Host.Child? }, first: number, owner: OwnerNode): { [unknown]: true }?
+local function foreignLeaves<R>(
+	children: { [number]: Host.Child? },
+	first: number,
+	owner: Owners.Owner<R>
+): { [unknown]: true }?
 	local pending = 0
 	for index = first, #children do
 		local child = children[index]

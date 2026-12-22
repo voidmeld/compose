@@ -41,7 +41,7 @@ type BranchPlain = {
 }
 type WindowState = {
 	dispose: () -> (),
-	viewport: Core.Value<{ offset: number, size: number }>,
+	viewport: Core.Value<Core.OrderedCollectionViewport>,
 	tick: number,
 	runtime: Core.Runtime,
 }
@@ -418,7 +418,8 @@ local windowScroll: Workload = {
 					list[index] = { id = index }
 				end
 				local items = Compose.cell(list)
-				local viewport = Compose.cell { offset = 0, size = WINDOW_SIZE }
+				local start: Core.OrderedCollectionViewport = { offset = 0, size = WINDOW_SIZE }
+				local viewport = Compose.cell(start)
 				local layout: Core.OrderedCollectionLayout = { itemSize = WINDOW_ITEM }
 				local dispose = context.extras.runtime.mount(function()
 					return Host.Frame {

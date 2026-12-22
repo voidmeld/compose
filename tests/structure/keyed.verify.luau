@@ -531,7 +531,7 @@ describe("keyed", function()
 						use(trigger)
 						return items("menu", "inline", "segmented")
 					end,
-					render = function(value)
+					render = function(value: Compose.ReadOnlyValue<Item>)
 						local id = value:peek().id
 						Compose.cleanup(function()
 							disposed += 1

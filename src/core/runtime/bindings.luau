@@ -10,7 +10,7 @@ local cellModule = require "../reactive/cell"
 local statsOn = require("../reactive/evaluation").stats.state
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
-type Mapping = { source: Types.ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
+type Mapping = Types.Mapping
 local mapped: { [unknown]: Mapping } = {}
 local applying: { key: string? } = { key = nil }
 local UNWRITTEN: unknown = newproxy(false)
