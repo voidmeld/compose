@@ -6,66 +6,46 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
+local function mountLabels(world: Support.World, count: number, textFor: (number) -> unknown): (() -> (), Compose.Node)
+	local Label = world.create "Label"
+	return world.runtime.mount(function()
+		local children = table.create(count)
+		for index = 1, count do
+			children[index] = Label { Text = textFor(index) }
+		end
+		return (world.create "Frame")(children)
+	end, world.root)
+end
+
 describe("fused terminal bindings", function()
 	it("stops adding queue entries once a source is wide enough to fuse", function()
-		local world = Support.world()
-		local tint = Compose.cell(0)
-		local Label = world.create "Label"
-
-		local function mountMany(count: number)
-			return world.runtime.mount(function()
-				local children = table.create(count)
-				for index = 1, count do
-					children[index] = Label {
-						Text = function(use)
-							return tostring(use(tint)) .. index
-						end,
-					}
+		local world, tint = Support.world(), Compose.cell(0)
+		local function measure(count: number, nextValue: number): number
+			local dispose = mountLabels(world, count, function(index)
+				return function(use: Compose.Use)
+					return tostring(use(tint)) .. index
 				end
-				return (world.create "Frame")(children)
-			end, world.root)
+			end)
+			local entries = 0
+			world.batch(function()
+				tint:set(nextValue)
+				entries = world.pending()
+			end)
+			world.settle()
+			dispose()
+			return entries
 		end
-
-		local narrow = mountMany(20)
-		local narrowEntries = 0
-		world.batch(function()
-			tint:set(1)
-			narrowEntries = world.pending()
-		end)
-		world.settle()
-		narrow()
-
-		local wide = mountMany(200)
-		local wideEntries = 0
-		world.batch(function()
-			tint:set(2)
-			wideEntries = world.pending()
-		end)
-		world.settle()
-		wide()
-
-		expect(wideEntries <= narrowEntries):toBe(true)
-		expect(wideEntries < 20):toBe(true)
-		expect(narrowEntries < 20):toBe(true)
+		local narrowEntries, wideEntries = measure(20, 1), measure(200, 2)
+		expect({ wideEntries <= narrowEntries, wideEntries < 20, narrowEntries < 20 }):toEqual { true, true, true }
 	end)
 
 	it("writes every fused binding", function()
-		local world = Support.world()
-		local tint = Compose.cell(0)
-		local Label = world.create "Label"
-
-		local dispose, root = world.runtime.mount(function()
-			local children = table.create(10)
-			for index = 1, 10 do
-				children[index] = Label {
-					Text = function(use)
-						return ("%d-%d"):format(use(tint), index)
-					end,
-				}
+		local world, tint = Support.world(), Compose.cell(0)
+		local dispose, root = mountLabels(world, 10, function(index)
+			return function(use: Compose.Use)
+				return ("%d-%d"):format(use(tint), index)
 			end
-			return (world.create "Frame")(children)
-		end, world.root)
-
+		end)
 		tint:set(7)
 		world.settle()
 		local children = world.host.childrenOf(root)
@@ -76,24 +56,13 @@ describe("fused terminal bindings", function()
 	end)
 
 	it("keeps batch atomicity: nothing runs until the batch closes", function()
-		local world = Support.world()
-		local tint = Compose.cell(0)
-		local runs = 0
-		local Label = world.create "Label"
-
-		local dispose = world.runtime.mount(function()
-			local children = table.create(5)
-			for index = 1, 5 do
-				children[index] = Label {
-					Text = function(use)
-						runs += 1
-						return tostring(use(tint)) .. index
-					end,
-				}
+		local world, tint, runs = Support.world(), Compose.cell(0), 0
+		local dispose = mountLabels(world, 5, function(index)
+			return function(use: Compose.Use)
+				runs += 1
+				return tostring(use(tint)) .. index
 			end
-			return (world.create "Frame")(children)
-		end, world.root)
-
+		end)
 		runs = 0
 		world.batch(function()
 			tint:set(1)
@@ -107,24 +76,13 @@ describe("fused terminal bindings", function()
 	end)
 
 	it("suppresses an equal write, as it always did", function()
-		local world = Support.world()
-		local tint = Compose.cell(1)
-		local runs = 0
-		local Label = world.create "Label"
-
-		local dispose = world.runtime.mount(function()
-			local children = table.create(5)
-			for index = 1, 5 do
-				children[index] = Label {
-					Text = function(use)
-						runs += 1
-						return tostring(use(tint))
-					end,
-				}
+		local world, tint, runs = Support.world(), Compose.cell(1), 0
+		local dispose = mountLabels(world, 5, function()
+			return function(use: Compose.Use)
+				runs += 1
+				return tostring(use(tint))
 			end
-			return (world.create "Frame")(children)
-		end, world.root)
-
+		end)
 		runs = 0
 		tint:set(1)
 		world.settle()
@@ -133,37 +91,26 @@ describe("fused terminal bindings", function()
 	end)
 
 	it("contains one member's failure: its siblings still run", function()
-		local world = Support.world()
-		local tint = Compose.cell(0)
-		local ran = 0
+		local world, tint, ran = Support.world(), Compose.cell(0), 0
 		local Label = world.create "Label"
-
+		local function good(use: Compose.Use)
+			ran += 1
+			return tostring(use(tint))
+		end
 		local dispose = world.runtime.mount(function()
 			return (world.create "Frame") {
+				Label { Text = good },
 				Label {
 					Text = function(use)
-						ran += 1
-						return tostring(use(tint))
-					end,
-				},
-				Label {
-					Text = function(use)
-						local value = use(tint)
-						if value > 0 then
+						if use(tint) > 0 then
 							error "this member is broken"
 						end
 						return "0"
 					end,
 				},
-				Label {
-					Text = function(use)
-						ran += 1
-						return tostring(use(tint))
-					end,
-				},
+				Label { Text = good },
 			}
 		end, world.root)
-
 		ran = 0
 		pcall(function()
 			tint:set(1)
@@ -175,14 +122,10 @@ describe("fused terminal bindings", function()
 
 	it("evicts a member whose dependency set grows, and keeps it working", function()
 		local world = Support.world()
-		local first = Compose.cell(1)
-		local second = Compose.cell(10)
-		local widen = Compose.cell(false)
-		local Label = world.create "Label"
-
+		local first, second, widen = Compose.cell(1), Compose.cell(10), Compose.cell(false)
 		local dispose, root = world.runtime.mount(function()
 			return (world.create "Frame") {
-				Label {
+				(world.create "Label") {
 					Text = function(use: Compose.Use)
 						if use(widen) then
 							return ("%d+%d"):format(use(first), use(second))
@@ -193,133 +136,90 @@ describe("fused terminal bindings", function()
 			}
 		end, world.root)
 		local node = world.host.childrenOf(root)[1]
-
 		widen:set(true)
 		world.settle()
 		expect(world.host.propertyOf(node, "Text")):toBe "1+10"
-
 		second:set(20)
 		world.settle()
 		expect(world.host.propertyOf(node, "Text")):toBe "1+20"
 		first:set(2)
 		world.settle()
 		expect(world.host.propertyOf(node, "Text")):toBe "2+20"
-
 		dispose()
 	end)
 
 	it("releases exactly what a disposed binding held", function()
-		local world = Support.world()
-		local tint = Compose.cell(0)
-		local runs = 0
-		local Label = world.create "Label"
-
-		local outer = world.runtime.mount(function()
-			return Label {
-				Text = function(use)
-					runs += 1
-					return tostring(use(tint))
-				end,
-			}
-		end, world.root)
-		local inner = world.runtime.mount(function()
-			return Label {
-				Text = function(use)
-					runs += 1
-					return tostring(use(tint))
-				end,
-			}
-		end, world.root)
-
+		local world, tint, runs = Support.world(), Compose.cell(0), 0
+		local function mountOne()
+			return world.runtime.mount(function()
+				return (world.create "Label") {
+					Text = function(use)
+						runs += 1
+						return tostring(use(tint))
+					end,
+				}
+			end, world.root)
+		end
+		local outer, inner = mountOne(), mountOne()
 		outer()
 		runs = 0
 		tint:set(1)
 		world.settle()
 		expect(runs):toBe(1)
-
 		inner()
 		runs = 0
 		tint:set(2)
 		world.settle()
-		expect(runs):toBe(0)
-		expect(world.host.liveNodes()):toBe(1)
+		expect({ runs, world.host.liveNodes() }):toEqual { 0, 1 }
 	end)
 
 	it("does not fuse across two runtimes", function()
-		local first = Support.world()
-		local second = Support.world()
-		local shared = Compose.cell(0)
-
-		local disposeFirst = first.runtime.mount(function()
-			return (first.create "Label") {
-				Text = function(use)
-					return tostring(use(shared))
-				end,
-			}
-		end, first.root)
-		local disposeSecond = second.runtime.mount(function()
-			return (second.create "Label") {
-				Text = function(use)
-					return tostring(use(shared))
-				end,
-			}
-		end, second.root)
-
+		local first, second, shared = Support.world(), Support.world(), Compose.cell(0)
+		local function mountOn(w: Support.World)
+			return w.runtime.mount(function()
+				return (w.create "Label") {
+					Text = function(use)
+						return tostring(use(shared))
+					end,
+				}
+			end, w.root)
+		end
+		local disposeFirst, disposeSecond = mountOn(first), mountOn(second)
 		first.batch(function()
 			shared:set(1)
 			expect(first.pending()):toBe(1)
 		end)
 		first.settle()
 		second.settle()
-
 		disposeFirst()
 		disposeSecond()
 	end)
 
 	it("keeps the profiler counting every member's run", function()
-		local world = Support.world()
-		local tint = Compose.cell(0)
-		local Label = world.create "Label"
-
-		local dispose = world.runtime.mount(function()
-			local children = table.create(6)
-			for index = 1, 6 do
-				children[index] = Label {
-					Text = function(use)
-						return tostring(use(tint)) .. index
-					end,
-				}
+		local world, tint = Support.world(), Compose.cell(0)
+		local dispose = mountLabels(world, 6, function(index)
+			return function(use: Compose.Use)
+				return tostring(use(tint)) .. index
 			end
-			return (world.create "Frame")(children)
-		end, world.root)
-
-		local session = Compose.profile
+		end)
 		local clock = 0
-		session.start(function(): number
+		Compose.profile.start(function(): number
 			clock += 1
 			return clock
 		end)
 		tint:set(1)
 		world.settle()
-		local snapshot = session.data(session.stop())
-		expect(snapshot.totals.runs >= 6):toBe(true)
+		expect(Compose.profile.data(Compose.profile.stop()).totals.runs >= 6):toBe(true)
 		dispose()
 	end)
 end)
 
 describe("direct binding sinks", function()
 	it("queues one sink for a wide direct fan-out", function()
-		local world = Support.world()
-		local tint = Compose.cell "0"
-		local Label = world.create "Label"
-		local dispose, root = world.runtime.mount(function()
-			local children = table.create(200)
-			for index = 1, 200 do
-				children[index] = Label { Text = tint }
-			end
-			return (world.create "Frame")(children)
-		end, world.root)
-
+		local world, tint = Support.world(), Compose.cell "0"
+		local dispose, root = mountLabels(world, 200, function()
+			return tint
+		end)
 		world.batch(function()
 			tint:set "1"
 			expect(world.pending()):toBe(1)
@@ -332,15 +232,13 @@ describe("direct binding sinks", function()
 	end)
 
 	it("lets an unchanged formula stop before its direct bindings", function()
-		local world = Support.world()
-		local source = Compose.cell(0)
+		local world, source = Support.world(), Compose.cell(0)
 		local parity = Compose.formula(function(use)
 			return use(source) % 2
 		end)
 		local dispose = world.runtime.mount(function()
 			return (world.create "Label") { Text = parity }
 		end, world.root)
-
 		world.host.resetCounts()
 		source:set(2)
 		world.settle()
@@ -355,14 +253,11 @@ end)
 describe("grouped terminal watches", function()
 	it("runs the rest of a group when its leader is disposed before the drain", function()
 		local reactor = Compose.reactor.create()
-		local root = Compose.createOwner(reactor)
-		local source = Compose.cell(0)
-		local seen: { number } = {}
-		local owners: { Compose.Owner } = {}
+		local root, source = Compose.createOwner(reactor), Compose.cell(0)
+		local seen: { number }, owners: { Compose.Owner } = {}, {}
 		for index = 1, 5 do
 			local owner = Compose.owner.createChild(root)
-			owners[index] = owner
-			seen[index] = -1
+			owners[index], seen[index] = owner, -1
 			Compose.owner.watchTerminal(owner, function(use: Compose.Use)
 				seen[index] = use(source)
 			end)
@@ -371,10 +266,7 @@ describe("grouped terminal watches", function()
 			source:set(1)
 			Compose.owner.dispose(owners[1])
 		end)
-		expect(seen[1]):toBe(0)
-		for index = 2, 5 do
-			expect(seen[index]):toBe(1)
-		end
+		expect(seen):toEqual { 0, 1, 1, 1, 1 }
 		Compose.owner.dispose(root)
 	end)
 end)
@@ -382,8 +274,7 @@ end)
 describe("listeners of a disposed formula", function()
 	it("stay quiet when an earlier run in the same drain disposes their owner", function()
 		local reactor = Compose.reactor.create()
-		local root = Compose.createOwner(reactor)
-		local source = Compose.cell(0)
+		local root, source = Compose.createOwner(reactor), Compose.cell(0)
 		local panel = Compose.owner.createChild(root)
 		local doubled = Compose.withOwner(panel, function()
 			return Compose.formula(function(use: Compose.Use): number

@@ -8,6 +8,192 @@ local Support = require "./editor-support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
+local Doc = Design.document
+
+type World = typeof(Support.world())
+
+local function expectClean(w: World, objects: boolean?)
+	if objects then
+		expect(w.env.liveObjects()):toBe(w.objectsBefore)
+	end
+	expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+end
+
+local function finish(w: World, editor: DesignEditor.Editor?, connections: boolean?, objects: boolean?)
+	if editor then
+		editor.dispose()
+		w.settle()
+	end
+	if connections or objects then
+		expectClean(w, objects)
+	end
+	w.close()
+end
+
+local function roundTrip(document: Design.Document, library: Design.Library): string
+	local source = Design.emit(document, library)
+	expect(Design.emit(Design.parse(source, library), library)):toBe(source)
+	return source
+end
+
+local function setProps(
+	document: Design.Document,
+	library: Design.Library,
+	id: string,
+	props: { [string]: Design.Value }
+): Design.Document
+	for key, prop in props do
+		document = Doc.change(document, library, id, key, prop)
+	end
+	return document
+end
+
+local function setLiterals(
+	document: Design.Document,
+	library: Design.Library,
+	id: string,
+	literals: { [string]: Design.Literal }
+): Design.Document
+	for key, value in literals do
+		document = Doc.change(document, library, id, key, { literal = value })
+	end
+	return document
+end
+
+local function sessionLiterals(session: Design.Session, literals: { [string]: Design.Literal })
+	for key, value in literals do
+		session.change(key, { literal = value })
+	end
+end
+
+local function insertOn(session: Design.Session, parent: string, kind: string): string
+	session.select(parent)
+	expect(session.insert(kind)):toBe(true)
+	return assert(session.selected:peek())
+end
+
+local function makeRowsKind(w: World, size: unknown?): Design.Kind
+	return {
+		fields = {},
+		children = "template",
+		call = "UI.Rows",
+		source = "from",
+		key = "key",
+		template = "render",
+		build = function(props: { [string]: Design.Resolved }, _children: { unknown }, name: string): unknown
+			local key, render = assert(props.from.key), assert(props.render.template)
+			return w.runtime.create "Frame" {
+				Name = name,
+				Size = size,
+				Compose.keyed {
+					from = assert(props.from.rows),
+					key = function(row: Design.Row): Design.Literal
+						return assert(row[key])
+					end,
+					render = function(row: Compose.ReadOnlyValue<Design.Row>): Compose.Node
+						return Support.node(render(row))
+					end,
+				},
+			}
+		end,
+	}
+end
+
+local function makeLink(initial: string, allowWrite: boolean?, onWrite: ((string, string) -> ())?)
+	local source = initial
+	local notify: (() -> ())? = nil
+	local writes, stops = 0, 0
+	local store: Design.LinkStore = {
+		read = function(): string
+			return source
+		end,
+		write = function(expected: string, generated: string): boolean
+			writes += 1
+			if onWrite then
+				onWrite(expected, generated)
+			end
+			if allowWrite == false or source ~= expected then
+				return false
+			end
+			source = generated
+			return true
+		end,
+		watch = function(changed: () -> ()): () -> ()
+			notify = changed
+			return function()
+				stops += 1
+				notify = nil
+			end
+		end,
+	}
+	return {
+		store = store,
+		source = function(): string
+			return source
+		end,
+		set = function(value: string, trigger: boolean?)
+			source = value
+			if trigger then
+				assert(notify)()
+			end
+		end,
+		writes = function(): number
+			return writes
+		end,
+		stops = function(): number
+			return stops
+		end,
+	}
+end
+
+local function editBox(w: World, container: unknown, key: string, text: string, enter: boolean?)
+	local box = assert(w.find(container, key):FindFirstChildWhichIsA("TextBox", true))
+	box.Text = text
+	if enter ~= nil then
+		w.fire(box, "FocusLost", enter)
+	else
+		w.fire(box, "FocusLost")
+	end
+	w.settle()
+end
+
+local function centerOf(w: World, node: unknown): (number, number)
+	local at, size = w.point(node, "AbsolutePosition"), w.point(node, "AbsoluteSize")
+	return at.X + size.X / 2, at.Y + size.Y / 2
+end
+
+local function drag(w: World, target: unknown, x0: number, y0: number, steps: { { number } }, button: string?)
+	local kind = button or "MouseButton1"
+	w.fire(target, "InputBegan", w.pointer(kind, x0, y0))
+	local lastX, lastY = x0, y0
+	for _, step in steps do
+		lastX, lastY = step[1], step[2]
+		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", lastX, lastY))
+	end
+	w.fire(w.input, "InputEnded", w.pointer(kind, lastX, lastY))
+end
+
+local function projectTip(
+	w: World,
+	scene: { read world: unknown, read camera: unknown, read viewport: unknown },
+	name: string
+): (number, number)
+	local position = w.read(w.read(w.find(scene.world, name), "CFrame"), "Position")
+	local projected = w.environment.invoke(w.read(scene.camera, "CFrame"), "PointToObjectSpace", position)
+	local at, size = w.point(scene.viewport, "AbsolutePosition"), w.point(scene.viewport, "AbsoluteSize")
+	local tanY = math.tan(math.rad(w.number(scene.camera, "FieldOfView")) / 2)
+	local tanX = tanY * size.X / size.Y
+	local z = -w.number(projected, "Z")
+	return at.X + (w.number(projected, "X") / z / tanX + 1) * size.X / 2,
+		at.Y + (1 - w.number(projected, "Y") / z / tanY) * size.Y / 2
+end
+
+local function setupMesh(w: World, onApply: ((unknown, unknown) -> ())?, onLoad: ((string) -> unknown)?)
+	w.env.fake("MeshPart.ApplyMesh", onApply or function(_object: unknown, _source: unknown) end)
+	w.environment.values.mesh = onLoad or function(_uri: string): unknown
+		return w.env.createInstance "MeshPart"
+	end
+end
 
 describe("host-neutral design editor", function()
 	it("mounts value input samples as static props in UI and 3D previews", function()
@@ -38,18 +224,19 @@ describe("host-neutral design editor", function()
 					end,
 				}
 				local library = Design.extend(w.library, { kinds = { Static = kind } })
-				local value =
-					Design.document.setContract(Design.document.new("StaticSample", library, "Static"), library, {
-						inputs = {
-							{ id = "zone", kind = "value", type = "string", preview = "preview" },
-							{ id = "label", kind = "readable", type = "string" },
-							{ id = "state", kind = "cell", type = "string" },
-						},
-						outputs = {},
-					})
-				for _, key in { "zone", "label", "state" } do
-					value = Design.document.change(value, library, "n1", key, { input = key })
-				end
+				local value = Doc.setContract(Doc.new("StaticSample", library, "Static"), library, {
+					inputs = {
+						{ id = "zone", kind = "value", type = "string", preview = "preview" },
+						{ id = "label", kind = "readable", type = "string" },
+						{ id = "state", kind = "cell", type = "string" },
+					},
+					outputs = {},
+				})
+				value = setProps(value, library, "n1", {
+					zone = { input = "zone" },
+					label = { input = "label" },
+					state = { input = "state" },
+				})
 				local bindings: { [string]: Design.Resolved } = {
 					zone = { readable = sample },
 					label = { readable = readable },
@@ -74,20 +261,20 @@ describe("host-neutral design editor", function()
 				readable:set "changed readable"
 				cell:set "changed cell"
 				w.settle()
-				expect(mounted()):toBe(first)
-				expect(builds):toBe(1)
+				expect({ mounted(), builds }):toEqual { first, 1 }
 				sample:set "changed sample"
 				w.settle()
 				expect(mounted() == first):toBe(false)
 				expect(Support.instance(mounted()):GetAttribute "Zone"):toBe "changed sample"
-				expect(builds):toBe(2)
-				expect(releases):toBe(1)
-				expect(bindings.zone.readable):toBe(sample)
-				expect(editor.session.problem:peek()):toBeNil()
+				expect({ builds, releases, bindings.zone.readable, editor.session.problem:peek() }):toEqual {
+					2,
+					1,
+					sample,
+					nil,
+				}
 				editor.dispose()
 				w.settle()
-				expect(releases):toBe(builds)
-				expect(sample:peek()):toBe "changed sample"
+				expect({ releases, sample:peek() }):toEqual { builds, "changed sample" }
 				w.close()
 			end
 		end
@@ -115,31 +302,8 @@ describe("host-neutral design editor", function()
 				return w.runtime.create "Frame" { Name = name, Attributes = { Zone = current } }
 			end,
 		}
-		local repeated: Design.Kind = {
-			fields = {},
-			children = "template",
-			call = "UI.Rows",
-			source = "from",
-			key = "key",
-			template = "render",
-			build = function(props, _children, name)
-				local key, render = assert(props.from.key), assert(props.render.template)
-				return w.runtime.create "Frame" {
-					Name = name,
-					Compose.keyed {
-						from = assert(props.from.rows),
-						key = function(row: Design.Row): Design.Literal
-							return assert(row[key])
-						end,
-						render = function(row: Compose.ReadOnlyValue<Design.Row>): Compose.Node
-							return Support.node(render(row))
-						end,
-					},
-				}
-			end,
-		}
-		local library = Design.extend(w.library, { kinds = { Static = leaf, Rows = repeated } })
-		local value = Design.document.setContract(Design.document.new("Samples", library, "Stack"), library, {
+		local library = Design.extend(w.library, { kinds = { Static = leaf, Rows = makeRowsKind(w) } })
+		local value = Doc.setContract(Doc.new("Samples", library, "Stack"), library, {
 			inputs = {
 				{ id = "zone", kind = "value", type = "string" },
 				{
@@ -163,23 +327,21 @@ describe("host-neutral design editor", function()
 			},
 			outputs = {},
 		})
-		value = Design.document.insert(value, library, "n1", "Rows")
-		value = Design.document.bind(value, library, "n2", { from = "rows", key = "id" })
-		value = Design.document.insert(value, library, "n2", "Static")
+		value = Doc.insert(value, library, "n1", "Rows")
+		value = Doc.bind(value, library, "n2", { from = "rows", key = "id" })
+		value = Doc.insert(value, library, "n2", "Static")
 		value.root.children[1].children[1].nameField = "id"
 		local props: { [string]: Design.Value } = {
 			zone = { input = "zone" },
 			title = { input = "config", path = { "title" } },
 			data = { literal = { zone = { ["$input"] = "zone" }, enabled = { ["$input"] = "enabled" } } },
 		}
-		for key, property in props do
-			value = Design.document.change(value, library, "n3", key, property)
-		end
-		value = Design.document.setRowVariant(value, library, "n3", {
+		value = setProps(value, library, "n3", props)
+		value = Doc.setRowVariant(value, library, "n3", {
 			item = "kind",
 			cases = { { value = "alternate", kind = "Static", props = props, children = {} } },
 		})
-		value = Design.document.setRootVariant(value, library, {
+		value = Doc.setRootVariant(value, library, {
 			input = "presentation",
 			value = "panel",
 			kind = "Stack",
@@ -252,9 +414,12 @@ describe("host-neutral design editor", function()
 		for _, space in { "2d", "3d" } do
 			local w = Support.world(space)
 			local state = Compose.cell(0)
-			local source = Design.emit(w.document, w.library)
-			local original = source
-			local writes, builds, releases = 0, 0, 0
+			local original = Design.emit(w.document, w.library)
+			local link
+			link = makeLink(original, true, function(expected)
+				expect(expected):toBe(assert(link).source())
+			end)
+			local builds, releases = 0, 0
 			local editor = DesignEditor.create(w.library, w.document, w.screen, {
 				runtime = w.runtime,
 				environment = w.environment,
@@ -263,37 +428,24 @@ describe("host-neutral design editor", function()
 					Compose.cleanup(function()
 						releases += 1
 					end)
-					return Design.document.rename(value, w.library, value.root.id, "Sample" .. use(state)), {}
+					return Doc.rename(value, w.library, value.root.id, "Sample" .. use(state)), {}
 				end,
-				link = {
-					read = function(): string
-						return source
-					end,
-					write = function(expected: string, generated: string): boolean
-						expect(expected):toBe(source)
-						source = generated
-						writes += 1
-						return true
-					end,
-					watch = function(): () -> ()
-						return function() end
-					end,
-				},
+				link = link.store,
 			})
 			for index = 1, 4 do
 				state:set(index)
 				w.settle()
-				local frame = editor.canvas.current()
-				local view = assert(frame.stage or frame.scene)
-				expect(w.read(view.nodes[w.document.root.id], "Name")):toBe("Sample" .. index)
-				expect(source):toBe(original)
-				expect(writes):toBe(0)
-				expect(editor.session.canUndo:peek()):toBe(false)
+				local view = assert(editor.canvas.current().stage or editor.canvas.current().scene)
+				expect({
+					w.read(view.nodes[w.document.root.id], "Name"),
+					link.source(),
+					link.writes(),
+					editor.session.canUndo:peek(),
+				}):toEqual { "Sample" .. index, original, 0, false }
 			end
 			expect(editor.execute({ action = "Rename", name = "Authored" }).ok):toBe(true)
 			w.settle()
-			expect(Design.parse(source, w.library).root.name):toBe "Authored"
-			expect(writes):toBe(1)
+			expect({ Design.parse(link.source(), w.library).root.name, link.writes() }):toEqual { "Authored", 1 }
 			editor.dispose()
 			w.settle()
 			expect(releases):toBe(builds)
@@ -377,50 +529,22 @@ describe("host-neutral design editor", function()
 				return input
 			end,
 		}
-		local rowsKind: Design.Kind = {
-			fields = {},
-			children = "template",
-			call = "UI.Rows",
-			source = "from",
-			key = "key",
-			template = "render",
-			build = function(props: { [string]: Design.Resolved }, _children: { unknown }, name: string): unknown
-				local key = assert(props.from.key)
-				local render = assert(props.render.template)
-				return w.runtime.constructors.Frame {
-					Name = name,
-					Size = w.values.UDim2.new(0, 400, 0, 240),
-					Compose.keyed {
-						from = assert(props.from.rows),
-						key = function(row: Design.Row): Design.Literal
-							return assert(row[key])
-						end,
-						render = function(row: Compose.ReadOnlyValue<Design.Row>): Compose.Node
-							return Support.node(render(row))
-						end,
-					},
-				}
-			end,
-		}
-		local library = Design.extend(w.library, { kinds = { Input = inputKind, Rows = rowsKind } })
-		local value = Design.document.setContract(Design.document.new("Editable", library, "Rows"), library, {
+		local library = Design.extend(
+			w.library,
+			{ kinds = { Input = inputKind, Rows = makeRowsKind(w, w.values.UDim2.new(0, 400, 0, 240)) } }
+		)
+		local value = Doc.setContract(Doc.new("Editable", library, "Rows"), library, {
 			inputs = { { id = "rows", kind = "readable", type = "list", fields = { { id = "id", type = "string" } } } },
 			outputs = { { id = "onChange", args = { "string", "string" } }, { id = "onFocus", args = { "string" } } },
 		})
-		value = Design.document.bind(value, library, "n1", { from = "rows", key = "id" })
-		value = Design.document.insert(value, library, "n1", "Input")
+		value = Doc.bind(value, library, "n1", { from = "rows", key = "id" })
+		value = Doc.insert(value, library, "n1", "Input")
 		value.root.children[1].nameField = "id"
-		value = Design.document.change(value, library, "n2", "onChange", {
-			output = "onChange",
-			arguments = { { item = "id" }, { event = 1 } },
+		value = setProps(value, library, "n2", {
+			onChange = { output = "onChange", arguments = { { item = "id" }, { event = 1 } } },
+			onFocus = { output = "onFocus", arguments = { { item = "id" } } },
 		})
-		value = Design.document.change(value, library, "n2", "onFocus", {
-			output = "onFocus",
-			arguments = { { item = "id" } },
-		})
-		local source = Design.emit(value, library)
-		value = Design.parse(source, library)
-		expect(Design.emit(value, library)):toBe(source)
+		value = Design.parse(roundTrip(value, library), library)
 		local rows = Compose.cell<<{ Design.Row }>> { { id = "stable" } }
 		local events: { { Design.Literal } } = {}
 		local function receive(args: { Design.Literal })
@@ -969,7 +1093,7 @@ describe("host-neutral design editor", function()
 		function()
 			local w = Support.world "3d"
 			local function canonical(name: string, collision: boolean): Design.Document
-				local value = Design.document.setContract(Design.document.new(name, w.library, "Model"), w.library, {
+				local value = Doc.setContract(Doc.new(name, w.library, "Model"), w.library, {
 					inputs = {
 						{ id = "name", kind = "value", type = "string", required = true },
 						{ id = "fade", kind = "readable", type = "number", required = true, preview = 0.2 },
@@ -979,16 +1103,17 @@ describe("host-neutral design editor", function()
 					outputs = {},
 				})
 				value.root.nameInput = "name"
-				value = Design.document.change(value, w.library, "n1", "position", { input = "offset" })
+				value = Doc.change(value, w.library, "n1", "position", { input = "offset" })
 				local part
-				value, part = Design.document.insert(value, w.library, "n1", "Part")
-				value = Design.document.rename(value, w.library, part, "Geometry")
-				value = Design.document.change(value, w.library, part, "size", { literal = { 2, 4, 6 } })
-				value = Design.document.change(value, w.library, part, "position", { literal = { 1, 2, 3 } })
-				value = Design.document.change(value, w.library, part, "canCollide", { literal = collision })
-				value = Design.document.change(value, w.library, part, "transparency", { input = "fade" })
-				value = Design.document.insertSlot(value, w.library, "n1", "detail")
-				return value
+				value, part = Doc.insert(value, w.library, "n1", "Part")
+				value = Doc.rename(value, w.library, part, "Geometry")
+				value = setProps(value, w.library, part, {
+					size = { literal = { 2, 4, 6 } },
+					position = { literal = { 1, 2, 3 } },
+					canCollide = { literal = collision },
+					transparency = { input = "fade" },
+				})
+				return (Doc.insertSlot(value, w.library, "n1", "detail"))
 			end
 			local wall, brace = canonical("Wall", true), canonical("Brace", false)
 			local texts: { [string]: string } =
@@ -1012,59 +1137,57 @@ describe("host-neutral design editor", function()
 				}
 			end
 			local library = Design.imports(w.library, { Wall = imported "Wall", Brace = imported "Brace" })
-			local assembly = Design.document.setContract(Design.document.new("Assembly", library, "Model"), library, {
+			local assembly = Doc.setContract(Doc.new("Assembly", library, "Model"), library, {
 				inputs = { { id = "fade", kind = "readable", type = "number", required = true, preview = 0.2 } },
 				outputs = {},
 			})
 			local ids: { string } = {}
 			for index, kind in { "Wall", "Brace" } do
 				local id
-				assembly, id = Design.document.insert(assembly, library, "n1", kind)
-				assembly = Design.document.rename(assembly, library, id, kind .. "Instance")
-				assembly = Design.document.change(assembly, library, id, "fade", { input = "fade" })
-				assembly = Design.document.change(assembly, library, id, "offset", { literal = { index * 10, 0, 0 } })
-				assembly = Design.document.content(assembly, library, id, "detail", "Part")
+				assembly, id = Doc.insert(assembly, library, "n1", kind)
+				assembly = Doc.rename(assembly, library, id, kind .. "Instance")
+				assembly = setProps(assembly, library, id, {
+					fade = { input = "fade" },
+					offset = { literal = { index * 10, 0, 0 } },
+				})
+				assembly = Doc.content(assembly, library, id, "detail", "Part")
 				table.insert(ids, id)
 			end
-			local assemblySource = Design.emit(assembly, library)
+			local link = makeLink(Design.emit(assembly, library), false)
 			local fade = Compose.cell<<Design.Literal?>>(0.2)
-			local notify: (() -> ())? = nil
 			local editor = DesignEditor.create(library, assembly, w.screen, {
 				runtime = w.runtime,
 				environment = w.environment,
 				bindings = { fade = { readable = fade } },
-				link = {
-					read = function(): string
-						return assemblySource
-					end,
-					write = function(): boolean
-						return false
-					end,
-					watch = function(changed: () -> ()): () -> ()
-						notify = changed
-						return function()
-							notify = nil
-						end
-					end,
-				},
+				link = link.store,
 			})
 			w.settle()
 			local scene = assert(editor.canvas.current().scene)
 			for index, id in ids do
 				local model = Support.instance(scene.nodes[id])
-				expect(model.Name):toBe(({ "WallInstance", "BraceInstance" })[index])
-				expect(w.find(model, "Geometry").CanCollide):toBe(index == 1)
-				expect(w.find(model, "Geometry").Size):toBe(w.values.Vector3.new(2, 4, 6))
-				expect(w.find(model, "Geometry").CFrame):toBe(w.values.CFrame.new(index * 10 + 1, 2, 3))
-				expect(w.find(model, "Pivot").CFrame):toBe(w.values.CFrame.new(index * 10, 0, 0))
-				expect(w.find(model, "Pivot").CanCollide):toBe(false)
-				expect(#model:GetChildren()):toBe(3)
+				local geom, pivot = w.find(model, "Geometry"), w.find(model, "Pivot")
+				expect({
+					model.Name,
+					geom.CanCollide,
+					geom.Size,
+					geom.CFrame,
+					pivot.CFrame,
+					pivot.CanCollide,
+					#model:GetChildren(),
+				}):toEqual {
+					({ "WallInstance", "BraceInstance" })[index],
+					index == 1,
+					w.values.Vector3.new(2, 4, 6),
+					w.values.CFrame.new(index * 10 + 1, 2, 3),
+					w.values.CFrame.new(index * 10, 0, 0),
+					false,
+					3,
+				}
 			end
 			local retained = scene.nodes[ids[1]]
 			fade:set(0.6)
 			w.settle()
-			expect(scene.nodes[ids[1]]):toBe(retained)
-			expect(w.find(retained, "Geometry").Transparency):toBe(0.6)
+			expect({ scene.nodes[ids[1]], w.find(retained, "Geometry").Transparency }):toEqual { retained, 0.6 }
 			editor.session.select(ids[1])
 			expect(editor.execute({ action = "OpenDesign" }).ok):toBe(true)
 			local nested = assert(editor.nested())
@@ -1087,31 +1210,29 @@ describe("host-neutral design editor", function()
 			expect(nested.session.selection:peek()):toEqual { "n2" }
 			local external = Design.parse(sources:peek().Wall, w.library)
 			local extra
-			external, extra = Design.document.insert(external, w.library, "n1", "Part", 1)
-			external = Design.document.rename(external, w.library, extra, "Extra")
+			external, extra = Doc.insert(external, w.library, "n1", "Part", 1)
+			external = Doc.rename(external, w.library, extra, "Extra")
 			local nextSources = table.clone(sources:peek())
 			nextSources.Wall = Design.emit(external, w.library)
 			sources:set(nextSources)
 			w.settle()
-			expect(nested.session.selected:peek()):toBe "n3"
+			expect({
+				nested.session.selected:peek(),
+				w.find(scene.nodes[ids[1]], "Extra").Parent,
+				Design.emit(Design.parse(sources:peek().Wall, w.library), w.library),
+			}):toEqual { "n3", Support.instance(scene.nodes[ids[1]]), sources:peek().Wall }
 			expect(editor.session.selection:peek()):toEqual { ids[1] }
-			expect(w.find(scene.nodes[ids[1]], "Extra").Parent):toBe(Support.instance(scene.nodes[ids[1]]))
-			expect(Design.emit(Design.parse(sources:peek().Wall, w.library), w.library)):toBe(sources:peek().Wall)
 			expect(editor.execute({ action = "CloseDesign" }).ok):toBe(true)
 			expect(w.find(editor.root, "ComposeDesignShortcuts").Enabled):toBe(true)
-			assembly = Design.document.change(assembly, library, ids[1], "offset", { literal = { 30, 0, 0 } })
-			assemblySource = Design.emit(assembly, library)
-			assert(notify)()
+			assembly = Doc.change(assembly, library, ids[1], "offset", { literal = { 30, 0, 0 } })
+			link.set(Design.emit(assembly, library), true)
 			w.settle()
 			expect(w.find(scene.nodes[ids[1]], "Pivot").CFrame):toBe(w.values.CFrame.new(30, 0, 0))
 			expect(editor.session.selection:peek()):toEqual { ids[1] }
-			expect(Design.emit(Design.parse(assemblySource, library), library)):toBe(assemblySource)
+			expect(Design.emit(Design.parse(link.source(), library), library)):toBe(link.source())
 			expect(Design.emit(Design.parse(texts.Brace, w.library), w.library)):toBe(texts.Brace)
 			expect(#editor.session.document:peek().root.children):toBe(2)
-			editor.dispose()
-			w.settle()
-			expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-			w.close()
+			finish(w, editor, true)
 		end
 	)
 
@@ -1268,158 +1389,140 @@ describe("host-neutral design editor", function()
 
 	it("uses a descendant primary part without adding a pivot or erasing its offset", function()
 		local w = Support.world "3d"
-		local document =
-			Design.document.change(w.document, w.library, w.document.root.id, "primaryPart", { node = w.first })
-		document = Design.document.change(document, w.library, w.first, "position", { literal = { 1, 2, 3 } })
-		document = Design.document.change(document, w.library, document.root.id, "position", { literal = { 4, 5, 6 } })
-		local editor = DesignEditor.create(w.library, document, w.screen, {
-			runtime = w.runtime,
-			environment = w.environment,
-		})
+		local document = Doc.change(w.document, w.library, w.document.root.id, "primaryPart", { node = w.first })
+		document = setLiterals(document, w.library, w.first, { position = { 1, 2, 3 } })
+		document = setLiterals(document, w.library, document.root.id, { position = { 4, 5, 6 } })
+		local editor = w.mount { document = document }
 		w.settle()
-		local scene = assert(editor.canvas.current().scene)
-		local body = Support.instance(scene.nodes[w.first])
+		local body = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 		local model = assert(body.Parent)
-		expect(model.PrimaryPart):toBe(body)
-		expect(model:FindFirstChild "Pivot"):toBe(nil)
-		expect(body.CFrame):toBe(w.values.CFrame.new(5, 7, 9))
-		local source = Design.emit(document, w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		editor.dispose()
-		w.close()
+		expect({ model.PrimaryPart, model:FindFirstChild "Pivot", body.CFrame }):toEqual {
+			body,
+			nil,
+			w.values.CFrame.new(5, 7, 9),
+		}
+		roundTrip(document, w.library)
+		finish(w, editor)
 	end)
 
 	it("rejects an invalid primary part and unwinds the model", function()
 		local w = Support.world "3d"
-		local document, folder = Design.document.insert(w.document, w.library, w.document.root.id, "Folder")
+		local document, folder = Doc.insert(w.document, w.library, w.document.root.id, "Folder")
 		local inner
-		document, inner = Design.document.insert(document, w.library, w.document.root.id, "Model")
+		document, inner = Doc.insert(document, w.library, w.document.root.id, "Model")
 		for _, target in { folder, w.first } do
 			local owner = if target == folder then document.root.id else inner
-			local value = Design.document.change(document, w.library, owner, "primaryPart", { node = target })
+			local value = Doc.change(document, w.library, owner, "primaryPart", { node = target })
 			expect(function()
 				w.runtime.mount(function(): Compose.Node
 					return EditorUI.node(Design.render(value, w.library))
 				end, w.screen)
 			end):toThrow "Model primaryPart must reference a descendant BasePart"
-			expect(w.env.liveObjects()):toBe(w.objectsBefore)
-			expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+			expectClean(w, true)
 		end
 		w.close()
 	end)
 
 	it("joins two parts with a motor at its design frames and animates a model through its controller", function()
 		local w = Support.world "3d"
-		local document, arm = Design.document.insert(w.document, w.library, w.document.root.id, "Part")
+		local document, arm = Doc.insert(w.document, w.library, w.document.root.id, "Part")
 		local motor, controller
-		document, motor = Design.document.insert(document, w.library, arm, "Motor6D")
-		document, controller = Design.document.insert(document, w.library, w.document.root.id, "AnimationController")
-		document = Design.document.rename(document, w.library, arm, "RightUpperArm")
-		document = Design.document.rename(document, w.library, motor, "RightShoulder")
-		document = Design.document.change(document, w.library, motor, "part0", { node = w.first })
-		document = Design.document.change(document, w.library, motor, "part1", { node = arm })
-		document = Design.document.change(document, w.library, motor, "c0Position", { literal = { 1.5, 0.5, 0 } })
-		document = Design.document.change(document, w.library, motor, "c1Rotation", { literal = { 0, 90, 0 } })
-		document = Design.document.change(document, w.library, arm, "anchored", { literal = false })
-		local editor = DesignEditor.create(w.library, document, w.screen, {
-			runtime = w.runtime,
-			environment = w.environment,
+		document, motor = Doc.insert(document, w.library, arm, "Motor6D")
+		document, controller = Doc.insert(document, w.library, w.document.root.id, "AnimationController")
+		document = Doc.rename(document, w.library, arm, "RightUpperArm")
+		document = Doc.rename(document, w.library, motor, "RightShoulder")
+		document = setProps(document, w.library, motor, {
+			part0 = { node = w.first },
+			part1 = { node = arm },
+			c0Position = { literal = { 1.5, 0.5, 0 } },
+			c1Rotation = { literal = { 0, 90, 0 } },
 		})
+		document = setLiterals(document, w.library, arm, { anchored = false })
+		local editor = w.mount { document = document }
 		w.settle()
-		local scene = assert(editor.canvas.current().scene)
-		local torso = Support.instance(scene.nodes[w.first])
+		local torso = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 		local model = assert(torso.Parent)
 		local upper = assert(model:FindFirstChild "RightUpperArm")
 		local built = assert(upper:FindFirstChildWhichIsA "Motor6D")
-		expect(built.Name):toBe "RightShoulder"
-		expect(built.Part0):toBe(torso)
-		expect(built.Part1):toBe(upper)
-		expect(upper.Anchored):toBe(false)
-		expect(torso.Anchored):toBe(true)
-		expect(built.C0):toBe(w.values.CFrame.new(1.5, 0.5, 0))
-		expect(built.C1 ~= w.values.CFrame.new(0, 0, 0)):toBe(true)
+		expect({
+			built.Name,
+			built.Part0,
+			built.Part1,
+			upper.Anchored,
+			torso.Anchored,
+			built.C0,
+			built.C1 ~= w.values.CFrame.new(0, 0, 0),
+		}):toEqual { "RightShoulder", torso, upper, false, true, w.values.CFrame.new(1.5, 0.5, 0), true }
 		local animated = assert(model:FindFirstChildWhichIsA "AnimationController")
 		expect(animated:FindFirstChildWhichIsA "Animator" ~= nil):toBe(true)
-		expect(Design.document.find(document.root, controller) ~= nil):toBe(true)
-		local source = Design.emit(document, w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		editor.dispose()
-		w.close()
+		expect(Doc.find(document.root, controller) ~= nil):toBe(true)
+		roundTrip(document, w.library)
+		finish(w, editor)
 	end)
 
 	it("renders beams with forward attachment references and preserves attachment children", function()
 		local w = Support.world "3d"
-		local document, beam = Design.document.insert(w.document, w.library, w.first, "Beam")
+		local document, beam = Doc.insert(w.document, w.library, w.first, "Beam")
 		local first, second, light
-		document, first = Design.document.insert(document, w.library, w.first, "Attachment")
-		document, second = Design.document.insert(document, w.library, w.first, "Attachment")
-		document = Design.document.rename(document, w.library, first, "BeamStart")
-		document = Design.document.rename(document, w.library, second, "BeamEnd")
-		document, light = Design.document.insert(document, w.library, second, "PointLight")
-		document = Design.document.change(document, w.library, beam, "attachment0", { node = first })
-		document = Design.document.change(document, w.library, beam, "attachment1", { node = second })
-		document = Design.document.change(document, w.library, beam, "width0", { literal = 0.7 })
-		document = Design.document.change(document, w.library, beam, "color", { literal = "#00FF00" })
-		document = Design.document.change(document, w.library, beam, "transparency", { literal = 0.2 })
-		local editor = DesignEditor.create(w.library, document, w.screen, {
-			runtime = w.runtime,
-			environment = w.environment,
+		document, first = Doc.insert(document, w.library, w.first, "Attachment")
+		document, second = Doc.insert(document, w.library, w.first, "Attachment")
+		document = Doc.rename(document, w.library, first, "BeamStart")
+		document = Doc.rename(document, w.library, second, "BeamEnd")
+		document, light = Doc.insert(document, w.library, second, "PointLight")
+		document = setProps(document, w.library, beam, {
+			attachment0 = { node = first },
+			attachment1 = { node = second },
+			width0 = { literal = 0.7 },
+			color = { literal = "#00FF00" },
+			transparency = { literal = 0.2 },
 		})
+		local editor = w.mount { document = document }
 		w.settle()
 		local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 		local built = assert(part:FindFirstChildWhichIsA "Beam")
-		expect(built.Attachment0):toBe(part:FindFirstChild(assert((Design.document.find(document.root, first))).name))
-		expect(built.Attachment1):toBe(part:FindFirstChild(assert((Design.document.find(document.root, second))).name))
+		expect({
+			built.Attachment0,
+			built.Attachment1,
+			built.Color,
+			built.Transparency,
+			w.find(part, assert((Doc.find(document.root, light))).name).Parent,
+		}):toEqual {
+			part:FindFirstChild(assert((Doc.find(document.root, first))).name),
+			part:FindFirstChild(assert((Doc.find(document.root, second))).name),
+			w.values.ColorSequence.new(w.values.Color3.new(0, 1, 0)),
+			w.values.NumberSequence.new(0.2),
+			built.Attachment1,
+		}
 		expect(built.Width0):toBeCloseTo(0.7, 0.0001)
-		expect(built.Color):toBe(w.values.ColorSequence.new(w.values.Color3.new(0, 1, 0)))
-		expect(built.Transparency):toBe(w.values.NumberSequence.new(0.2))
-		expect(w.find(part, assert((Design.document.find(document.root, light))).name).Parent):toBe(built.Attachment1)
-		local source = Design.emit(document, w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		expect(editor.execute({ action = "Guides", enabled = false }).ok):toBe(true)
-		expect(editor.execute({ action = "Pan", x = 20, y = 10 }).ok):toBe(true)
-		expect(editor.execute({ action = "ActualSize", enabled = true }).ok):toBe(false)
+		roundTrip(document, w.library)
+		expect({
+			editor.execute({ action = "Guides", enabled = false }).ok,
+			editor.execute({ action = "Pan", x = 20, y = 10 }).ok,
+			editor.execute({ action = "ActualSize", enabled = true }).ok,
+		}):toEqual { true, true, false }
 		editor.dispose()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w)
 		local pending = w.mount { document = document }
-		pending.dispose()
-		w.settle()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, pending, true)
 	end)
 
 	it("renders three isolated drafts and commits only the chosen source through its pick callback", function()
 		local w = Support.world()
-		local source = Design.emit(w.document, w.library)
-		local original = source
-		local notify: (() -> ())? = nil
-		local writes, picks = 0, 0
+		local original = Design.emit(w.document, w.library)
+		local link = makeLink(original, false)
+		local picks = 0
 		local variants: { { title: string, source: string } } = {}
 		for index = 1, 3 do
 			table.insert(variants, {
 				title = "Variant " .. index,
 				source = Design.emit(
-					Design.document.change(w.document, w.library, "n1", "width", { literal = 300 + index * 60 }),
+					Doc.change(w.document, w.library, "n1", "width", { literal = 300 + index * 60 }),
 					w.library
 				),
 			})
 		end
 		local editor = w.mount {
-			link = {
-				read = function(): string
-					return source
-				end,
-				write = function(): boolean
-					writes += 1
-					return false
-				end,
-				watch = function(listener: () -> ()): () -> ()
-					notify = listener
-					return function()
-						notify = nil
-					end
-				end,
-			},
+			link = link.store,
 			prompt = {
 				designPath = "designs/Sample.luau",
 				submit = function(request: DesignEditor.PromptRequest): DesignEditor.PromptResult
@@ -1429,8 +1532,7 @@ describe("host-neutral design editor", function()
 						variants = variants,
 						pick = function(index: number): string
 							picks += 1
-							source = variants[index].source
-							assert(notify)()
+							link.set(variants[index].source, true)
 							return "Source updated"
 						end,
 					}
@@ -1438,36 +1540,35 @@ describe("host-neutral design editor", function()
 			},
 		}
 		local submitted = editor.execute { action = "Prompt", text = "Make variants with different spacing", count = 3 }
-		expect(submitted.ok):toBe(true)
-		expect(assert(submitted.prompt).busy):toBe(true)
+		expect({ submitted.ok, assert(submitted.prompt).busy }):toEqual { true, true }
 		w.settle()
 		local comparison = w.find(editor.root, "DesignDrafts")
 		for index = 1, 3 do
-			local card = w.find(comparison, "Draft" .. index)
-			local rendered = w.find(card, w.document.root.name)
+			local rendered = w.find(w.find(comparison, "Draft" .. index), w.document.root.name)
 			expect(w.number(w.read(w.read(rendered, "Size"), "X"), "Offset")):toBe(300 + index * 60)
 		end
-		expect(source):toBe(original)
-		expect(writes):toBe(0)
-		expect(editor.session.document:peek().root.props.width.literal):toBe(400)
+		expect({ link.source(), link.writes(), editor.session.document:peek().root.props.width.literal }):toEqual {
+			original,
+			0,
+			400,
+		}
 		expect(editor.execute({ action = "ChooseDraft", index = 4 }).ok):toBe(false)
 		expect(editor.execute({ action = "ChooseDraft", index = 2 }).ok):toBe(true)
 		w.settle()
-		expect(picks):toBe(1)
-		expect(source):toBe(variants[2].source)
-		expect(editor.session.document:peek().root.props.width.literal):toBe(420)
-		expect(writes):toBe(0)
+		expect({ picks, link.source(), editor.session.document:peek().root.props.width.literal, link.writes() }):toEqual {
+			1,
+			variants[2].source,
+			420,
+			0,
+		}
 		expect(editor.execute({ action = "Prompt", text = "More spacing", count = 4 }).ok):toBe(false)
 		expect(editor.execute({ action = "Prompt", text = "More spacing", count = 3 }).ok):toBe(true)
 		w.settle()
 		expect(assert(editor.execute({ action = "Read" }).prompt).drafts):toBe(true)
 		expect(editor.execute({ action = "DiscardDrafts" }).ok):toBe(true)
 		w.settle()
-		expect(assert(editor.execute({ action = "Read" }).prompt).drafts):toBe(false)
-		expect(picks):toBe(1)
-		editor.dispose()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		expect({ assert(editor.execute({ action = "Read" }).prompt).drafts, picks }):toEqual { false, 1 }
+		finish(w, editor, true)
 	end)
 
 	it("edits a shared theme value and updates every open device frame", function()
@@ -2100,21 +2201,8 @@ describe("host-neutral design editor", function()
 				},
 			}
 		end)
-		local stopped = false
-		local editor = kit.edit(w.screen, "Preview", {
-			read = function(): string
-				return source
-			end,
-			write = function(_expected: string, generated: string): boolean
-				source = generated
-				return true
-			end,
-			watch = function(_changed: () -> ()): () -> ()
-				return function()
-					stopped = true
-				end
-			end,
-		})
+		local link = makeLink(source, true)
+		local editor = kit.edit(w.screen, "Preview", link.store)
 		w.settle()
 		local surface = w.find(w.screen, "TokenSurface")
 		expect(w.find(surface, "PreviewSlot")):toBeOk()
@@ -2123,9 +2211,8 @@ describe("host-neutral design editor", function()
 		w.settle()
 		expect(w.read(surface, "BackgroundColor3")):toBe(tint:peek())
 		editor.dispose()
-		expect(stopped):toBe(true)
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expect(link.stops()):toBe(1)
+		expectClean(w, true)
 		w.close()
 	end)
 	it("renders live card bindings, keyed input, opaque geometry, attributes and owned slots", function()
@@ -2502,7 +2589,7 @@ describe("host-neutral design editor", function()
 	it("opens a kit workspace on an empty linked module, seeds it and releases it", function()
 		local w = Support.world()
 		local released = 0
-		local source = ""
+		local link = makeLink("", true)
 		local kit = DesignEditor.kit("Test", function(): DesignEditor.Workspace
 			return {
 				runtime = w.runtime,
@@ -2515,24 +2602,10 @@ describe("host-neutral design editor", function()
 				end,
 			}
 		end)
-		local editor = kit.edit(w.screen, "Seeded", {
-			read = function(): string
-				return source
-			end,
-			write = function(expected: string, generated: string): boolean
-				if source ~= expected then
-					return false
-				end
-				source = generated
-				return true
-			end,
-			watch = function(_changed: () -> ()): () -> ()
-				return function() end
-			end,
-		})
+		local editor = kit.edit(w.screen, "Seeded", link.store)
 		w.settle()
-		expect(string.find(source, "local _design", 1, true) ~= nil):toBe(true)
-		expect(string.find(source, '"Seeded"', 1, true) ~= nil):toBe(true)
+		expect(string.find(link.source(), "local _design", 1, true) ~= nil):toBe(true)
+		expect(string.find(link.source(), '"Seeded"', 1, true) ~= nil):toBe(true)
 		expect(w.find(w.screen, "ArtboardSize").Text):toBe "390 × 844"
 		editor.dispose()
 		expect(released):toBe(1)
@@ -2632,30 +2705,21 @@ describe("host-neutral design editor", function()
 		local w = Support.world()
 		local editor = w.mount()
 		local inspector = w.find(editor.root, "DesignInspector")
-		local function edit(key: string, text: string)
-			local row = w.find(inspector, key)
-			local box = assert(row:FindFirstChildWhichIsA("TextBox", true))
-			box.Text = text
-			w.fire(box, "FocusLost")
-			w.settle()
-		end
-		edit("width", "320")
+		editBox(w, inspector, "width", "320")
 		expect(editor.session.document:peek().root.props.width.literal):toBe(320)
-		local toggle = w.find(w.find(inspector, "Visible"), "Toggle")
-		w.fire(toggle, "Activated")
+		w.fire(w.find(w.find(inspector, "Visible"), "Toggle"), "Activated")
 		w.settle()
 		expect(editor.session.document:peek().root.props.Visible.literal):toBe(false)
 		w.fire(w.find(w.find(inspector, "direction"), "horizontal"), "Activated")
 		w.settle()
 		expect(editor.session.document:peek().root.props.direction.literal):toBe "horizontal"
-		edit("background", "#336699")
+		editBox(w, inspector, "background", "#336699")
 		expect(editor.session.document:peek().root.props.background.literal):toBe "#336699"
 		editor.session.select(w.first)
 		w.settle()
-		edit("text", "Edited headlessly")
+		editBox(w, inspector, "text", "Edited headlessly")
 		expect(w.read(assert(editor.canvas.current().stage).nodes[w.first], "Text")):toBe "Edited headlessly"
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("previews several resize updates and commits width and height as one undo step", function()
@@ -2665,26 +2729,23 @@ describe("host-neutral design editor", function()
 		local stage = assert(editor.canvas.current().stage)
 		stage.zoomTo(1)
 		w.settle()
-		local outline = w.find(stage.overlay, "DesignSelected")
-		local handle = w.find(outline, "Handle")
-		local at, size = w.point(handle, "AbsolutePosition"), w.point(handle, "AbsoluteSize")
-		local x, y = at.X + size.X / 2, at.Y + size.Y / 2
+		local x, y = centerOf(w, w.find(w.find(stage.overlay, "DesignSelected"), "Handle"))
 		w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", x, y))
 		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x - 10, y - 8))
 		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x - 30, y - 20))
 		expect(editor.session.canUndo:peek()):toBe(false)
 		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", x - 30, y - 20))
 		w.settle()
-		local changed = assert((Design.document.find(editor.session.document:peek().root, w.first)))
-		expect(changed.props.width.literal):toBe(150)
-		expect(changed.props.height.literal):toBe(56)
+		local changed = assert((Doc.find(editor.session.document:peek().root, w.first)))
+		expect({ changed.props.width.literal, changed.props.height.literal }):toEqual { 150, 56 }
 		expect(editor.session.undo()):toBe(true)
-		local restored = assert((Design.document.find(editor.session.document:peek().root, w.first)))
-		expect(restored.props.width.literal):toBe(120)
-		expect(restored.props.height.literal):toBe(36)
-		expect(editor.session.canUndo:peek()):toBe(false)
-		editor.dispose()
-		w.close()
+		local restored = assert((Doc.find(editor.session.document:peek().root, w.first)))
+		expect({ restored.props.width.literal, restored.props.height.literal, editor.session.canUndo:peek() }):toEqual {
+			120,
+			36,
+			false,
+		}
+		finish(w, editor)
 	end)
 
 	it("drags a node on the canvas past its sibling and drops it there as one undo step", function()
@@ -2693,25 +2754,27 @@ describe("host-neutral design editor", function()
 		local stage = assert(editor.canvas.current().stage)
 		stage.zoomTo(1)
 		w.settle()
-		local first, second = stage.nodes[w.first], stage.nodes[w.second]
-		local at, size = w.point(first, "AbsolutePosition"), w.point(first, "AbsoluteSize")
-		local x, y = at.X + size.X / 2, at.Y + size.Y / 2
+		local x, y = centerOf(w, stage.nodes[w.first])
+		local second = stage.nodes[w.second]
 		local below = w.point(second, "AbsolutePosition").Y + w.point(second, "AbsoluteSize").Y - 2
 		w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", x, y))
 		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x, y + 10))
 		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x, below))
-		expect(w.read(w.find(stage.overlay, "DesignDropMarker"), "Visible")):toBe(true)
-		expect(editor.session.canUndo:peek()):toBe(false)
+		expect({ w.read(w.find(stage.overlay, "DesignDropMarker"), "Visible"), editor.session.canUndo:peek() }):toEqual {
+			true,
+			false,
+		}
 		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", x, below))
 		w.settle()
 		local root = editor.session.document:peek().root
-		expect(root.children[1].id):toBe(w.second)
-		expect(root.children[2].id):toBe(w.first)
-		expect(w.read(w.find(stage.overlay, "DesignDropMarker"), "Visible")):toBe(false)
-		expect(editor.session.undo()):toBe(true)
-		expect(editor.session.document:peek().root.children[1].id):toBe(w.first)
-		editor.dispose()
-		w.close()
+		expect({
+			root.children[1].id,
+			root.children[2].id,
+			w.read(w.find(stage.overlay, "DesignDropMarker"), "Visible"),
+			editor.session.undo(),
+			editor.session.document:peek().root.children[1].id,
+		}):toEqual { w.second, w.first, false, true, w.first }
+		finish(w, editor)
 	end)
 
 	it("keeps a short press on a node a selection, not a move", function()
@@ -2720,18 +2783,15 @@ describe("host-neutral design editor", function()
 		local stage = assert(editor.canvas.current().stage)
 		stage.zoomTo(1)
 		w.settle()
-		local second = stage.nodes[w.second]
-		local at, size = w.point(second, "AbsolutePosition"), w.point(second, "AbsoluteSize")
-		local x, y = at.X + size.X / 2, at.Y + size.Y / 2
-		w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", x, y))
-		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x + 2, y + 1))
-		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", x + 2, y + 1))
+		local x, y = centerOf(w, stage.nodes[w.second])
+		drag(w, stage.overlay, x, y, { { x + 2, y + 1 } })
 		w.settle()
-		expect(editor.session.selected:peek()):toBe(w.second)
-		expect(editor.session.document:peek().root.children[2].id):toBe(w.second)
-		expect(editor.session.canUndo:peek()):toBe(false)
-		editor.dispose()
-		w.close()
+		expect({
+			editor.session.selected:peek(),
+			editor.session.document:peek().root.children[2].id,
+			editor.session.canUndo:peek(),
+		}):toEqual { w.second, w.second, false }
+		finish(w, editor)
 	end)
 
 	it("scrubs an inspector number with Shift and commits only when the pointer is released", function()
@@ -2743,16 +2803,19 @@ describe("host-neutral design editor", function()
 		w.down[w.values.Enum.KeyCode.LeftShift] = true
 		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", 104, 100))
 		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", 110, 100))
-		expect(editor.session.document:peek().root.props.width.literal):toBe(400)
-		expect(editor.session.canUndo:peek()):toBe(false)
+		expect({ editor.session.document:peek().root.props.width.literal, editor.session.canUndo:peek() }):toEqual {
+			400,
+			false,
+		}
 		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", 110, 100))
 		w.settle()
-		expect(editor.session.document:peek().root.props.width.literal):toBe(450)
-		expect(editor.session.undo()):toBe(true)
-		expect(editor.session.document:peek().root.props.width.literal):toBe(400)
-		expect(editor.session.canUndo:peek()):toBe(false)
-		editor.dispose()
-		w.close()
+		expect({
+			editor.session.document:peek().root.props.width.literal,
+			editor.session.undo(),
+			editor.session.document:peek().root.props.width.literal,
+			editor.session.canUndo:peek(),
+		}):toEqual { 450, true, 400, false }
+		finish(w, editor)
 	end)
 
 	it("runs toolbar and keyboard actions and exports the current source", function()
@@ -2767,59 +2830,35 @@ describe("host-neutral design editor", function()
 		w.fire(w.find(editor.root, "Duplicate"), "Activated")
 		w.settle()
 		expect(#editor.session.document:peek().root.children):toBe(3)
-		local context = w.find(editor.root, "ComposeDesignShortcuts")
-		w.fire(w.find(context, "Undo"), "Pressed")
+		w.fire(w.find(w.find(editor.root, "ComposeDesignShortcuts"), "Undo"), "Pressed")
 		w.settle()
 		expect(#editor.session.document:peek().root.children):toBe(2)
 		w.fire(w.find(editor.root, "Export"), "Activated")
 		expect(exported):toBe(Design.emit(editor.session.document:peek(), w.library))
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("keeps the source-link status bar synchronized and imports external changes", function()
 		local w = Support.world()
-		local source = Design.emit(w.document, w.library)
-		local notify: (() -> ())? = nil
-		local stops = 0
-		local store: Design.LinkStore = {
-			read = function(): string
-				return source
-			end,
-			write = function(expected: string, generated: string): boolean
-				if source ~= expected then
-					return false
-				end
-				source = generated
-				return true
-			end,
-			watch = function(changed: () -> ()): () -> ()
-				notify = changed
-				return function()
-					stops += 1
-					notify = nil
-				end
-			end,
-		}
-		local editor = w.mount { link = store }
+		local link = makeLink(Design.emit(w.document, w.library), true)
+		local editor = w.mount { link = link.store }
 		w.settle()
 		local sync = w.find(editor.root, "Sync")
 		expect(w.read(sync, "Text")):toBe "● Source synced"
 		editor.session.change("width", { literal = 360 })
 		w.settle()
-		expect(Design.parse(source, w.library).root.props.width.literal):toBe(360)
-		source = "return 1"
-		assert(notify)()
+		expect(Design.parse(link.source(), w.library).root.props.width.literal):toBe(360)
+		link.set("return 1", true)
 		w.settle()
 		expect(w.read(sync, "Text")):toBe "○ Custom source · Import"
-		source = Design.emit(w.document, w.library)
+		link.set(Design.emit(w.document, w.library))
 		w.fire(sync, "Activated")
 		w.settle()
 		expect(w.read(sync, "Text")):toBe "● Source synced"
 		editor.dispose()
 		editor.dispose()
-		expect(stops):toBe(1)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expect(link.stops()):toBe(1)
+		expectClean(w)
 		w.close()
 	end)
 
@@ -2889,15 +2928,7 @@ describe("host-neutral design editor", function()
 			editor.session.select(selection)
 			w.settle()
 			scene.fit()
-			local tip = w.find(scene.world, "TipX")
-			local position = w.read(w.read(tip, "CFrame"), "Position")
-			local projected = w.environment.invoke(w.read(scene.camera, "CFrame"), "PointToObjectSpace", position)
-			local at, size = w.point(scene.viewport, "AbsolutePosition"), w.point(scene.viewport, "AbsoluteSize")
-			local tanY = math.tan(math.rad(w.number(scene.camera, "FieldOfView")) / 2)
-			local tanX = tanY * size.X / size.Y
-			local z = -w.number(projected, "Z")
-			local x = at.X + (w.number(projected, "X") / z / tanX + 1) * size.X / 2
-			local y = at.Y + (1 - w.number(projected, "Y") / z / tanY) * size.Y / 2
+			local x, y = projectTip(w, scene, "TipX")
 			w.emulator.clearLog()
 			w.fire(scene.viewport, "InputBegan", w.pointer("MouseButton1", x, y))
 			w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x + 60, y))
@@ -2911,26 +2942,20 @@ describe("host-neutral design editor", function()
 					written = true
 				end
 			end
-			expect(written):toBe(true)
-			expect(editor.session.canUndo:peek()):toBe(false)
+			expect({ written, editor.session.canUndo:peek() }):toEqual { true, false }
 			w.fire(w.input, "InputEnded", w.pointer("MouseButton1", x + 60, y))
 			w.settle()
-			local moved = w.number(w.read(w.read(scene.nodes[w.first], "CFrame"), "Position"), "X")
-			expect(moved > 0):toBe(true)
+			expect(w.number(w.read(w.read(scene.nodes[w.first], "CFrame"), "Position"), "X") > 0):toBe(true)
 			expect(editor.session.undo()):toBe(true)
 			w.settle()
 			expect(w.number(w.read(w.read(scene.nodes[w.first], "CFrame"), "Position"), "X")):toBeCloseTo(0, 0.001)
 			expect(editor.session.canUndo:peek()):toBe(false)
 			local before = w.number(w.read(w.read(scene.camera, "CFrame"), "Position"), "X")
-			w.fire(scene.viewport, "InputBegan", w.pointer("MouseButton2", x, y))
-			w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x + 30, y + 10))
-			w.fire(w.input, "InputEnded", w.pointer("MouseButton2", x + 30, y + 10))
+			drag(w, scene.viewport, x, y, { { x + 30, y + 10 } }, "MouseButton2")
 			local after = w.number(w.read(w.read(scene.camera, "CFrame"), "Position"), "X")
-			expect(math.abs(after - before) > 0.1):toBe(true)
-			expect(editor.session.canUndo:peek()):toBe(false)
+			expect({ math.abs(after - before) > 0.1, editor.session.canUndo:peek() }):toEqual { true, false }
 		end
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("preserves YXZ rotation when the 3D library builds through Host", function()
@@ -2948,29 +2973,27 @@ describe("host-neutral design editor", function()
 			assert(type(value) == "number")
 			expect(value):toBeCloseTo(component, 1e-5)
 		end
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("builds lights, surface images, material variants and meshes on a 3D part", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
 		editor.session.select(w.first)
-		editor.session.change("materialVariant", { literal = "Moss" })
-		editor.session.change("meshId", { literal = "test-mesh" })
-		expect(editor.session.insert "PointLight"):toBe(true)
+		sessionLiterals(editor.session, { materialVariant = "Moss", meshId = "test-mesh" })
+		insertOn(editor.session, w.first, "PointLight")
 		editor.session.change("brightness", { literal = 2 })
-		editor.session.select(w.first)
-		expect(editor.session.insert "Decal"):toBe(true)
+		insertOn(editor.session, w.first, "Decal")
 		editor.session.change("image", { literal = "test-image" })
 		w.settle()
 		local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
-		expect(part.MaterialVariant):toBe "Moss"
-		expect(assert(part:FindFirstChildWhichIsA "SpecialMesh").MeshId):toBe "test-mesh"
-		expect(assert(part:FindFirstChildWhichIsA "PointLight").Brightness):toBe(2)
-		expect(assert(part:FindFirstChildWhichIsA "Decal").Texture):toBe "test-image"
-		editor.dispose()
-		w.close()
+		expect({
+			part.MaterialVariant,
+			assert(part:FindFirstChildWhichIsA "SpecialMesh").MeshId,
+			assert(part:FindFirstChildWhichIsA "PointLight").Brightness,
+			assert(part:FindFirstChildWhichIsA "Decal").Texture,
+		}):toEqual { "Moss", "test-mesh", 2, "test-image" }
+		finish(w, editor)
 	end)
 
 	it("builds every material option on a 3D part", function()
@@ -2983,8 +3006,7 @@ describe("host-neutral design editor", function()
 			local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 			expect(tostring(part.Material)):toBe(`Enum.Material.{material}`)
 		end
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("applies effect and post-processing fields to native preview nodes", function()
@@ -3000,59 +3022,65 @@ describe("host-neutral design editor", function()
 				{ "ParticleEmitter", "brightness", "Brightness" },
 			}
 		do
-			editor.session.select(w.first)
-			expect(editor.session.insert(row[1])):toBe(true)
+			insertOn(editor.session, w.first, row[1])
 			editor.session.change(row[2], { literal = 0.5 })
 			w.settle()
 			local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 			local node = assert(part:FindFirstChildWhichIsA(row[1]))
-			expect(node.ClassName):toBe(row[1])
-			expect(node[row[3]]):toBe(0.5)
+			expect({ node.ClassName, node[row[3]] }):toEqual { row[1], 0.5 }
 		end
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("builds a 3D seat with the part body, a shape and a disabled flag", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "Seat"):toBe(true)
-		local id = assert(editor.session.selected:peek())
-		editor.session.change("size", { literal = { 3, 1, 2 } })
-		editor.session.change("material", { literal = "Leather" })
-		editor.session.change("color", { literal = "#804020" })
-		editor.session.change("transparency", { literal = 0.25 })
-		editor.session.change("canCollide", { literal = false })
-		editor.session.change("shape", { literal = "Cylinder" })
+		local id = insertOn(editor.session, w.first, "Seat")
+		sessionLiterals(editor.session, {
+			size = { 3, 1, 2 },
+			material = "Leather",
+			color = "#804020",
+			transparency = 0.25,
+			canCollide = false,
+			shape = "Cylinder",
+		})
 		w.settle()
 		local seat = Support.instance(assert(editor.canvas.current().scene).nodes[id])
-		expect(seat.ClassName):toBe "Seat"
-		expect(seat.Disabled):toBe(false)
-		expect(seat.Anchored):toBe(true)
-		expect(seat.CanCollide):toBe(false)
-		expect(seat.Transparency):toBe(0.25)
-		expect(tostring(seat.Material)):toBe "Enum.Material.Leather"
-		expect(tostring(seat.Shape)):toBe "Enum.PartType.Cylinder"
-		expect(tostring(seat.Size)):toBe(tostring(w.values.Vector3.new(3, 1, 2)))
-		expect(tostring(seat.Color)):toBe(tostring(w.values.Color3.fromRGB(128, 64, 32)))
+		expect({
+			seat.ClassName,
+			seat.Disabled,
+			seat.Anchored,
+			seat.CanCollide,
+			seat.Transparency,
+			tostring(seat.Material),
+			tostring(seat.Shape),
+			tostring(seat.Size),
+			tostring(seat.Color),
+		}):toEqual {
+			"Seat",
+			false,
+			true,
+			false,
+			0.25,
+			"Enum.Material.Leather",
+			"Enum.PartType.Cylinder",
+			tostring(w.values.Vector3.new(3, 1, 2)),
+			tostring(w.values.Color3.fromRGB(128, 64, 32)),
+		}
 		editor.session.change("disabled", { literal = true })
 		w.settle()
 		expect(Support.instance(assert(editor.canvas.current().scene).nodes[id]).Disabled):toBe(true)
-		local source = Design.emit(editor.session.document:peek(), w.library)
+		local source = roundTrip(editor.session.document:peek(), w.library)
 		expect(string.find(source, "Design.Seat", 1, true) ~= nil):toBe(true)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("reuses ready mesh sources within a bounded library owner", function()
 		local w = Support.world "3d"
 		local calls, applied, destroyed = 0, 0, 0
-		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown)
+		setupMesh(w, function()
 			applied += 1
-		end)
-		w.environment.values.mesh = function(uri: string): unknown
+		end, function(uri: string): unknown
 			calls += 1
 			if uri == "failed" then
 				return nil
@@ -3062,12 +3090,12 @@ describe("host-neutral design editor", function()
 				destroyed += 1
 			end)
 			return source
-		end
+		end)
 		Compose.withRootOwner(function()
 			local library = DesignEditor.roblox3DLibrary(w.runtime, w.environment, nil, 1)
 			local function show(uri: string)
-				local value = Design.document.new("Probe", library, "MeshPart")
-				value = Design.document.change(value, library, value.root.id, "meshId", { literal = uri })
+				local value =
+					Doc.change(Doc.new("Probe", library, "MeshPart"), library, "n1", "meshId", { literal = uri })
 				local stop = w.runtime.mount(function(): Compose.Node
 					return Support.node(Design.render(value, library, {}))
 				end, w.screen)
@@ -3077,17 +3105,14 @@ describe("host-neutral design editor", function()
 				return immediate
 			end
 			show "first"
-			expect(applied):toBe(1)
-			expect(show "first"):toBe(2)
-			expect(calls):toBe(1)
+			expect({ applied, show "first", calls }):toEqual { 1, 2, 1 }
 			show "failed"
 			show "failed"
 			expect(calls):toBe(3)
 			show "second"
 			expect(destroyed):toBe(1)
 			show "first"
-			expect(calls):toBe(5)
-			expect(applied):toBe(4)
+			expect({ calls, applied }):toEqual { 5, 4 }
 		end, w.runtime.reactor)
 		expect(destroyed):toBe(3)
 		w.close()
@@ -3096,66 +3121,60 @@ describe("host-neutral design editor", function()
 	it("loads a design mesh through the environment and applies it after the build", function()
 		local w = Support.world "3d"
 		local applied = 0
-		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown)
-			applied += 1
-		end)
 		local asked: { string } = {}
-		w.environment.values.mesh = function(uri: string): unknown
+		setupMesh(w, function()
+			applied += 1
+		end, function(uri: string): unknown
 			table.insert(asked, uri)
 			return w.env.createInstance "MeshPart"
-		end
+		end)
 		local editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "MeshPart"):toBe(true)
+		insertOn(editor.session, w.first, "MeshPart")
 		editor.session.change("meshId", { literal = "generated-mesh" })
 		w.settle()
 		expect(asked):toEqual { "generated-mesh" }
 		expect(applied):toBe(1)
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("hides the empty mesh while loading and restores authored transparency on success", function()
 		local w = Support.world "3d"
-		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown) end)
 		local editor: DesignEditor.Editor
-		local id = ""
-		local during: unknown = nil
-		w.environment.values.mesh = function(_uri: string): unknown
-			local part = Support.instance(assert(editor.canvas.current().scene).nodes[id])
-			during = part.Transparency
+		local id, during: unknown = "", nil
+		setupMesh(w, nil, function(): unknown
+			during = Support.instance(assert(editor.canvas.current().scene).nodes[id]).Transparency
 			return w.env.createInstance "MeshPart"
-		end
+		end)
 		editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "MeshPart"):toBe(true)
-		id = assert(editor.session.selected:peek())
-		editor.session.change("transparency", { literal = 0.25 })
-		editor.session.change("meshId", { literal = "generated-mesh" })
+		id = insertOn(editor.session, w.first, "MeshPart")
+		sessionLiterals(editor.session, { transparency = 0.25, meshId = "generated-mesh" })
 		w.settle()
-		expect(during):toBe(1)
-		local part = Support.instance(assert(editor.canvas.current().scene).nodes[id])
-		expect(part.Transparency):toBe(0.25)
-		editor.dispose()
-		w.close()
+		expect({ during, Support.instance(assert(editor.canvas.current().scene).nodes[id]).Transparency }):toEqual {
+			1,
+			0.25,
+		}
+		finish(w, editor)
 	end)
 
 	it("uses the latest live transparency after a mesh loads", function()
 		local w = Support.world "3d"
 		local fade = Compose.cell<<Design.Literal?>>(0.2)
-		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown) end)
-		w.environment.values.mesh = function(_uri: string): unknown
+		setupMesh(w, nil, function(): unknown
 			fade:set(0.6)
 			return w.env.createInstance "MeshPart"
-		end
-		local document = Design.document.setContract(w.document, w.library, {
+		end)
+		local document = Doc.setContract(w.document, w.library, {
 			inputs = { { id = "fade", kind = "readable", type = "number" } },
 			outputs = {},
 		})
 		local id
-		document, id = Design.document.insert(document, w.library, document.root.id, "MeshPart")
-		document = Design.document.change(document, w.library, id, "transparency", { input = "fade" })
-		document = Design.document.change(document, w.library, id, "meshId", { literal = "generated-mesh" })
+		document, id = Doc.insert(document, w.library, document.root.id, "MeshPart")
+		document = setProps(
+			document,
+			w.library,
+			id,
+			{ transparency = { input = "fade" }, meshId = { literal = "generated-mesh" } }
+		)
 		local stop, mounted = w.runtime.mount(function(): Compose.Node
 			return Support.node(Design.render(document, w.library, { bindings = { fade = { readable = fade } } }))
 		end, w.screen)
@@ -3171,108 +3190,115 @@ describe("host-neutral design editor", function()
 
 	it("keeps a design texture on a mesh part after its mesh loads", function()
 		local w = Support.world "3d"
-		w.env.fake("MeshPart.ApplyMesh", function(object: unknown, _source: unknown)
+		setupMesh(w, function(object: unknown)
 			Support.instance(object).TextureID = ""
 		end)
-		w.environment.values.mesh = function(_uri: string): unknown
-			return w.env.createInstance "MeshPart"
-		end
 		local editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "MeshPart"):toBe(true)
-		local mesh = assert(editor.session.selected:peek())
-		editor.session.change("textureId", { literal = "generated-texture" })
-		editor.session.change("meshId", { literal = "generated-mesh" })
+		local mesh = insertOn(editor.session, w.first, "MeshPart")
+		sessionLiterals(editor.session, { textureId = "generated-texture", meshId = "generated-mesh" })
 		w.settle()
-		local part = Support.instance(assert(editor.canvas.current().scene).nodes[mesh])
-		expect(part.TextureID):toBe "generated-texture"
-		editor.dispose()
-		w.close()
+		expect(Support.instance(assert(editor.canvas.current().scene).nodes[mesh]).TextureID):toBe "generated-texture"
+		finish(w, editor)
 	end)
 
 	it("draws a welded fallback block until a design mesh loads and keeps it when the load fails", function()
 		local w = Support.world "3d"
-		w.env.fake("MeshPart.ApplyMesh", function(_object: unknown, _source: unknown) end)
 		local editor: DesignEditor.Editor
-		local id = ""
-		local failing = false
+		local id, failing = "", false
 		local seen: { { unknown } } = {}
-		w.environment.values.mesh = function(_uri: string): unknown
+		setupMesh(w, nil, function(): unknown
 			local part = Support.instance(assert(editor.canvas.current().scene).nodes[id])
 			table.insert(seen, { part:GetAttribute "MeshStatus", part:FindFirstChild "Fallback" ~= nil })
 			if failing then
 				error "mesh unavailable"
 			end
 			return w.env.createInstance "MeshPart"
-		end
+		end)
 		editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "MeshPart"):toBe(true)
-		id = assert(editor.session.selected:peek())
-		editor.session.change("size", { literal = { 2, 3, 4 } })
-		editor.session.change("color", { literal = "#336699" })
-		editor.session.change("material", { literal = "Wood" })
-		editor.session.change("fallback", { literal = true })
+		id = insertOn(editor.session, w.first, "MeshPart")
+		sessionLiterals(editor.session, { size = { 2, 3, 4 }, color = "#336699", material = "Wood", fallback = true })
 		w.settle()
 		local function built()
 			return Support.instance(assert(editor.canvas.current().scene).nodes[id])
 		end
-		expect(built():GetAttribute "MeshStatus"):toBe "fallback"
-		expect(built():FindFirstChild "Fallback" ~= nil):toBe(true)
+		expect({ built():GetAttribute "MeshStatus", built():FindFirstChild "Fallback" ~= nil }):toEqual {
+			"fallback",
+			true,
+		}
 		editor.session.change("meshId", { literal = "generated-mesh" })
 		w.settle()
 		expect(seen[#seen]):toEqual { "loading", true }
-		expect(built():GetAttribute "MeshStatus"):toBe "ready"
-		expect(built().Transparency):toBe(0)
-		expect(built():FindFirstChild "Fallback"):toBeNil()
+		expect({ built():GetAttribute "MeshStatus", built().Transparency, built():FindFirstChild "Fallback" }):toEqual {
+			"ready",
+			0,
+			nil,
+		}
 		failing = true
 		editor.session.change("meshId", { literal = "missing-mesh" })
 		w.settle()
 		local part = built()
-		expect(part:GetAttribute "MeshStatus"):toBe "fallback"
-		expect(part.Transparency):toBe(0)
 		local block = assert(part:FindFirstChild "Fallback")
-		expect(block.ClassName):toBe "Part"
-		expect(tostring(block.Size)):toBe(tostring(w.values.Vector3.new(2, 3, 4)))
-		expect(tostring(block.Color)):toBe(tostring(w.values.Color3.fromRGB(51, 102, 153)))
-		expect(tostring(block.Material)):toBe "Enum.Material.Wood"
-		expect(block.CFrame):toBe(part.CFrame)
-		expect(block.Anchored):toBe(false)
-		expect(block.Massless):toBe(true)
-		expect(block.CanCollide):toBe(false)
-		expect(block.CanQuery):toBe(false)
-		expect(block.CanTouch):toBe(false)
 		local weld = assert(block:FindFirstChildWhichIsA "WeldConstraint")
-		expect(weld.Part0):toBe(part)
-		expect(weld.Part1):toBe(block)
+		expect({
+			part:GetAttribute "MeshStatus",
+			part.Transparency,
+			block.ClassName,
+			tostring(block.Size),
+			tostring(block.Color),
+			tostring(block.Material),
+			block.CFrame,
+			block.Anchored,
+			block.Massless,
+			block.CanCollide,
+			block.CanQuery,
+			block.CanTouch,
+			weld.Part0,
+			weld.Part1,
+		}):toEqual {
+			"fallback",
+			0,
+			"Part",
+			tostring(w.values.Vector3.new(2, 3, 4)),
+			tostring(w.values.Color3.fromRGB(51, 102, 153)),
+			"Enum.Material.Wood",
+			part.CFrame,
+			false,
+			true,
+			false,
+			false,
+			false,
+			part,
+			block,
+		}
 		editor.session.change("fallback", { literal = false })
 		w.settle()
 		expect(built():FindFirstChild "Fallback"):toBeNil()
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("builds a surface appearance's colour and alpha mode without a loader", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "MeshPart"):toBe(true)
-		local mesh = assert(editor.session.selected:peek())
+		local mesh = insertOn(editor.session, w.first, "MeshPart")
 		expect(editor.session.insert "SurfaceAppearance"):toBe(true)
-		editor.session.change("colorMap", { literal = "generated-color" })
-		editor.session.change("normalMap", { literal = "generated-normal" })
-		editor.session.change("color", { literal = "#FF8000" })
-		editor.session.change("alphaMode", { literal = "Transparency" })
+		sessionLiterals(editor.session, {
+			colorMap = "generated-color",
+			normalMap = "generated-normal",
+			color = "#FF8000",
+			alphaMode = "Transparency",
+		})
 		w.settle()
-		local part = Support.instance(assert(editor.canvas.current().scene).nodes[mesh])
-		local appearance = assert(part:FindFirstChildWhichIsA "SurfaceAppearance")
-		expect(appearance.Name):toBe "SurfaceAppearance"
-		expect(tostring(appearance.Color)):toBe(tostring(w.values.Color3.fromRGB(255, 128, 0)))
-		expect(tostring(appearance.AlphaMode)):toBe "Enum.AlphaMode.Transparency"
-		local source = Design.emit(editor.session.document:peek(), w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		editor.dispose()
-		w.close()
+		local appearance = assert(
+			Support.instance(assert(editor.canvas.current().scene).nodes[mesh])
+				:FindFirstChildWhichIsA "SurfaceAppearance"
+		)
+		expect({ appearance.Name, tostring(appearance.Color), tostring(appearance.AlphaMode) }):toEqual {
+			"SurfaceAppearance",
+			tostring(w.values.Color3.fromRGB(255, 128, 0)),
+			"Enum.AlphaMode.Transparency",
+		}
+		roundTrip(editor.session.document:peek(), w.library)
+		finish(w, editor)
 	end)
 
 	it("loads surface appearance maps through the environment and adopts the loaded appearance", function()
@@ -3286,27 +3312,28 @@ describe("host-neutral design editor", function()
 			return appearance
 		end
 		local editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "MeshPart"):toBe(true)
-		local mesh = assert(editor.session.selected:peek())
+		local mesh = insertOn(editor.session, w.first, "MeshPart")
 		expect(editor.session.insert "SurfaceAppearance"):toBe(true)
-		editor.session.change("colorMap", { literal = "generated-color" })
-		editor.session.change("metalnessMap", { literal = "generated-metalness" })
-		editor.session.change("alphaMode", { literal = "Opaque" })
+		sessionLiterals(editor.session, {
+			colorMap = "generated-color",
+			metalnessMap = "generated-metalness",
+			alphaMode = "Opaque",
+		})
 		w.settle()
-		local scene = assert(editor.canvas.current().scene)
-		local part = Support.instance(scene.nodes[mesh])
+		local part = Support.instance(assert(editor.canvas.current().scene).nodes[mesh])
 		local count = 0
 		for _, child in part:GetChildren() do
 			if child.ClassName == "SurfaceAppearance" then
 				count += 1
 			end
 		end
-		expect(count):toBe(1)
 		local loaded = assert(part:FindFirstChildWhichIsA "SurfaceAppearance")
-		expect(loaded):toBe(Support.instance(made[#made]))
-		expect(loaded.Name):toBe "SurfaceAppearance"
-		expect(tostring(loaded.AlphaMode)):toBe "Enum.AlphaMode.Opaque"
+		expect({ count, loaded, loaded.Name, tostring(loaded.AlphaMode) }):toEqual {
+			1,
+			Support.instance(made[#made]),
+			"SurfaceAppearance",
+			"Enum.AlphaMode.Opaque",
+		}
 		expect(requests[#requests]):toEqual { ColorMap = "generated-color", MetalnessMap = "generated-metalness" }
 		editor.dispose()
 		expect(loaded.Parent):toBeNil()
@@ -3315,54 +3342,51 @@ describe("host-neutral design editor", function()
 
 	it("welds a massless unanchored fitting to a part through node references", function()
 		local w = Support.world "3d"
-		local document, visor = Design.document.insert(w.document, w.library, w.document.root.id, "Part")
+		local document, visor = Doc.insert(w.document, w.library, w.document.root.id, "Part")
 		local weld
-		document, weld = Design.document.insert(document, w.library, visor, "WeldConstraint")
-		document = Design.document.rename(document, w.library, visor, "Visor")
-		document = Design.document.rename(document, w.library, weld, "VisorWeld")
-		document = Design.document.change(document, w.library, visor, "size", { literal = { 0.2, 0.2, 0.2 } })
-		document = Design.document.change(document, w.library, visor, "anchored", { literal = false })
-		document = Design.document.change(document, w.library, visor, "canCollide", { literal = false })
-		document = Design.document.change(document, w.library, visor, "massless", { literal = true })
-		document = Design.document.change(document, w.library, weld, "part0", { node = w.first })
-		document = Design.document.change(document, w.library, weld, "part1", { node = visor })
-		local editor = DesignEditor.create(w.library, document, w.screen, {
-			runtime = w.runtime,
-			environment = w.environment,
+		document, weld = Doc.insert(document, w.library, visor, "WeldConstraint")
+		document = Doc.rename(document, w.library, visor, "Visor")
+		document = Doc.rename(document, w.library, weld, "VisorWeld")
+		document = setLiterals(document, w.library, visor, {
+			size = { 0.2, 0.2, 0.2 },
+			anchored = false,
+			canCollide = false,
+			massless = true,
 		})
+		document = setProps(document, w.library, weld, { part0 = { node = w.first }, part1 = { node = visor } })
+		local editor = w.mount { document = document }
 		w.settle()
 		local head = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 		local fitting = assert(assert(head.Parent):FindFirstChild "Visor")
 		local joint = assert(fitting:FindFirstChildWhichIsA "WeldConstraint")
-		expect(joint.Name):toBe "VisorWeld"
-		expect(joint.Part0):toBe(head)
-		expect(joint.Part1):toBe(fitting)
-		expect(joint.Enabled):toBe(true)
-		expect(fitting.Massless):toBe(true)
-		expect(fitting.Anchored):toBe(false)
-		expect(head.Massless):toBe(false)
+		expect({
+			joint.Name,
+			joint.Part0,
+			joint.Part1,
+			joint.Enabled,
+			fitting.Massless,
+			fitting.Anchored,
+			head.Massless,
+		}):toEqual { "VisorWeld", head, fitting, true, true, false, false }
 		editor.session.select(weld)
 		editor.session.change("enabled", { literal = false })
 		w.settle()
 		local rebuilt = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 		expect(assert(assert(rebuilt.Parent):FindFirstChild("VisorWeld", true)).Enabled):toBe(false)
-		local source = Design.emit(editor.session.document:peek(), w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		editor.dispose()
-		w.close()
+		roundTrip(editor.session.document:peek(), w.library)
+		finish(w, editor)
 	end)
 
 	it("welds a rendered fitting to a part outside the document through a node input", function()
 		local w = Support.world "3d"
-		local document = Design.document.setContract(w.document, w.library, {
+		local document = Doc.setContract(w.document, w.library, {
 			inputs = { { id = "host", kind = "readable", type = "node" } },
 			outputs = {},
 		})
 		local weld
-		document, weld = Design.document.insert(document, w.library, w.first, "WeldConstraint")
-		document = Design.document.change(document, w.library, w.first, "anchored", { literal = false })
-		document = Design.document.change(document, w.library, weld, "part0", { node = w.first })
-		document = Design.document.change(document, w.library, weld, "part1", { input = "host" })
+		document, weld = Doc.insert(document, w.library, w.first, "WeldConstraint")
+		document = setLiterals(document, w.library, w.first, { anchored = false })
+		document = setProps(document, w.library, weld, { part0 = { node = w.first }, part1 = { input = "host" } })
 		local rig = w.env.createInstance "Part"
 		rig.Name = "Head"
 		rig.Parent = w.env.root
@@ -3371,21 +3395,13 @@ describe("host-neutral design editor", function()
 			return Support.node(Design.render(document, w.library, { bindings = { host = { node = host } } }))
 		end, w.screen)
 		w.settle()
-		local model = Support.instance(root)
-		local joint = assert(model:FindFirstChildWhichIsA("WeldConstraint", true))
-		expect(joint.Part0):toBe(assert(joint.Parent))
-		expect(joint.Part1):toBe(rig)
-		expect(rig.Parent):toBe(w.env.root)
-		local editor = DesignEditor.create(w.library, document, w.screen, {
-			runtime = w.runtime,
-			environment = w.environment,
-		})
+		local joint = assert(Support.instance(root):FindFirstChildWhichIsA("WeldConstraint", true))
+		expect({ joint.Part0, joint.Part1, rig.Parent }):toEqual { assert(joint.Parent), rig, w.env.root }
+		local editor = w.mount { document = document }
 		w.settle()
-		local scene = assert(editor.canvas.current().scene)
-		local fitting = Support.instance(scene.nodes[w.first])
+		local fitting = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
 		local unbound = assert(fitting:FindFirstChildWhichIsA "WeldConstraint")
-		expect(unbound.Part0):toBe(fitting)
-		expect(unbound.Part1):toBeNil()
+		expect({ unbound.Part0, unbound.Part1 }):toEqual { fitting, nil }
 		editor.dispose()
 		stop()
 		expect(rig.Parent):toBe(w.env.root)
@@ -3394,7 +3410,7 @@ describe("host-neutral design editor", function()
 
 	it("renders a live 3D scene whose model shows a conditional part and a bound list of parts", function()
 		local w = Support.world "3d"
-		local document = Design.document.setContract(w.document, w.library, {
+		local document = Doc.setContract(w.document, w.library, {
 			inputs = {
 				{ id = "lit", kind = "readable", type = "boolean" },
 				{ id = "rows", kind = "readable", type = "list", fields = { { id = "id", type = "string" } } },
@@ -3403,28 +3419,27 @@ describe("host-neutral design editor", function()
 		})
 		local root = document.root.id
 		local lamp, crate, fitting
-		document, lamp = Design.document.insert(document, w.library, root, "Part")
-		document, crate = Design.document.insert(document, w.library, root, "Part")
-		document, fitting = Design.document.insert(document, w.library, w.first, "Part")
-		document = Design.document.rename(document, w.library, lamp, "Lamp")
-		document = Design.document.rename(document, w.library, fitting, "Fitting")
-		document = Design.document.change(document, w.library, root, "position", { literal = { 10, 0, 0 } })
-		document = Design.document.change(document, w.library, lamp, "position", { literal = { 0, 1, 0 } })
-		document = Design.document.change(document, w.library, crate, "position", { literal = { 0, 0, 2 } })
-		document = Design.document.change(document, w.library, fitting, "position", { literal = { 0, 4, 0 } })
-		document = Design.document.showWhen(document, w.library, lamp, "lit")
-		document = Design.document.showWhen(document, w.library, fitting, "lit")
-		document = Design.document.bind(document, w.library, root, { from = "rows", key = "id", row = crate })
+		document, lamp = Doc.insert(document, w.library, root, "Part")
+		document, crate = Doc.insert(document, w.library, root, "Part")
+		document, fitting = Doc.insert(document, w.library, w.first, "Part")
+		document = Doc.rename(document, w.library, lamp, "Lamp")
+		document = Doc.rename(document, w.library, fitting, "Fitting")
+		document = setLiterals(document, w.library, root, { position = { 10, 0, 0 } })
+		document = setLiterals(document, w.library, lamp, { position = { 0, 1, 0 } })
+		document = setLiterals(document, w.library, crate, { position = { 0, 0, 2 } })
+		document = setLiterals(document, w.library, fitting, { position = { 0, 4, 0 } })
+		document = Doc.showWhen(document, w.library, lamp, "lit")
+		document = Doc.showWhen(document, w.library, fitting, "lit")
+		document = Doc.bind(document, w.library, root, { from = "rows", key = "id", row = crate })
 		for _, child in document.root.children do
 			if child.id == crate then
 				child.nameField = "id"
 			end
 		end
-		Design.document.validate(document, w.library)
-		local source = Design.emit(document, w.library)
+		Doc.validate(document, w.library)
+		local source = roundTrip(document, w.library)
 		expect(string.find(source, "Compose.show(props.lit", 1, true) ~= nil):toBe(true)
 		expect(string.find(source, "Compose.keyed {", 1, true) ~= nil):toBe(true)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
 		local lit = Compose.cell<<Design.Literal?>>(true)
 		local rows = Compose.cell<<{ Design.Row }>> { { id = "first" } }
 		local bindings: { [string]: Design.Resolved } = { lit = { readable = lit }, rows = { rows = rows } }
@@ -3441,101 +3456,114 @@ describe("host-neutral design editor", function()
 			local at = w.read(found, "Position")
 			return { w.number(at, "X"), w.number(at, "Y"), w.number(at, "Z") }
 		end
-		expect(position "Lamp"):toEqual { 10, 1, 0 }
-		expect(position "Fitting"):toEqual { 10, 4, 0 }
-		expect(position "first"):toEqual { 10, 0, 2 }
+		expect({ position "Lamp", position "Fitting", position "first" }):toEqual {
+			{ 10, 1, 0 },
+			{ 10, 4, 0 },
+			{ 10, 0, 2 },
+		}
 		lit:set(false)
 		w.settle()
-		expect(position "Lamp"):toBeNil()
-		expect(position "Fitting"):toBeNil()
+		expect({ position "Lamp", position "Fitting" }):toEqual { nil, nil }
 		lit:set(true)
 		rows:set { { id = "first" }, { id = "second" } }
 		w.settle()
-		expect(position "Lamp"):toEqual { 10, 1, 0 }
-		expect(position "Fitting"):toEqual { 10, 4, 0 }
-		expect(position "second"):toEqual { 10, 0, 2 }
+		expect({ position "Lamp", position "Fitting", position "second" }):toEqual {
+			{ 10, 1, 0 },
+			{ 10, 4, 0 },
+			{ 10, 0, 2 },
+		}
 		rows:set { { id = "second" } }
 		w.settle()
-		expect(position "first"):toBeNil()
-		expect(position "second"):toEqual { 10, 0, 2 }
+		expect({ position "first", position "second" }):toEqual { nil, { 10, 0, 2 } }
 		stop()
 		w.settle()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w)
 		w.close()
 	end)
 
 	it("tiles and offsets a texture on a 3D part", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
-		editor.session.select(w.first)
-		expect(editor.session.insert "Texture"):toBe(true)
-		editor.session.change("tileU", { literal = 27.2 })
-		editor.session.change("tileV", { literal = 13.6 })
-		editor.session.change("offsetU", { literal = 8.5 })
-		editor.session.change("offsetV", { literal = 2 })
+		insertOn(editor.session, w.first, "Texture")
+		sessionLiterals(editor.session, { tileU = 27.2, tileV = 13.6, offsetU = 8.5, offsetV = 2 })
 		w.settle()
-		local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
-		local texture = assert(part:FindFirstChildWhichIsA "Texture")
-		expect(texture.StudsPerTileU):toBe(27.2)
-		expect(texture.StudsPerTileV):toBe(13.6)
-		expect(texture.OffsetStudsU):toBe(8.5)
-		expect(texture.OffsetStudsV):toBe(2)
-		local document = editor.session.document:peek()
-		local source = Design.emit(document, w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
-		editor.dispose()
-		w.close()
+		local texture = assert(
+			Support.instance(assert(editor.canvas.current().scene).nodes[w.first]):FindFirstChildWhichIsA "Texture"
+		)
+		expect({ texture.StudsPerTileU, texture.StudsPerTileV, texture.OffsetStudsU, texture.OffsetStudsV }):toEqual {
+			27.2,
+			13.6,
+			8.5,
+			2,
+		}
+		roundTrip(editor.session.document:peek(), w.library)
+		finish(w, editor)
 	end)
 
 	it("builds physics flags, attributes, attachments, emitters and sounds, and round-trips them", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
 		editor.session.select(w.first)
-		editor.session.change("canCollide", { literal = false })
-		editor.session.change("canQuery", { literal = false })
-		editor.session.change("castShadow", { literal = false })
-		editor.session.change("attributes", { literal = { PoiId = "gate" } })
-		expect(editor.session.insert "Attachment"):toBe(true)
-		editor.session.select(w.first)
-		expect(editor.session.insert "ParticleEmitter"):toBe(true)
-		editor.session.change("size", { literal = { { 0, 0.25 }, { 1, 0 } } })
-		editor.session.change("color", { literal = { { 0, "#FF0000" }, { 1, "#0000FF" } } })
-		editor.session.change("lifetime", { literal = { 1, 2 } })
-		editor.session.change("spreadAngle", { literal = { 10, 20 } })
-		editor.session.change("shape", { literal = "Sphere" })
-		editor.session.select(w.first)
-		expect(editor.session.insert "PointLight"):toBe(true)
+		sessionLiterals(editor.session, {
+			canCollide = false,
+			canQuery = false,
+			castShadow = false,
+			attributes = { PoiId = "gate" },
+		})
+		insertOn(editor.session, w.first, "Attachment")
+		insertOn(editor.session, w.first, "ParticleEmitter")
+		sessionLiterals(editor.session, {
+			size = { { 0, 0.25 }, { 1, 0 } },
+			color = { { 0, "#FF0000" }, { 1, "#0000FF" } },
+			lifetime = { 1, 2 },
+			spreadAngle = { 10, 20 },
+			shape = "Sphere",
+		})
+		insertOn(editor.session, w.first, "PointLight")
 		editor.session.change("enabled", { literal = false })
-		editor.session.select(w.first)
-		expect(editor.session.insert "Sound"):toBe(true)
+		insertOn(editor.session, w.first, "Sound")
 		editor.session.change("volume", { literal = 0.5 })
 		w.settle()
 		local part = Support.instance(assert(editor.canvas.current().scene).nodes[w.first])
-		expect(part.CanCollide):toBe(false)
-		expect(part.CanQuery):toBe(false)
-		expect(part.CanTouch):toBe(true)
-		expect(part.CastShadow):toBe(false)
-		expect(part:GetAttribute "PoiId"):toBe "gate"
-		expect(assert(part:FindFirstChildWhichIsA "Attachment").Name):toBe "Attachment"
 		local emitter = assert(part:FindFirstChildWhichIsA "ParticleEmitter")
 		local V = w.values
-		expect(tostring(emitter.Size)):toBe(
-			tostring(V.NumberSequence.new { V.NumberSequenceKeypoint.new(0, 0.25), V.NumberSequenceKeypoint.new(1, 0) })
-		)
-		expect(tostring(emitter.Color)):toBe(tostring(V.ColorSequence.new {
-			V.ColorSequenceKeypoint.new(0, V.Color3.new(1, 0, 0)),
-			V.ColorSequenceKeypoint.new(1, V.Color3.new(0, 0, 1)),
-		}))
-		expect(tostring(emitter.Lifetime)):toBe(tostring(V.NumberRange.new(1, 2)))
-		expect(tostring(emitter.SpreadAngle)):toBe(tostring(V.Vector2.new(10, 20)))
-		expect(tostring(emitter.Shape)):toBe "Enum.ParticleEmitterShape.Sphere"
-		expect(assert(part:FindFirstChildWhichIsA "PointLight").Enabled):toBe(false)
-		expect(assert(part:FindFirstChildWhichIsA "Sound").Volume):toBe(0.5)
-		local source = Design.emit(editor.session.document:peek(), w.library)
-		expect(Design.emit(Design.parse(source, w.library), w.library)):toBe(source)
+		expect({
+			part.CanCollide,
+			part.CanQuery,
+			part.CanTouch,
+			part.CastShadow,
+			part:GetAttribute "PoiId",
+			assert(part:FindFirstChildWhichIsA "Attachment").Name,
+			tostring(emitter.Size),
+			tostring(emitter.Color),
+			tostring(emitter.Lifetime),
+			tostring(emitter.SpreadAngle),
+			tostring(emitter.Shape),
+			assert(part:FindFirstChildWhichIsA "PointLight").Enabled,
+			assert(part:FindFirstChildWhichIsA "Sound").Volume,
+		}):toEqual {
+			false,
+			false,
+			true,
+			false,
+			"gate",
+			"Attachment",
+			tostring(
+				V.NumberSequence.new { V.NumberSequenceKeypoint.new(0, 0.25), V.NumberSequenceKeypoint.new(1, 0) }
+			),
+			tostring(V.ColorSequence.new {
+				V.ColorSequenceKeypoint.new(0, V.Color3.new(1, 0, 0)),
+				V.ColorSequenceKeypoint.new(1, V.Color3.new(0, 0, 1)),
+			}),
+			tostring(V.NumberRange.new(1, 2)),
+			tostring(V.Vector2.new(10, 20)),
+			"Enum.ParticleEmitterShape.Sphere",
+			false,
+			0.5,
+		}
+		local source = roundTrip(editor.session.document:peek(), w.library)
 		expect(string.find(source, "canTouch", 1, true)):toBe(nil)
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("parses and emits a 3D design from the schema without a runtime", function()
@@ -3543,26 +3571,20 @@ describe("host-neutral design editor", function()
 		for name, kind in schema.kinds do
 			expect(kind.call):toBe("Design." .. name)
 		end
-		local document = Design.document.new("Fixture", schema, "Model")
-		local folder
-		document, folder = Design.document.insert(document, schema, "n1", "Folder")
+		local document, folder = Doc.insert(Doc.new("Fixture", schema, "Model"), schema, "n1", "Folder")
 		local part
-		document, part = Design.document.insert(document, schema, folder, "MeshPart")
-		document = Design.document.change(document, schema, part, "canCollide", { literal = false })
-		local source = Design.emit(document, schema)
-		expect(Design.emit(Design.parse(source, schema), schema)):toBe(source)
+		document, part = Doc.insert(document, schema, folder, "MeshPart")
+		document = Doc.change(document, schema, part, "canCollide", { literal = false })
+		local source = roundTrip(document, schema)
 		expect(string.find(source, "Design.MeshPart", 1, true) ~= nil):toBe(true)
 	end)
 end)
 
 describe("design editor selection sets", function()
-	local function click(w: typeof(Support.world()), editor: DesignEditor.Editor, id: string)
+	local function click(w: World, editor: DesignEditor.Editor, id: string)
 		local stage = assert(editor.canvas.current().stage)
-		local instance = stage.nodes[id]
-		local at, extent = w.point(instance, "AbsolutePosition"), w.point(instance, "AbsoluteSize")
-		local input = w.pointer("MouseButton1", at.X + extent.X / 2, at.Y + extent.Y / 2)
-		w.fire(stage.overlay, "InputBegan", input)
-		w.fire(w.input, "InputEnded", input)
+		local x, y = centerOf(w, stage.nodes[id])
+		drag(w, stage.overlay, x, y, {})
 		w.settle()
 	end
 
@@ -3582,25 +3604,23 @@ describe("design editor selection sets", function()
 		expect(w.read(w.find(stage.overlay, `DesignSelected_{w.second}`), "Visible")):toBe(true)
 		local union = w.find(stage.overlay, "DesignSelected")
 		local firstAt = w.point(stage.nodes[w.first], "AbsolutePosition")
-		local secondAt = w.point(stage.nodes[w.second], "AbsolutePosition")
-		local secondSize = w.point(stage.nodes[w.second], "AbsoluteSize")
+		local secondAt, secondSize =
+			w.point(stage.nodes[w.second], "AbsolutePosition"), w.point(stage.nodes[w.second], "AbsoluteSize")
 		local at, extent = w.point(union, "AbsolutePosition"), w.point(union, "AbsoluteSize")
-		expect(math.abs(at.X - firstAt.X) < 1):toBe(true)
-		expect(math.abs(at.Y - firstAt.Y) < 1):toBe(true)
-		expect(math.abs(extent.Y - (secondAt.Y + secondSize.Y - firstAt.Y)) < 1):toBe(true)
+		expect({
+			math.abs(at.X - firstAt.X) < 1,
+			math.abs(at.Y - firstAt.Y) < 1,
+			math.abs(extent.Y - (secondAt.Y + secondSize.Y - firstAt.Y)) < 1,
+		}):toEqual { true, true, true }
 		w.down[w.values.Enum.KeyCode.LeftControl] = true
 		click(w, editor, w.first)
 		w.down[w.values.Enum.KeyCode.LeftControl] = nil
 		expect(editor.session.selection:peek()):toEqual { w.second }
-		local context = w.find(editor.root, "ComposeDesignShortcuts")
-		w.fire(w.find(context, "Parent"), "Pressed")
+		w.fire(w.find(w.find(editor.root, "ComposeDesignShortcuts"), "Parent"), "Pressed")
 		w.settle()
 		expect(editor.session.selection:peek()):toEqual {}
 		expect(w.read(union, "Visible")):toBe(false)
-		editor.dispose()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, true, true)
 	end)
 
 	it("ranges siblings in layers and applies mixed shared inspector fields to every selected kind", function()
@@ -3615,26 +3635,27 @@ describe("design editor selection sets", function()
 		expect(editor.session.selection:peek()):toEqual { w.first, w.second }
 		local inspector = w.find(editor.root, "DesignInspector")
 		local textRow = w.find(inspector, "text")
-		expect(w.read(w.find(textRow, "Label"), "Text")):toBe "Text (Mixed)"
 		local box = assert(textRow:FindFirstChildWhichIsA("TextBox", true))
-		expect(w.read(box, "PlaceholderText")):toBe "Mixed"
-		expect(Support.instance(inspector):FindFirstChild("onActivate", true)):toBe(nil)
+		expect({
+			w.read(w.find(textRow, "Label"), "Text"),
+			w.read(box, "PlaceholderText"),
+			Support.instance(inspector):FindFirstChild("onActivate", true),
+		}):toEqual { "Text (Mixed)", "Mixed", nil }
 		local before = editor.session.document:peek()
-		Support.instance(box).Text = "Shared"
-		w.fire(box, "FocusLost", true)
-		w.settle()
+		editBox(w, inspector, "text", "Shared", true)
 		for _, node in editor.session.document:peek().root.children do
 			expect(node.props.text.literal):toBe "Shared"
 		end
-		expect(editor.session.undo()):toBe(true)
-		expect(editor.session.document:peek()):toBe(before)
-		expect(editor.session.redo()):toBe(true)
+		expect({ editor.session.undo(), editor.session.document:peek(), editor.session.redo() }):toEqual {
+			true,
+			before,
+			true,
+		}
 		w.down[w.values.Enum.KeyCode.LeftMeta] = true
 		w.fire(w.find(layers, w.first), "Activated")
 		w.down[w.values.Enum.KeyCode.LeftMeta] = nil
 		expect(editor.session.selection:peek()):toEqual { w.second }
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("marquees intersecting bounds from empty canvas at multiple zoom levels", function()
@@ -3646,11 +3667,9 @@ describe("design editor selection sets", function()
 			stage.zoomTo(zoom)
 			w.settle()
 			local at = w.point(stage.nodes[w.first], "AbsolutePosition")
-			local last = w.point(stage.nodes[w.second], "AbsolutePosition")
-			local extent = w.point(stage.nodes[w.second], "AbsoluteSize")
-			local x = at.X - 10
-			local y = at.Y - 10
-			w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", x, y))
+			local last, extent =
+				w.point(stage.nodes[w.second], "AbsolutePosition"), w.point(stage.nodes[w.second], "AbsoluteSize")
+			w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", at.X - 10, at.Y - 10))
 			w.fire(w.input, "InputChanged", w.pointer("MouseMovement", last.X + extent.X / 2, last.Y + 1))
 			expect(w.read(w.find(stage.overlay, "DesignMarquee"), "Visible")):toBe(true)
 			w.fire(w.input, "InputEnded", w.pointer("MouseButton1", last.X + extent.X / 2, last.Y + 1))
@@ -3659,37 +3678,27 @@ describe("design editor selection sets", function()
 			expect(w.read(w.find(stage.overlay, "DesignMarquee"), "Visible")):toBe(false)
 		end
 		expect(editor.session.canUndo:peek()):toBe(false)
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("drags the selected siblings together in one undoable stage move", function()
 		local w = Support.world()
 		local editor = w.mount()
 		local session = editor.session
-		session.select "n1"
-		expect(session.insert "Text"):toBe(true)
-		local third = session.selected:peek()
+		local third = insertOn(session, "n1", "Text")
 		session.changeMany { width = { literal = 120 }, height = { literal = 36 } }
 		session.selectMany { w.first, w.second }
 		w.settle()
 		local stage = assert(editor.canvas.current().stage)
-		local at, extent =
-			w.point(stage.nodes[w.first], "AbsolutePosition"), w.point(stage.nodes[w.first], "AbsoluteSize")
+		local x, y = centerOf(w, stage.nodes[w.first])
 		local last, size = w.point(stage.nodes[third], "AbsolutePosition"), w.point(stage.nodes[third], "AbsoluteSize")
 		local before = session.document:peek()
-		w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", at.X + extent.X / 2, at.Y + extent.Y / 2))
-		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", last.X + 20, last.Y + size.Y + 5))
-		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", last.X + 20, last.Y + size.Y + 5))
+		drag(w, stage.overlay, x, y, { { last.X + 20, last.Y + size.Y + 5 } })
 		w.settle()
-		expect(session.document:peek().root.children[1].id):toBe(third)
-		expect(session.document:peek().root.children[2].id):toBe(w.first)
-		expect(session.document:peek().root.children[3].id):toBe(w.second)
-		expect(session.undo()):toBe(true)
-		expect(session.document:peek()):toBe(before)
-		expect(session.redo()):toBe(true)
-		editor.dispose()
-		w.close()
+		local children = session.document:peek().root.children
+		expect({ children[1].id, children[2].id, children[3].id }):toEqual { third, w.first, w.second }
+		expect({ session.undo(), session.document:peek(), session.redo() }):toEqual { true, before, true }
+		finish(w, editor)
 	end)
 
 	it("wraps and unwraps from shortcuts and the layer context menu with history and source parity", function()
@@ -3703,11 +3712,13 @@ describe("design editor selection sets", function()
 		w.settle()
 		local wrapped = session.document:peek()
 		local container = wrapped.root.children[1]
-		expect(container.kind):toBe "Stack"
-		expect(#container.children):toBe(2)
-		expect(session.undo()):toBe(true)
-		expect(session.document:peek()):toBe(before)
-		expect(session.redo()):toBe(true)
+		expect({ container.kind, #container.children, session.undo(), session.document:peek(), session.redo() }):toEqual {
+			"Stack",
+			2,
+			true,
+			before,
+			true,
+		}
 		w.settle()
 		local layers = w.find(editor.root, "DesignLayers")
 		local row = w.find(layers, container.id)
@@ -3718,10 +3729,12 @@ describe("design editor selection sets", function()
 		w.fire(w.find(menu, "Unwrap"), "Activated")
 		w.settle()
 		expect(session.selection:peek()):toEqual { w.first, w.second }
-		expect(#session.document:peek().root.children):toBe(2)
-		expect(session.undo()):toBe(true)
-		expect(session.document:peek()):toBe(wrapped)
-		expect(session.redo()):toBe(true)
+		expect({ #session.document:peek().root.children, session.undo(), session.document:peek(), session.redo() }):toEqual {
+			2,
+			true,
+			wrapped,
+			true,
+		}
 		w.settle()
 		w.fire(w.find(layers, w.first), "InputBegan", w.pointer("MouseButton2", point.X + 30, point.Y + 12))
 		w.fire(w.find(menu, "Wrap"), "Activated")
@@ -3732,10 +3745,8 @@ describe("design editor selection sets", function()
 		w.down[w.values.Enum.KeyCode.LeftShift] = nil
 		w.settle()
 		expect(#session.document:peek().root.children):toBe(2)
-		local code = Design.emit(session.document:peek(), w.library)
-		expect(Design.emit(Design.parse(code, w.library), w.library)):toBe(code)
-		editor.dispose()
-		w.close()
+		roundTrip(session.document:peek(), w.library)
+		finish(w, editor)
 	end)
 
 	it("hides and locks layer rows while preserving layer selection, history and header round trips", function()
@@ -3761,23 +3772,16 @@ describe("design editor selection sets", function()
 		w.settle()
 		expect(session.selection:peek()):toEqual { w.second }
 		local before = session.document:peek()
-		local at, extent =
-			w.point(stage.nodes[w.second], "AbsolutePosition"), w.point(stage.nodes[w.second], "AbsoluteSize")
-		w.fire(stage.overlay, "InputBegan", w.pointer("MouseButton1", at.X + extent.X / 2, at.Y + extent.Y / 2))
-		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", at.X + 40, at.Y + 80))
-		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", at.X + 40, at.Y + 80))
+		local x, y = centerOf(w, stage.nodes[w.second])
+		drag(w, stage.overlay, x, y, { { x + 40, y + 80 } })
 		expect(session.document:peek()):toBe(before)
-		local code = Design.emit(before, w.library)
-		local parsed = Design.parse(code, w.library)
-		expect(parsed.root.children[1].hidden):toBe(true)
-		expect(parsed.root.children[2].locked):toBe(true)
-		expect(Design.emit(parsed, w.library)):toBe(code)
+		local parsed = Design.parse(roundTrip(before, w.library), w.library)
+		expect({ parsed.root.children[1].hidden, parsed.root.children[2].locked }):toEqual { true, true }
 		expect(session.undo()):toBe(true)
 		w.settle()
 		click(w, editor, w.second)
 		expect(session.selection:peek()):toEqual { w.second }
-		editor.dispose()
-		w.close()
+		finish(w, editor)
 	end)
 
 	it("runs clipboard, reorder and delete shortcuts on the whole selection", function()
@@ -3788,8 +3792,7 @@ describe("design editor selection sets", function()
 		session.selectMany { w.first, w.second }
 		local before = session.document:peek()
 		w.fire(w.find(shortcuts, "Duplicate"), "Pressed")
-		expect(#session.document:peek().root.children):toBe(4)
-		expect(#session.selection:peek()):toBe(2)
+		expect({ #session.document:peek().root.children, #session.selection:peek() }):toEqual { 4, 2 }
 		w.fire(w.find(shortcuts, "MoveUp"), "Pressed")
 		expect(session.document:peek().root.children[1].id):toBe(session.selection:peek()[1])
 		expect(session.undo()):toBe(true)
@@ -3797,23 +3800,20 @@ describe("design editor selection sets", function()
 		w.fire(w.find(shortcuts, "Paste"), "Pressed")
 		expect(#session.document:peek().root.children):toBe(6)
 		w.fire(w.find(shortcuts, "Delete"), "Pressed")
-		expect(#session.document:peek().root.children):toBe(4)
-		expect(session.undo()):toBe(true)
-		expect(#session.selection:peek()):toBe(2)
-		expect(session.undo()):toBe(true)
-		expect(session.undo()):toBe(true)
-		expect(session.document:peek()):toBe(before)
-		editor.dispose()
-		w.close()
+		expect({ #session.document:peek().root.children, session.undo(), #session.selection:peek() }):toEqual {
+			4,
+			true,
+			2,
+		}
+		expect({ session.undo(), session.undo(), session.document:peek() }):toEqual { true, true, before }
+		finish(w, editor)
 	end)
 
 	it("keeps scene selection offsets through a group gizmo move and respects hidden and locked subtrees", function()
 		local w = Support.world "3d"
 		local editor = w.mount()
 		local session, scene = editor.session, assert(editor.canvas.current().scene)
-		session.select "n1"
-		expect(session.insert "Part"):toBe(true)
-		local second = session.selected:peek()
+		local second = insertOn(session, "n1", "Part")
 		expect(session.change("position", { literal = { 10, 3, 0 } })):toBe(true)
 		session.selectMany { w.first, second }
 		w.settle()
@@ -3821,42 +3821,30 @@ describe("design editor selection sets", function()
 		w.settle()
 		expect(w.find(scene.world, `Selected_{w.first}`)):toBeOk()
 		expect(w.find(scene.world, `Selected_{second}`)):toBeOk()
-		local tip = w.find(scene.world, "TipX")
-		local position = w.read(w.read(tip, "CFrame"), "Position")
-		local projected = w.environment.invoke(w.read(scene.camera, "CFrame"), "PointToObjectSpace", position)
-		local at, size = w.point(scene.viewport, "AbsolutePosition"), w.point(scene.viewport, "AbsoluteSize")
-		local tanY = math.tan(math.rad(w.number(scene.camera, "FieldOfView")) / 2)
-		local tanX = tanY * size.X / size.Y
-		local z = -w.number(projected, "Z")
-		local x = at.X + (w.number(projected, "X") / z / tanX + 1) * size.X / 2
-		local y = at.Y + (1 - w.number(projected, "Y") / z / tanY) * size.Y / 2
+		local x, y = projectTip(w, scene, "TipX")
 		local before = session.document:peek()
-		w.fire(scene.viewport, "InputBegan", w.pointer("MouseButton1", x, y))
-		w.fire(w.input, "InputChanged", w.pointer("MouseMovement", x + 60, y))
-		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", x + 60, y))
+		drag(w, scene.viewport, x, y, { { x + 60, y } })
 		w.settle()
 		local function positionX(id: string): number
 			return w.number(w.read(w.read(scene.nodes[id], "CFrame"), "Position"), "X")
 		end
 		expect(positionX(w.first) > 0):toBe(true)
 		expect(positionX(second) - positionX(w.first)):toBeCloseTo(10, 0.001)
-		expect(session.undo()):toBe(true)
-		expect(session.document:peek()):toBe(before)
-		expect(session.redo()):toBe(true)
-		expect(session.hide(w.first, true)):toBe(true)
-		expect(session.lock("n1", true)):toBe(true)
+		expect({
+			session.undo(),
+			session.document:peek(),
+			session.redo(),
+			session.hide(w.first, true),
+			session.lock("n1", true),
+		}):toEqual { true, before, true, true, true }
 		w.settle()
-		expect(scene.nodes[w.first]):toBe(nil)
-		expect(scene.pick { X = at.X + size.X / 2, Y = at.Y + size.Y / 2 }):toBe(nil)
+		local cx, cy = centerOf(w, scene.viewport)
+		expect({ scene.nodes[w.first], scene.pick { X = cx, Y = cy } }):toEqual { nil, nil }
 		session.select(second)
 		w.settle()
 		expect(w.read(w.find(scene.world, "TipX"), "CanQuery")):toBe(false)
-		local code = Design.emit(session.document:peek(), w.library)
-		expect(Design.emit(Design.parse(code, w.library), w.library)):toBe(code)
-		editor.dispose()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		roundTrip(session.document:peek(), w.library)
+		finish(w, editor, true, true)
 	end)
 
 	it("toggles scene picks and marquees projected bounds without adding an edit", function()
@@ -3866,13 +3854,12 @@ describe("design editor selection sets", function()
 		w.settle()
 		scene.fit()
 		local at, size = w.point(scene.viewport, "AbsolutePosition"), w.point(scene.viewport, "AbsoluteSize")
+		local cx, cy = at.X + size.X / 2, at.Y + size.Y / 2
 		editor.session.selectMany {}
 		w.down[w.values.Enum.KeyCode.LeftShift] = true
-		w.fire(scene.viewport, "InputBegan", w.pointer("MouseButton1", at.X + size.X / 2, at.Y + size.Y / 2))
-		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", at.X + size.X / 2, at.Y + size.Y / 2))
+		drag(w, scene.viewport, cx, cy, {})
 		expect(editor.session.selection:peek()):toEqual { w.first }
-		w.fire(scene.viewport, "InputBegan", w.pointer("MouseButton1", at.X + size.X / 2, at.Y + size.Y / 2))
-		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", at.X + size.X / 2, at.Y + size.Y / 2))
+		drag(w, scene.viewport, cx, cy, {})
 		expect(editor.session.selection:peek()):toEqual {}
 		w.down[w.values.Enum.KeyCode.LeftShift] = nil
 		w.fire(scene.viewport, "InputBegan", w.pointer("MouseButton1", at.X + 5, at.Y + 5))
@@ -3881,10 +3868,7 @@ describe("design editor selection sets", function()
 		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", at.X + size.X - 5, at.Y + size.Y - 5))
 		expect(editor.session.selection:peek()):toEqual { w.first }
 		expect(editor.session.canUndo:peek()):toBe(false)
-		editor.dispose()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, true, true)
 	end)
 end)
 

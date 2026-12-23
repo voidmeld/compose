@@ -5,7 +5,6 @@ local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
 local FRAME = 1 / 60
 
 local function step(world: Support.World, seconds: number)
@@ -19,18 +18,38 @@ local function childCount(world: Support.World, node: Compose.Node): number
 	return #world.host.childrenOf(node)
 end
 
+local function mountPresence(
+	world: Support.World,
+	open: Compose.Value<boolean>,
+	render: ((Compose.PresencePhase) -> Compose.Node | { Compose.Node })?,
+	exit: (({ Compose.Node }) -> Compose.Exiting)?
+): (() -> (), Compose.Node)
+	local Frame = world.create "Frame"
+	local body: (Compose.PresencePhase) -> Compose.Node | { Compose.Node } = render or function()
+		return Frame {}
+	end
+	return world.runtime.mount(function()
+		return Frame {
+			Compose.presence(open, body, if exit then { exit = exit } else nil),
+		}
+	end, world.root)
+end
+
+local function timedExit(world: Support.World, duration: number): ({ Compose.Node }) -> Compose.Exiting
+	return function()
+		return world.runtime.timeline { duration = duration }
+	end
+end
+
 describe("presence", function()
 	it("retains a strict table-backed host node without reading an array member", function()
 		local emulator = Support.emulator { undeclaredReads = "raise" }
 		local runtime = Compose.createRuntime(emulator.adapter)
 		local Frame = runtime.create "Frame"
-		local open, completed = Compose.cell(true), Compose.cell(false)
-		local before = emulator.environment.liveObjects()
+		local open, completed, before = Compose.cell(true), Compose.cell(false), emulator.environment.liveObjects()
 		local dispose = runtime.mount(function()
 			return Frame {
-				Compose.presence(function(use)
-					return use(open)
-				end, function()
+				Compose.presence(open, function()
 					return Frame {}
 				end, {
 					exit = function()
@@ -52,20 +71,8 @@ describe("presence", function()
 	end)
 
 	it("is show when no exit is given", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return Frame {}
-				end),
-			}
-		end, world.root)
-
+		local world, open = Support.world(), Compose.cell(true)
+		local dispose, root = mountPresence(world, open)
 		expect(childCount(world, root)):toBe(1)
 		open:set(false)
 		world.settle()
@@ -74,31 +81,13 @@ describe("presence", function()
 	end)
 
 	it("retains the subtree until the exit completes", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return Frame {}
-				end, {
-					exit = function()
-						return world.runtime.timeline { duration = 0.2 }
-					end,
-				}),
-			}
-		end, world.root)
-
+		local world, open = Support.world(), Compose.cell(true)
+		local dispose, root = mountPresence(world, open, nil, timedExit(world, 0.2))
 		open:set(false)
 		world.settle()
 		expect(childCount(world, root)):toBe(1)
-
 		step(world, 0.1)
 		expect(childCount(world, root)):toBe(1)
-
 		step(world, 0.15)
 		expect(childCount(world, root)):toBe(0)
 		dispose()
@@ -106,138 +95,65 @@ describe("presence", function()
 	end)
 
 	it("releases the exit watch when the exit is already complete", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-		local completed = Compose.cell(true)
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return Frame {}
-				end, {
-					exit = function()
-						local readable: Compose.ReadOnlyValue<boolean> = completed
-						return { completed = readable }
-					end,
-				}),
-			}
-		end, world.root)
-
+		local world, open, completed = Support.world(), Compose.cell(true), Compose.cell(true)
+		local dispose, root = mountPresence(world, open, nil, function()
+			return { completed = completed }
+		end)
 		open:set(false)
 		world.settle()
 		expect(childCount(world, root)):toBe(0)
-		expect((Support.record(completed)).subscribers):toBe(nil)
+		expect(Support.record(completed).subscribers):toBe(nil)
 		dispose()
 	end)
 
 	it("reclaims a leaving subtree on re-entry, without rebuilding it", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-		local builds = 0
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					builds += 1
-					return Frame {}
-				end, {
-					exit = function()
-						return world.runtime.timeline { duration = 0.5 }
-					end,
-				}),
-			}
-		end, world.root)
-
+		local world, open, builds = Support.world(), Compose.cell(true), 0
+		local dispose, root = mountPresence(world, open, function()
+			builds += 1
+			return world.create "Frame" {}
+		end, timedExit(world, 0.5))
 		expect(builds):toBe(1)
 		local first = world.host.childrenOf(root)[1]
-
 		open:set(false)
 		world.settle()
 		step(world, 0.1)
-
 		open:set(true)
 		world.settle()
-		expect(builds):toBe(1)
-		expect(world.host.childrenOf(root)[1]):toBe(first)
-
+		expect({ builds, world.host.childrenOf(root)[1] == first }):toEqual { 1, true }
 		step(world, 1)
-		expect(childCount(world, root)):toBe(1)
-		expect(world.host.childrenOf(root)[1]):toBe(first)
+		expect({ childCount(world, root), world.host.childrenOf(root)[1] == first }):toEqual { 1, true }
 		dispose()
 	end)
 
 	it("releases a leaving subtree when its owner is disposed", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-
-		local dispose = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return Frame {}
-				end, {
-					exit = function()
-						return world.runtime.timeline { duration = 100 }
-					end,
-				}),
-			}
-		end, world.root)
-
+		local world, open = Support.world(), Compose.cell(true)
+		local dispose = mountPresence(world, open, nil, timedExit(world, 100))
 		open:set(false)
 		world.settle()
 		dispose()
-		expect(world.host.liveNodes()):toBe(1)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.liveNodes(), world.host.counts().frameListeners }):toEqual { 1, 0 }
 	end)
 
 	it("releases the subtree and reports when the exit raises", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return Frame {}
-				end, {
-					exit = function(): Compose.Exiting
-						error "no"
-					end,
-				}),
-			}
-		end, world.root)
-
+		local world, open = Support.world(), Compose.cell(true)
+		local dispose, root = mountPresence(world, open, nil, function(): Compose.Exiting
+			error "no"
+		end)
 		expect(childCount(world, root)):toBe(1)
-		local ok, err = pcall(function()
+		pcall(function()
 			open:set(false)
 			world.settle()
 		end)
-		local _ = ok
-		local _ = err
 		expect(childCount(world, root)):toBe(0)
 		dispose()
 	end)
 
 	it("releases the subtree when the exit returns something that cannot complete", function()
-		local world = Support.world()
+		local world, open = Support.world(), Compose.cell(true)
 		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-
 		local dispose, root = world.runtime.mount(function()
 			return Frame {
-				Support.invoke(Compose.presence, function(use: Compose.Use)
-					return use(open)
-				end, function()
+				Support.invoke(Compose.presence, open, function()
 					return Frame {}
 				end, {
 					exit = function()
@@ -246,7 +162,6 @@ describe("presence", function()
 				}),
 			}
 		end, world.root)
-
 		pcall(function()
 			open:set(false)
 			world.settle()
@@ -256,25 +171,11 @@ describe("presence", function()
 	end)
 
 	it("builds a run of nodes, not only one", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
+		local world, open = Support.world(), Compose.cell(true)
 		local Label = world.create "Label"
-		local open = Compose.cell(true)
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return { Label "A" {}, Label "B" {}, Label "C" {} }
-				end, {
-					exit = function()
-						return world.runtime.timeline { duration = 0.1 }
-					end,
-				}),
-			}
-		end, world.root)
-
+		local dispose, root = mountPresence(world, open, function()
+			return { Label "A" {}, Label "B" {}, Label "C" {} }
+		end, timedExit(world, 0.1))
 		expect(childCount(world, root)):toBe(3)
 		open:set(false)
 		world.settle()
@@ -286,65 +187,31 @@ describe("presence", function()
 	end)
 
 	it("lets the subtree read that it is leaving", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(true)
-
-		local dispose, root = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function(phase)
-					return Frame {
-						Alpha = function(use)
-							return if use(phase.exiting) then 0 else 1
-						end,
-					}
-				end, {
-					exit = function()
-						return world.runtime.timeline { duration = 0.2 }
-					end,
-				}),
+		local world, open = Support.world(), Compose.cell(true)
+		local dispose, root = mountPresence(world, open, function(phase)
+			return world.create "Frame" {
+				Alpha = function(use)
+					return if use(phase.exiting) then 0 else 1
+				end,
 			}
-		end, world.root)
-
+		end, timedExit(world, 0.2))
 		local node = world.host.childrenOf(root)[1]
 		expect(world.host.propertyOf(node, "Alpha")):toBe(1)
-
 		open:set(false)
 		world.settle()
 		expect(world.host.propertyOf(node, "Alpha")):toBe(0)
-
 		open:set(true)
 		world.settle()
-		expect(world.host.childrenOf(root)[1]):toBe(node)
-		expect(world.host.propertyOf(node, "Alpha")):toBe(1)
-
+		expect({ world.host.childrenOf(root)[1] == node, world.host.propertyOf(node, "Alpha") }):toEqual { true, 1 }
 		step(world, 0.5)
 		expect(childCount(world, root)):toBe(1)
 		dispose()
 	end)
 
 	it("leaves nothing behind across many enter and exit cycles", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local open = Compose.cell(false)
+		local world, open = Support.world(), Compose.cell(false)
 		local before = world.host.liveNodes()
-
-		local dispose = world.runtime.mount(function()
-			return Frame {
-				Compose.presence(function(use: Compose.Use)
-					return use(open)
-				end, function()
-					return Frame {}
-				end, {
-					exit = function()
-						return world.runtime.timeline { duration = 0.05 }
-					end,
-				}),
-			}
-		end, world.root)
-
+		local dispose = mountPresence(world, open, nil, timedExit(world, 0.05))
 		for _ = 1, 10 do
 			open:set(true)
 			world.settle()
@@ -352,10 +219,8 @@ describe("presence", function()
 			world.settle()
 			step(world, 0.1)
 		end
-
 		dispose()
-		expect(world.host.liveNodes()):toBe(before)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.liveNodes(), world.host.counts().frameListeners }):toEqual { before, 0 }
 	end)
 end)
 

@@ -6,6 +6,13 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
+local function mountFrame(world: Support.World, fn: () -> ()): (() -> (), Compose.Node)
+	return world.runtime.mount(function()
+		fn()
+		return world.create "Frame" {}
+	end, world.root)
+end
+
 describe("createSharedResource", function()
 	Test.beforeEach(function()
 		Compose.__resetForTests()
@@ -17,16 +24,12 @@ describe("createSharedResource", function()
 			builds += 1
 			return { id = builds }, nil
 		end)
-
 		local owner = Compose.createOwner()
 		local first, second
 		Compose.withOwner(owner, function()
-			first = acquire()
-			second = acquire()
+			first, second = acquire(), acquire()
 		end)
-
-		expect(builds):toBe(1)
-		expect(first):toBe(second)
+		expect({ builds, first == second }):toEqual { 1, true }
 		Compose.owner.dispose(owner)
 	end)
 
@@ -37,16 +40,12 @@ describe("createSharedResource", function()
 				torn += 1
 			end
 		end)
-
-		local first = Compose.createOwner()
-		local second = Compose.createOwner()
-		Compose.withOwner(first, function()
-			acquire()
-		end)
-		Compose.withOwner(second, function()
-			acquire()
-		end)
-
+		local first, second = Compose.createOwner(), Compose.createOwner()
+		for _, owner in { first, second } do
+			Compose.withOwner(owner, function()
+				acquire()
+			end)
+		end
 		Compose.owner.dispose(first)
 		expect(torn):toBe(0)
 		Compose.owner.dispose(second)
@@ -60,20 +59,13 @@ describe("createSharedResource", function()
 			builds += 1
 			return { id = builds }, nil
 		end)
-
-		local first = Compose.createOwner()
-		local firstValue
-		Compose.withOwner(first, function()
-			firstValue = acquire()
+		local firstValue, first = Support.owned(function()
+			return acquire()
 		end)
 		Compose.owner.dispose(first)
-
-		local second = Compose.createOwner()
-		local secondValue
-		Compose.withOwner(second, function()
-			secondValue = acquire()
+		local secondValue, second = Support.owned(function()
+			return acquire()
 		end)
-
 		expect(builds):toBe(2)
 		expect(secondValue).never:toBe(firstValue)
 		Compose.owner.dispose(second)
@@ -88,19 +80,13 @@ describe("createSharedResource", function()
 			end
 			return "second attempt", nil
 		end)
-
 		local owner = Compose.createOwner()
 		Compose.withOwner(owner, function()
 			expect(function()
 				acquire()
 			end):toThrow "could not build"
+			expect(acquire()):toBe "second attempt"
 		end)
-
-		local value
-		Compose.withOwner(owner, function()
-			value = acquire()
-		end)
-		expect(value):toBe "second attempt"
 		Compose.owner.dispose(owner)
 	end)
 
@@ -112,16 +98,13 @@ describe("createSharedResource", function()
 				torn += 1
 			end
 		end)
-
 		local function Panel()
 			acquire()
 			return world.create "Frame" {}
 		end
-
 		local dispose = world.runtime.mount(function()
 			return world.create "Screen" { Panel(), Panel() }
 		end, world.root)
-
 		expect(torn):toBe(0)
 		dispose()
 		expect(torn):toBe(1)
@@ -147,43 +130,31 @@ describe("runtime.connect", function()
 	it("subscribes to an existing node and releases with the owner", function()
 		local world = Support.world()
 		world.host.declareEvent("External", "Poked")
-		local external = world.host.makeNode "External"
-		local pokes = 0
-
-		local dispose = world.runtime.mount(function()
+		local external, pokes = world.host.makeNode "External", 0
+		local dispose = mountFrame(world, function()
 			world.runtime.connect(external, "Poked", function()
 				pokes += 1
 			end)
-			return world.create "Frame" {}
-		end, world.root)
-
+		end)
 		world.host.dispatch(external, "Poked")
 		expect(pokes):toBe(1)
-
 		dispose()
 		world.host.dispatch(external, "Poked")
-		expect(pokes):toBe(1)
-		expect(world.host.liveSubscriptions()):toBe(0)
-		expect(world.host.isAlive(external)):toBe(true)
+		expect({ pokes, world.host.liveSubscriptions(), world.host.isAlive(external) }):toEqual { 1, 0, true }
 	end)
 
 	it("returns an unsubscribe that is safe to call twice", function()
 		local world = Support.world()
-		local external = world.host.makeNode "External"
-		local pokes = 0
-
-		local dispose = world.runtime.mount(function()
+		local external, pokes = world.host.makeNode "External", 0
+		local dispose = mountFrame(world, function()
 			local off = world.runtime.connect(external, "Poked", function()
 				pokes += 1
 			end)
 			off()
 			off()
-			return world.create "Frame" {}
-		end, world.root)
-
+		end)
 		world.host.dispatch(external, "Poked")
-		expect(pokes):toBe(0)
-		expect(world.host.liveSubscriptions()):toBe(0)
+		expect({ pokes, world.host.liveSubscriptions() }):toEqual { 0, 0 }
 		dispose()
 	end)
 
@@ -193,12 +164,10 @@ describe("runtime.connect", function()
 		expect(function()
 			world.runtime.connect(external, "Poked", function() end)
 		end):toThrow "owner/no-active-owner"
-
 		expect(function()
-			world.runtime.mount(function()
+			mountFrame(world, function()
 				Support.invoke(world.runtime.connect, 42, "Poked", function() end)
-				return world.create "Frame" {}
-			end, world.root)
+			end)
 		end):toThrow "mount/not-a-node"
 	end)
 end)
@@ -259,34 +228,26 @@ describe("nested shared resources", function()
 
 	it("keeps the nested resource while the outer one is still held", function()
 		local world = Support.world()
-		local outer, _inner, log = pair()
-
-		local first = world.runtime.mount(function()
+		local outer, _, log = pair()
+		local first = mountFrame(world, function()
 			outer()
-			return world.create "Frame" {}
-		end, world.root)
-		local second = world.runtime.mount(function()
+		end)
+		local second = mountFrame(world, function()
 			outer()
-			return world.create "Frame" {}
-		end, world.root)
-
+		end)
 		expect(table.concat(log, ",")):toBe "build B,build A"
-
 		first()
 		expect(table.concat(log, ",")):toBe "build B,build A"
-
 		second()
 		expect(table.concat(log, ",")):toBe "build B,build A,tear A,tear B"
 	end)
 
 	it("tears each level down exactly once", function()
 		local world = Support.world()
-		local outer, _inner, log = pair()
-		local dispose = world.runtime.mount(function()
+		local outer, _, log = pair()
+		local dispose = mountFrame(world, function()
 			outer()
-			return world.create "Frame" {}
-		end, world.root)
-
+		end)
 		dispose()
 		dispose()
 		local teardowns = 0
@@ -300,25 +261,19 @@ describe("nested shared resources", function()
 
 	it("builds both again after the last reference goes", function()
 		local world = Support.world()
-		local outer, _inner, log = pair()
-
-		local first = world.runtime.mount(function()
+		local outer, _, log = pair()
+		mountFrame(world, function()
 			outer()
-			return world.create "Frame" {}
-		end, world.root)
-		first()
-
-		local second = world.runtime.mount(function()
+		end)()
+		local second = mountFrame(world, function()
 			outer()
-			return world.create "Frame" {}
-		end, world.root)
+		end)
 		expect(table.concat(log, ",")):toBe "build B,build A,tear A,tear B,build B,build A"
 		second()
 	end)
 
 	it("releases the nested lifetime when the outer teardown raises", function()
-		local innerBuilds = 0
-		local innerTeardowns = 0
+		local innerBuilds, innerTeardowns = 0, 0
 		local inner = Compose.createSharedResource(function()
 			innerBuilds += 1
 			return { id = innerBuilds }, function()
@@ -330,27 +285,20 @@ describe("nested shared resources", function()
 				error "outer cleanup failed"
 			end
 		end)
-
 		local first, releaseFirst = outer.detached()
-		expect(function()
-			releaseFirst()
-		end):toThrow "outer cleanup failed"
+		expect(releaseFirst):toThrow "outer cleanup failed"
 		releaseFirst()
 		expect(innerTeardowns):toBe(1)
-
 		local second, releaseSecond = outer.detached()
 		expect(second).never:toBe(first)
 		expect(second.id):toBe(2)
-		expect(function()
-			releaseSecond()
-		end):toThrow "outer cleanup failed"
+		expect(releaseSecond):toThrow "outer cleanup failed"
 		releaseSecond()
 		expect(innerTeardowns):toBe(2)
 	end)
 
 	it("runs and reports outer and nested cleanup failures", function()
-		local builds = 0
-		local log: { string } = {}
+		local builds, log: { string } = 0, {}
 		local inner = Compose.createSharedResource(function()
 			builds += 1
 			local generation = builds
@@ -372,18 +320,17 @@ describe("nested shared resources", function()
 					end
 				end
 		end)
-
 		local first, releaseFirst = outer.detached()
 		expect(first):toBe(1)
 		local ok, err: unknown = pcall(releaseFirst)
 		expect(ok):toBe(false)
 		expect(log):toEqual { "outer 1", "inner 1" }
-		expect(tostring(err)):toContain "2 errors while disposing an owner"
-		expect(tostring(err)):toContain "outer cleanup failed"
-		expect(tostring(err)):toContain "inner cleanup failed"
+		local text = tostring(err)
+		expect(text):toContain "2 errors while disposing an owner"
+		expect(text):toContain "outer cleanup failed"
+		expect(text):toContain "inner cleanup failed"
 		releaseFirst()
 		expect(log):toEqual { "outer 1", "inner 1" }
-
 		local second, releaseSecond = outer.detached()
 		expect(second):toBe(2)
 		releaseSecond()
@@ -405,15 +352,11 @@ describe("nested shared resources", function()
 			table.insert(log, "reached")
 			error "the outer factory failed"
 		end)
-
-		local ok = pcall(function()
-			world.runtime.mount(function()
+		expect(function()
+			mountFrame(world, function()
 				outer()
-				return world.create "Frame" {}
-			end, world.root)
-		end)
-		expect(ok):toBe(false)
-
+			end)
+		end):toThrow()
 		expect(table.concat(log, ",")):toBe "build B,reached,tear B"
 	end)
 
@@ -427,20 +370,13 @@ describe("nested shared resources", function()
 			end
 			return "value", nil
 		end)
-
-		pcall(function()
-			world.runtime.mount(function()
-				resource()
-				return world.create "Frame" {}
-			end, world.root)
+		pcall(mountFrame, world, function()
+			resource()
 		end)
-
 		local dispose, node = world.runtime.mount(function()
-			local value = resource()
-			return world.create "Frame" { Text = value }
+			return world.create "Frame" { Text = resource() }
 		end, world.root)
-		expect(world.host.propertyOf(node, "Text")):toBe "value"
-		expect(attempts):toBe(2)
+		expect({ world.host.propertyOf(node, "Text"), attempts }):toEqual { "value", 2 }
 		dispose()
 	end)
 
@@ -452,7 +388,6 @@ describe("nested shared resources", function()
 				table.insert(log, "tear")
 			end
 		end)
-
 		local value, release = resource.detached()
 		expect(value):toBe "value"
 		release()

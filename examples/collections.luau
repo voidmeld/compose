@@ -1,32 +1,20 @@
 --!strict
-
 local Compose = require "../src/core"
 local TestScene = require "../test-scene"
-
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
 type Message = { id: number, body: string }
 type Entity = { id: number, x: number, y: number, z: number }
 
 local function log(): (number, number)
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
-	local cell = Compose.cell
-
-	local ROW = 20
-	local allocateMessages: (number, Message?) -> { Message } = table.create
-	local messages: { Message } = allocateMessages(10000)
-	for index = 1, 10000 do
-		messages[index] = { id = index, body = "message " .. index }
+	local Host, ROW = runtime.constructors, 20
+	local messages: { Message } = {}
+	for i = 1, 10000 do
+		messages[i] = { id = i, body = "message " .. i }
 	end
-	local history = cell(messages)
-	local initialViewport: Compose.OrderedCollectionViewport = { offset = 10000 * ROW - 120, size = 120 }
-	local viewport = cell(initialViewport)
-	local status = cell<<Compose.OrderedCollectionStatus>> {
+	local history = Compose.cell(messages)
+	local viewport = Compose.cell<<Compose.OrderedCollectionViewport>> { offset = 10000 * ROW - 120, size = 120 }
+	local status = Compose.cell<<Compose.OrderedCollectionStatus>> {
 		mode = "all",
 		direction = "vertical",
 		total = 0,
@@ -40,23 +28,19 @@ local function log(): (number, number)
 		following = false,
 		measured = 0,
 	}
-
+	local layout: Compose.OrderedCollectionLayout = { itemSize = ROW }
 	local dispose, root = runtime.mount(function()
 		return Host.Frame {
 			Compose.OrderedCollection {
 				from = history,
-				key = function(message: Message): number
-					return message.id
+				key = function(m: Message): number
+					return m.id
 				end,
-
 				mode = "windowed",
 				viewport = viewport,
-				layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-					return value
-				end) { itemSize = ROW },
+				layout = layout,
 				follow = "end",
 				status = status,
-
 				render = function(message, placement)
 					return Host.Line {
 						Text = function(use)
@@ -70,30 +54,23 @@ local function log(): (number, number)
 			},
 		}
 	end, test.root)
-
 	local mounted = #test.childrenOf(root)
-	assert(status:peek().total == 10000, "the whole history is not there")
-	assert(mounted == 6, "a windowed log mounted more than its viewport")
-	assert(status:peek().following, "a log parked at the bottom is not following")
+	assert(status:peek().total == 10000 and mounted == 6 and status:peek().following, "windowed log state mismatch")
 
 	local grown = table.clone(messages)
 	table.insert(grown, { id = 10001, body = "message 10001" })
 	test.resetCounts()
 	history:set(grown)
 	runtime:settle()
-
-	assert(status:peek().following, "an append disengaged the follow")
-	assert(status:peek().desiredOffset == 10001 * ROW - 120, "the follow did not target the new end")
-
+	local desired = status:peek().desiredOffset
+	assert(status:peek().following and desired == 10001 * ROW - 120, "follow did not target new end")
 	local built = test.counts().createNode
-	assert(built == 1, "following the end did not mount the appended message")
-	viewport:set { offset = numberValue(status:peek().desiredOffset), size = 120 }
+	assert(built == 1 and type(desired) == "number", "append did not mount 1 message")
+	viewport:set { offset = desired, size = 120 }
 	runtime:settle()
-	assert(status:peek().desiredOffset == nil, "the applied scroll request remained pending")
-	assert(test.counts().createNode == built, "acknowledging the scroll rebuilt a retained message")
-
+	assert(status:peek().desiredOffset == nil and test.counts().createNode == built, "scroll ack mismatch")
 	dispose()
-	assert(test.liveNodes() == 1, "the log leaked")
+	assert(test.liveNodes() == 1, "log leaked")
 	return mounted, built
 end
 
@@ -101,19 +78,14 @@ local function field(): (number, number)
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
 	local Host = runtime.constructors
-	local cell = Compose.cell
-
-	local allocateRecords: (number, Entity?) -> { Entity } = table.create
-	local records: { Entity } = allocateRecords(4000)
-	for index = 1, 4000 do
-		records[index] = { id = index, x = (index - 1) * 10, y = 0, z = 0 }
+	local records: { Entity } = {}
+	for i = 1, 4000 do
+		records[i] = { id = i, x = (i - 1) * 10, y = 0, z = 0 }
 	end
-	local entities = cell(records)
-	local initialCamera: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-	local camera = cell(initialCamera)
-	local initialPinned: { [number]: boolean } = {}
-	local pinned = cell(initialPinned)
-	local status = cell<<Compose.SpatialCollectionStatus>> {
+	local entities = Compose.cell(records)
+	local camera = Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 }
+	local pinned = Compose.cell<<{ [number]: boolean }>> {}
+	local status = Compose.cell<<Compose.SpatialCollectionStatus>> {
 		total = 0,
 		retained = 0,
 		queried = 0,
@@ -121,18 +93,16 @@ local function field(): (number, number)
 		perTier = {},
 		cells = 0,
 	}
-
-	local dispose, field = runtime.mount(function()
+	local dispose, mountedField = runtime.mount(function()
 		return Host.Frame {
 			Compose.SpatialCollection {
 				from = entities,
-				key = function(entity: Entity): number
-					return entity.id
+				key = function(e: Entity): number
+					return e.id
 				end,
-				position = function(entity: Entity): (number, number, number)
-					return entity.x, entity.y, entity.z
+				position = function(e: Entity): (number, number, number)
+					return e.x, e.y, e.z
 				end,
-
 				origin = camera,
 				cellSize = 64,
 				hysteresis = 24,
@@ -143,35 +113,32 @@ local function field(): (number, number)
 				},
 				pinned = pinned,
 				status = status,
-
-				render = function(entity, representation)
+				render = function(entity, rep)
 					return Host.Unit {
 						Id = function(use)
 							return use(entity).id
 						end,
 						Tier = function(use)
-							return use(representation).name
+							return use(rep).name
 						end,
 					}
 				end,
 			},
 		}
 	end, test.root)
-
 	local published = status:peek()
-	assert(published.total == 4000, "the whole population is not there")
-	assert(published.queried < 200, "the broad phase scanned too much of the world")
+	assert(published.total == 4000 and published.queried < 200, "broad phase mismatch")
 	local retained = published.retained
 
 	pinned:set { [400] = true }
 	runtime:settle()
 	local pinnedTier: string? = nil
-	for _, child in test.childrenOf(field) do
+	for _, child in test.childrenOf(mountedField) do
 		if test.propertyOf(child, "Id") == 400 then
 			pinnedTier = tostring(test.propertyOf(child, "Tier"))
 		end
 	end
-	assert(pinnedTier == "marker", "a pinned objective was not retained as a marker")
+	assert(pinnedTier == "marker", "pinned objective not marker")
 
 	test.resetCounts()
 	for _ = 1, 20 do
@@ -180,23 +147,19 @@ local function field(): (number, number)
 		camera:set { x = 0, y = 0, z = 0 }
 		runtime:settle()
 	end
-	local churn = test.counts().createNode + test.counts().destroyNode
-	assert(churn == 0, "jitter on a tier boundary caused churn")
-
+	assert(test.counts().createNode + test.counts().destroyNode == 0, "jitter caused churn")
 	dispose()
-	assert(test.liveNodes() == 1, "the field leaked")
+	assert(test.liveNodes() == 1, "field leaked")
 	return retained, published.queried
-end
-
-local function run(): string
-	local mounted, built = log()
-	local retained, queried = field()
-	return ("log %d/%d built %d | field %d of 4000, queried %d"):format(mounted, 10000, built, retained, queried)
 end
 
 return {
 	name = "collections",
 	what = "a windowed log and a relevance-retained field, both doing work proportional to what is visible",
 	expected = "log 6/10000 built 1 | field 31 of 4000, queried 39",
-	run = run,
+	run = function(): string
+		local mounted, built = log()
+		local retained, queried = field()
+		return ("log %d/10000 built %d | field %d of 4000, queried %d"):format(mounted, built, retained, queried)
+	end,
 }

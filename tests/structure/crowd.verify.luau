@@ -5,7 +5,6 @@ local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
-
 local world: Support.World
 
 local function idsOf(root: Compose.Node): { string }
@@ -40,6 +39,10 @@ describe("crowd tier under churn", function()
 			return unit.x, unit.y, unit.z
 		end
 
+		local function originAt(): Compose.Value<Compose.SpatialCollectionPoint>
+			return Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 }
+		end
+
 		local function mountSpatial(
 			units: Compose.Value<{ Unit }>,
 			origin: Compose.Value<Compose.SpatialCollectionPoint>
@@ -65,16 +68,9 @@ describe("crowd tier under churn", function()
 		end
 
 		it("does not leak membership under rapid enter and leave", function()
-			local before = world.host.liveNodes()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local units = Compose.cell((function(value: { Unit }): { Unit }
-				return value
-			end) {})
+			local before, origin, units = world.host.liveNodes(), originAt(), Compose.cell<<{ Unit }>> {}
 			local dispose, root = mountSpatial(units, origin)
-
-			local inside: { Unit } = {}
-			local outside: { Unit } = {}
+			local inside: { Unit }, outside: { Unit } = {}, {}
 			for index = 1, 5 do
 				inside[index] = { id = "s" .. index, x = index * 10, y = 0, z = 0 }
 				outside[index] = { id = "s" .. index, x = 10000 + index, y = 0, z = 0 }
@@ -87,35 +83,27 @@ describe("crowd tier under churn", function()
 				world.settle()
 				expect(#idsOf(root)):toBe(0)
 			end
-
 			units:set(inside)
 			world.settle()
 			expect(world.host.liveNodes()):toBe(before + 1 + 5)
-
 			dispose()
 			expect(world.host.liveNodes()):toBe(before)
 		end)
 
 		it("follows a source permutation with identity intact and no rebuilds", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
 			local ordered: { Unit } = {}
 			for index = 1, 6 do
 				ordered[index] = { id = "p" .. index, x = index * 10, y = 0, z = 0 }
 			end
 			local units = Compose.cell(ordered)
-			local dispose, root = mountSpatial(units, origin)
+			local dispose, root = mountSpatial(units, originAt())
 			expect(idsOf(root)):toEqual { "p1", "p2", "p3", "p4", "p5", "p6" }
-
 			local before = nodesByKey(root)
 			world.host.resetCounts()
-
 			units:set { ordered[4], ordered[1], ordered[6], ordered[2], ordered[5], ordered[3] }
 			world.settle()
-
 			expect(idsOf(root)):toEqual { "p4", "p1", "p6", "p2", "p5", "p3" }
-			expect(world.host.counts().createNode):toBe(0)
-			expect(world.host.counts().destroyNode):toBe(0)
+			expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 0, 0 }
 			local after = nodesByKey(root)
 			for key, node in before do
 				expect(after[key]):toBe(node)
@@ -124,15 +112,12 @@ describe("crowd tier under churn", function()
 		end)
 
 		it("hosts a keyed sublist inside each retained entity and tears it all down", function()
-			local before = world.host.liveNodes()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
+			local before, origin = world.host.liveNodes(), originAt()
 			local parts = Compose.cell { { id = "arm" }, { id = "leg" } }
-			local initialUnits: { Unit } = {
+			local units = Compose.cell<<{ Unit }>> {
 				{ id = "w1", x = 10, y = 0, z = 0 },
 				{ id = "w2", x = 20, y = 0, z = 0 },
 			}
-			local units = Compose.cell(initialUnits)
 			local dispose, root = world.runtime.mount(function()
 				return world.create "Frame" {
 					Compose.SpatialCollection {
@@ -147,9 +132,7 @@ describe("crowd tier under churn", function()
 									return use(value).id
 								end,
 								Compose.keyed {
-									from = function(use: Compose.Use)
-										return use(parts)
-									end,
+									from = parts,
 									key = function(part: { id: string })
 										return part.id
 									end,
@@ -166,21 +149,17 @@ describe("crowd tier under churn", function()
 					},
 				}
 			end, world.root)
-
 			local unit = world.host.childrenOf(root)[1]
 			expect(#world.host.childrenOf(unit)):toBe(2)
-
 			parts:set { { id = "leg" }, { id = "arm" }, { id = "tail" } }
 			world.settle()
 			expect(#world.host.childrenOf(unit)):toBe(3)
-
 			origin:set { x = 10000, y = 0, z = 0 }
 			world.settle()
 			expect(#idsOf(root)):toBe(0)
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
 			expect(#idsOf(root)):toBe(2)
-
 			dispose()
 			expect(world.host.liveNodes()):toBe(before)
 		end)
@@ -222,39 +201,39 @@ describe("crowd tier under churn", function()
 		end
 
 		it("keeps the world layer's node through twenty modal cycles", function()
-			local initialLayers: { Layer } = { { id = "world" } }
-			local layers = Compose.cell(initialLayers)
+			local layers = Compose.cell<<{ Layer }>> { { id = "world" } }
 			local dispose, root = mountStack(layers)
 			local worldNode = world.host.childrenOf(root)[1]
-
 			for cycle = 1, 20 do
 				layers:set { { id = "world" }, { id = "modal" .. cycle } }
 				world.settle()
-				expect(world.host.childrenOf(root)[1]):toBe(worldNode)
-				expect(world.host.propertyOf(worldNode, "Covered")):toBe(true)
-				expect(world.host.propertyOf(worldNode, "Top")):toBe(false)
-
+				expect({
+					world.host.childrenOf(root)[1] == worldNode,
+					world.host.propertyOf(worldNode, "Covered"),
+					world.host.propertyOf(worldNode, "Top"),
+				}):toEqual { true, true, false }
 				layers:set { { id = "world" } }
 				world.settle()
-				expect(world.host.childrenOf(root)[1]):toBe(worldNode)
-				expect(world.host.propertyOf(worldNode, "Covered")):toBe(false)
-				expect(world.host.propertyOf(worldNode, "Top")):toBe(true)
+				expect({
+					world.host.childrenOf(root)[1] == worldNode,
+					world.host.propertyOf(worldNode, "Covered"),
+					world.host.propertyOf(worldNode, "Top"),
+				}):toEqual { true, false, true }
 			end
-
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)
 
 		it("gives every layer of a deep stack its depth from the top", function()
-			local initialLayers: { Layer } = { { id = "a" }, { id = "b" }, { id = "c" } }
-			local layers = Compose.cell(initialLayers)
-			local dispose, root = mountStack(layers)
-			local children = world.host.childrenOf(root)
-			expect(world.host.propertyOf(children[1], "DepthFromTop")):toBe(2)
-			expect(world.host.propertyOf(children[2], "DepthFromTop")):toBe(1)
-			expect(world.host.propertyOf(children[3], "DepthFromTop")):toBe(0)
-			expect(world.host.propertyOf(children[3], "Top")):toBe(true)
-			expect(world.host.propertyOf(children[3], "Covered")):toBe(false)
+			local dispose, root = mountStack(Compose.cell<<{ Layer }>> { { id = "a" }, { id = "b" }, { id = "c" } })
+			local c = world.host.childrenOf(root)
+			expect({
+				world.host.propertyOf(c[1], "DepthFromTop"),
+				world.host.propertyOf(c[2], "DepthFromTop"),
+				world.host.propertyOf(c[3], "DepthFromTop"),
+				world.host.propertyOf(c[3], "Top"),
+				world.host.propertyOf(c[3], "Covered"),
+			}):toEqual { 2, 1, 0, true, false }
 			dispose()
 		end)
 	end)
@@ -262,15 +241,13 @@ describe("crowd tier under churn", function()
 	describe("OrderedCollection adversarial updates", function()
 		type Row = { id: string }
 
-		it("absorbs a reorder and a viewport move landing in one batch", function()
-			local items: { Row } = {}
-			for index = 1, 40 do
-				items[index] = { id = "r" .. index }
-			end
-			local list = Compose.cell(items)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local dispose, root = world.runtime.mount(function()
+		local function mountWindowed(
+			list: Compose.Value<{ Row }>,
+			viewport: Compose.Value<Compose.OrderedCollectionViewport>,
+			render: (Compose.ReadOnlyValue<Row>) -> Compose.Node
+		)
+			local layout: Compose.OrderedCollectionLayout = { itemSize = 10 }
+			return world.runtime.mount(function()
 				return world.create "Frame" {
 					Compose.OrderedCollection {
 						from = list,
@@ -279,24 +256,33 @@ describe("crowd tier under churn", function()
 						end,
 						mode = "windowed",
 						viewport = viewport,
-						layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-							return value
-						end) { itemSize = 10 },
+						layout = layout,
 						render = function(value)
-							return world.create "Row" {
-								Id = function(use)
-									return use(value).id
-								end,
-							}
+							return render(value)
 						end,
 					},
 				}
 			end, world.root)
-			expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
+		end
 
+		it("absorbs a reorder and a viewport move landing in one batch", function()
+			local items: { Row } = {}
+			for index = 1, 40 do
+				items[index] = { id = "r" .. index }
+			end
+			local list = Compose.cell(items)
+			local viewport = Compose.cell<<Compose.OrderedCollectionViewport>> { offset = 0, size = 30 }
+			local dispose, root = mountWindowed(list, viewport, function(value)
+				return world.create "Row" {
+					Id = function(use)
+						return use(value).id
+					end,
+				}
+			end)
+			expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
 			world.batch(function()
-				local allocateReversed: (number, Row?) -> { Row } = table.create
-				local reversed: { Row } = allocateReversed(40)
+				local allocateRows: (number, Row?) -> { Row } = table.create
+				local reversed: { Row } = allocateRows(40)
 				for index = 40, 1, -1 do
 					table.insert(reversed, items[index])
 				end
@@ -304,9 +290,7 @@ describe("crowd tier under churn", function()
 				viewport:set { offset = 100, size = 30 }
 			end)
 			world.settle()
-
 			expect(idsOf(root)):toEqual { "r30", "r29", "r28" }
-
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)
@@ -323,34 +307,16 @@ describe("crowd tier under churn", function()
 				return rows
 			end
 			local list = Compose.cell(fresh(50))
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local dispose = world.runtime.mount(function()
-				return world.create "Frame" {
-					Compose.OrderedCollection {
-						from = list,
-						key = function(row: Row)
-							return row.id
-						end,
-						mode = "windowed",
-						viewport = viewport,
-						layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-							return value
-						end) { itemSize = 10 },
-						render = function()
-							return world.create "Row" {}
-						end,
-					},
-				}
-			end, world.root)
-
+			local viewport = Compose.cell<<Compose.OrderedCollectionViewport>> { offset = 0, size = 30 }
+			local dispose = mountWindowed(list, viewport, function()
+				return world.create "Row" {}
+			end)
 			for round = 1, 10 do
 				viewport:set { offset = round * 40, size = 30 }
 				world.settle()
 				list:set(fresh(50))
 				world.settle()
 			end
-
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)

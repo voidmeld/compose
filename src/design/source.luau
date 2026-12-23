@@ -10,8 +10,19 @@ type Literal = Types.Literal
 type Library = Types.Library
 type Value = Types.Value
 type Record = { [string | number]: Literal }
+type Import = { name: string, line: string, position: number }
+
+export type EmitOptions = Types.EmitOptions
 
 local source = { parse = Read.parse, parseScene = Read.parseScene, parseLiteral = Read.parseLiteral }
+local WIDTH = 120
+local SCALARS: { [string]: string } = {
+	number = "number",
+	boolean = "boolean",
+	vector3 = "{ number }",
+	list = "{ { [string]: unknown } }",
+	record = "{ [string]: unknown }",
+}
 
 local function before(a: string | number, b: string | number): boolean
 	if type(a) == "number" and type(b) == "number" then
@@ -53,13 +64,11 @@ local function literal(value: Literal): string
 	end
 	local pieces: { string } = {}
 	for index, key in keys do
-		table.insert(pieces, prefix(key, index) .. literal(value[key]))
+		pieces[index] = prefix(key, index) .. literal(value[key])
 	end
 	return "{ " .. table.concat(pieces, ", ") .. " }"
 end
 source.literal = literal
-
-local WIDTH = 120
 
 local function layoutHeader(header: Literal): string
 	local function lay(current: Literal, depth: number, used: number): string
@@ -72,16 +81,17 @@ local function layoutHeader(header: Literal): string
 		end
 		local lines = { "{" }
 		for index, key in keysOf(current) do
-			local prefix = prefix(key, index)
-			local width = (depth + 1) * 4 + #prefix + 1
-			table.insert(lines, string.rep("\t", depth + 1) .. prefix .. lay(current[key], depth + 1, width) .. ",")
+			local lead = prefix(key, index)
+			lines[#lines + 1] = string.rep("\t", depth + 1)
+				.. lead
+				.. lay(current[key], depth + 1, (depth + 1) * 4 + #lead + 1)
+				.. ","
 		end
-		table.insert(lines, string.rep("\t", depth) .. "}")
+		lines[#lines + 1] = string.rep("\t", depth) .. "}"
 		return table.concat(lines, "\n")
 	end
 	return lay(header, 0, 16)
 end
-
 source.layout = layoutHeader
 
 local function tokenExpression(library: Library, token: string): string
@@ -111,15 +121,14 @@ local function datatypeLiteral(
 	end
 	if type(value) == "table" then
 		for _, component in value do
-			local token = Datatype.token(component)
-			local input = Datatype.input(component)
-			local part = if token then tokenExpression(library, token) else literal(component)
-			if input then
-				local live = assert(Document.input(document, input)).kind ~= "value"
+			local tok, inp = Datatype.token(component), Datatype.input(component)
+			local part = if tok then tokenExpression(library, tok) else literal(component)
+			if inp then
+				local live = assert(Document.input(document, inp)).kind ~= "value"
 				reactive = reactive or live
-				part = if live then `use(props.{input})` else `props.{input}`
+				part = if live then `use(props.{inp})` else `props.{inp}`
 			end
-			table.insert(parts, part)
+			parts[#parts + 1] = part
 		end
 		if datatype == "UDim2" then
 			if value[1] == 0 and value[3] == 0 then
@@ -142,16 +151,26 @@ local function datatypeLiteral(
 	return finish(`{datatype}.new({table.concat(parts, ", ")})`)
 end
 
+local function arrayLiteral(items: { read [number]: Literal }?): Record?
+	if items == nil then
+		return nil
+	end
+	local list: Record = {}
+	for index, item in items do
+		list[index] = item
+	end
+	return list
+end
+
 local function fieldsLiteral(fields: { Types.ItemField }): Record
 	local list: Record = {}
 	for _, field in fields do
-		local nested = field.fields
 		list[#list + 1] = {
 			id = field.id,
 			type = field.type,
 			luauType = field.luauType,
-			options = if field.options then table.clone(field.options) else nil,
-			fields = if nested then fieldsLiteral(nested) else nil,
+			options = arrayLiteral(field.options),
+			fields = if field.fields then fieldsLiteral(field.fields) else nil,
 		}
 	end
 	return list
@@ -160,37 +179,20 @@ end
 local function contractLiteral(contract: Types.Contract): Literal
 	local inputs: Record = {}
 	for _, input in contract.inputs do
-		local fields = input.fields
-		local entry = {
+		inputs[#inputs + 1] = {
 			id = input.id,
 			kind = input.kind,
 			type = input.type,
 			luauType = input.luauType,
 			preview = input.preview,
 			required = if input.required then true else nil,
-			fields = if fields then fieldsLiteral(fields) else nil,
+			fields = if input.fields then fieldsLiteral(input.fields) else nil,
+			options = arrayLiteral(input.options),
 		}
-		if input.options then
-			local options: Record = {}
-			for index, option in input.options do
-				options[index] = option
-			end
-			entry.options = options
-		end
-		inputs[#inputs + 1] = entry
 	end
 	local outputs: Record = {}
 	for _, output in contract.outputs do
-		local item = { id = output.id, row = output.row }
-		local args = output.args
-		if args then
-			local list: Record = {}
-			for index, argument in args do
-				list[index] = argument
-			end
-			item.args = list
-		end
-		outputs[#outputs + 1] = item
+		outputs[#outputs + 1] = { id = output.id, row = output.row, args = arrayLiteral(output.args) }
 	end
 	return { inputs = inputs, outputs = outputs }
 end
@@ -223,22 +225,12 @@ local function sequencesLiteral(sequences: { Types.Sequence }): Literal
 end
 
 local function scalar(library: Library, kind: string): string
-	if kind == "number" then
-		return "number"
-	elseif kind == "boolean" then
-		return "boolean"
-	elseif kind == "vector3" then
-		return "{ number }"
-	elseif kind == "list" then
-		return "{ { [string]: unknown } }"
-	elseif kind == "record" then
-		return "{ [string]: unknown }"
-	elseif kind == "slot" then
+	if kind == "slot" then
 		return `() -> {library.returnType}`
 	elseif kind == "node" then
 		return library.returnType
 	end
-	return "string"
+	return SCALARS[kind] or "string"
 end
 
 local function enumType(options: { string }?): string?
@@ -246,51 +238,42 @@ local function enumType(options: { string }?): string?
 		return nil
 	end
 	local choices: { string } = {}
-	for _, option in options do
-		table.insert(choices, literal(option))
+	for index, option in options do
+		choices[index] = literal(option)
 	end
 	return table.concat(choices, " | ")
 end
 
-local function flatRowType(library: Library, fields: { Types.ItemField }): string
-	local pieces: { string } = {}
-	for _, field in fields do
-		local shape: string? = enumType(field.options)
-		if shape == nil then
-			shape = field.luauType
-		end
+local function rowType(library: Library, fields: { Types.ItemField }, depth: number?, used: number?): string
+	local function shapeOf(field: Types.ItemField, level: number?): string
+		local shape: string? = enumType(field.options) or field.luauType
 		local nested = field.fields
 		if shape == nil and nested ~= nil and #nested > 0 then
-			local child = flatRowType(library, nested)
+			local child = if level ~= nil
+				then rowType(
+					library,
+					nested,
+					level + 1,
+					(level + 1) * 4 + #field.id + 3 + (if field.type == "list" then 2 else 0)
+				)
+				else rowType(library, nested, nil, 0)
 			shape = if field.type == "list" then "{ " .. child .. " }" else child
 		end
-		table.insert(pieces, `{field.id}: {shape or scalar(library, field.type)}`)
+		return shape or scalar(library, field.type)
 	end
-	return "{ " .. table.concat(pieces, ", ") .. " }"
-end
-
-local function rowType(library: Library, fields: { Types.ItemField }, depth: number?, used: number?): string
-	local level = depth or 0
-	local single = flatRowType(library, fields)
-	if (used or 0) + #single <= WIDTH then
+	local pieces: { string } = {}
+	for index, field in fields do
+		pieces[index] = `{field.id}: {shapeOf(field, nil)}`
+	end
+	local single = "{ " .. table.concat(pieces, ", ") .. " }"
+	if depth == nil or (used or 0) + #single <= WIDTH then
 		return single
 	end
 	local lines = { "{" }
 	for _, field in fields do
-		local prefix = string.rep("\t", level + 1) .. field.id .. ": "
-		local shape: string? = enumType(field.options)
-		if shape == nil then
-			shape = field.luauType
-		end
-		local nested = field.fields
-		if shape == nil and nested ~= nil and #nested > 0 then
-			local width = (level + 1) * 4 + #field.id + 3
-			local child = rowType(library, nested, level + 1, width + (if field.type == "list" then 2 else 0))
-			shape = if field.type == "list" then "{ " .. child .. " }" else child
-		end
-		table.insert(lines, prefix .. (shape or scalar(library, field.type)) .. ",")
+		lines[#lines + 1] = `{string.rep("\t", depth + 1)}{field.id}: {shapeOf(field, depth)},`
 	end
-	table.insert(lines, string.rep("\t", level) .. "}")
+	lines[#lines + 1] = string.rep("\t", depth) .. "}"
 	return table.concat(lines, "\n")
 end
 
@@ -298,16 +281,13 @@ local function listItemName(input: Types.Input): string
 	return string.upper(string.sub(input.id, 1, 1)) .. string.sub(input.id, 2) .. "Item"
 end
 
-local function base(library: Library, input: Types.Input): string
+local function baseType(library: Library, input: Types.Input): string
 	if input.type == "slot" then
 		return `() -> {input.luauType or library.returnType}`
 	end
-	if input.options then
-		local choices: { string } = {}
-		for _, option in input.options do
-			table.insert(choices, literal(option))
-		end
-		return table.concat(choices, " | ")
+	local choices = enumType(input.options)
+	if choices ~= nil then
+		return choices
 	end
 	if input.luauType ~= nil then
 		return input.luauType
@@ -317,7 +297,7 @@ local function base(library: Library, input: Types.Input): string
 		if input.type == "list" then
 			return "{ " .. listItemName(input) .. " }"
 		elseif input.type == "record" then
-			return rowType(library, fields)
+			return rowType(library, fields, 0)
 		end
 	end
 	return scalar(library, input.type)
@@ -337,14 +317,14 @@ local function outputType(library: Library, output: Types.Output, contract: Type
 		return "(...unknown) -> ()"
 	end
 	local pieces: { string } = {}
-	for _, argument in args do
-		table.insert(pieces, scalar(library, argument))
+	for index, argument in args do
+		pieces[index] = scalar(library, argument)
 	end
 	return "(" .. table.concat(pieces, ", ") .. ") -> ()"
 end
 
 local function fieldType(library: Library, input: Types.Input): string
-	local shape = base(library, input)
+	local shape = baseType(library, input)
 	if input.kind == "readable" then
 		return `{library.readable}<{shape}>`
 	elseif input.kind == "cell" then
@@ -352,8 +332,6 @@ local function fieldType(library: Library, input: Types.Input): string
 	end
 	return if input.type == "slot" and not input.required then `({shape})` else shape
 end
-
-type Import = { name: string, line: string, position: number }
 
 local function orderImports(lines: { string })
 	local at = 1
@@ -366,14 +344,11 @@ local function orderImports(lines: { string })
 		local run: { Import } = { { name = first.name, line = lines[at], position = at } }
 		local following = if lines[at + #run] then Read.importGroup(lines[at + #run]) else nil
 		while following and following.kind == first.kind do
-			table.insert(run, { name = following.name, line = lines[at + #run], position = at + #run })
+			run[#run + 1] = { name = following.name, line = lines[at + #run], position = at + #run }
 			following = if lines[at + #run] then Read.importGroup(lines[at + #run]) else nil
 		end
 		table.sort(run, function(a: Import, b: Import): boolean
-			if a.name ~= b.name then
-				return a.name < b.name
-			end
-			return a.position < b.position
+			return if a.name ~= b.name then a.name < b.name else a.position < b.position
 		end)
 		for offset, entry in run do
 			lines[at + offset - 1] = entry.line
@@ -382,7 +357,31 @@ local function orderImports(lines: { string })
 	end
 end
 
-export type EmitOptions = Types.EmitOptions
+local function appendAll(dst: { string }, src: { string }?)
+	for _, line in src or {} do
+		dst[#dst + 1] = line
+	end
+end
+
+local function cellsIn(props: { [string]: Value }): { [string]: true }
+	local found: { [string]: true } = {}
+	for _, property in props do
+		if property.literal ~= nil then
+			Document.cellsOf(property.literal, found)
+		end
+	end
+	return found
+end
+
+local function caseWrapper(base: Node, kind: string?, props: { [string]: Value }, children: { Node }): Node
+	local wrapper = table.clone(base)
+	wrapper.rowVariant = nil
+	if kind then
+		wrapper.kind = kind
+	end
+	wrapper.props, wrapper.children = props, children
+	return wrapper
+end
 
 function source.emit(value: Types.Document, library: Library, options: EmitOptions?): string
 	local exported = if options then options.name else nil
@@ -393,48 +392,39 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	local controls = if options then options.controls else nil
 	local propsType = if options then options.propsType else nil
 	local lines: { string } = { "--!strict", "" }
-	for _, line in library.prelude do
-		table.insert(lines, line)
-	end
-	local extra = if options then options.prelude else nil
-	if extra then
-		for _, line in extra do
-			table.insert(lines, line)
-		end
-	end
-	for _, declaration in Read.typeImports(table.concat(value.typeImports or {}, "\n"), table.concat(lines, "\n")) or {} do
-		table.insert(lines, declaration)
-	end
+	appendAll(lines, library.prelude)
+	appendAll(lines, if options then options.prelude else nil)
+	appendAll(lines, Read.typeImports(table.concat(value.typeImports or {}, "\n"), table.concat(lines, "\n")))
 	local localControls = options ~= nil and options.localControls == true
 	if controls ~= nil and not localControls then
-		table.insert(lines, controls)
+		lines[#lines + 1] = controls
 	end
 	orderImports(lines)
 	if #lines > 2 then
-		table.insert(lines, "")
+		lines[#lines + 1] = ""
 	end
 	if propsType == nil and #value.contract.inputs == 0 and #value.contract.outputs == 0 then
-		table.insert(lines, "export type Props = {}")
-		table.insert(lines, "")
+		lines[#lines + 1] = "export type Props = {}"
+		lines[#lines + 1] = ""
 	elseif propsType == nil then
 		for _, input in value.contract.inputs do
 			local fields = input.fields
 			if input.type == "list" and fields and #fields > 0 then
-				local prefix = `export type {listItemName(input)} = `
-				table.insert(lines, prefix .. rowType(library, fields, 0, #prefix))
-				table.insert(lines, "")
+				local lead = `export type {listItemName(input)} = `
+				lines[#lines + 1] = lead .. rowType(library, fields, 0, #lead)
+				lines[#lines + 1] = ""
 			end
 		end
-		table.insert(lines, "export type Props = {")
+		lines[#lines + 1] = "export type Props = {"
 		for _, input in value.contract.inputs do
 			local optional = if input.required then "" else "?"
-			table.insert(lines, `\t{input.id}: {fieldType(library, input)}{optional},`)
+			lines[#lines + 1] = `\t{input.id}: {fieldType(library, input)}{optional},`
 		end
 		for _, output in value.contract.outputs do
-			table.insert(lines, `\t{output.id}: ({outputType(library, output, value.contract)})?,`)
+			lines[#lines + 1] = `\t{output.id}: ({outputType(library, output, value.contract)})?,`
 		end
-		table.insert(lines, "}")
-		table.insert(lines, "")
+		lines[#lines + 1] = "}"
+		lines[#lines + 1] = ""
 	end
 	local rowTypesAt = #lines + 1
 	local header: Record = { name = value.name, contract = contractLiteral(value.contract) }
@@ -452,10 +442,11 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	end
 	Read.editorNodes(value.root, "root", recordEditor)
 	if value.rootVariant and value.rootVariant.children then
-		local wrapper = table.clone(value.root)
-		wrapper.rowVariant = nil
-		wrapper.props, wrapper.children = value.rootVariant.props, value.rootVariant.children
-		Read.editorNodes(wrapper, "alternative", recordEditor)
+		Read.editorNodes(
+			caseWrapper(value.root, nil, value.rootVariant.props, value.rootVariant.children),
+			"alternative",
+			recordEditor
+		)
 	end
 	if next(editor) ~= nil then
 		header.editor = editor
@@ -468,8 +459,8 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	if sequences and #sequences > 0 then
 		header.sequences = sequencesLiteral(sequences)
 	end
-	table.insert(lines, "local _design = " .. layoutHeader(header))
-	table.insert(lines, "")
+	lines[#lines + 1] = "local _design = " .. layoutHeader(header)
+	lines[#lines + 1] = ""
 	local referenced: { [string]: boolean } = {}
 	local referencedIds: { string } = {}
 	local chosenNames: { [string]: string } = {}
@@ -488,22 +479,20 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		end
 	end
 	nameNodes(value.root)
+	local function markRef(id: string)
+		if not referenced[id] then
+			referenced[id] = true
+			referencedIds[#referencedIds + 1] = id
+		end
+	end
 	local function collect(node: Node)
 		for _, property in node.props do
-			local target = property.node
-			if target ~= nil and not referenced[target] then
-				referenced[target] = true
-				table.insert(referencedIds, target)
+			if property.node ~= nil then
+				markRef(property.node)
 			end
-			local candidates = property.nodes
-			if candidates then
-				for _, candidate in candidates do
-					chosenNames[nodeNames[candidate]] = candidate
-					if not referenced[candidate] then
-						referenced[candidate] = true
-						table.insert(referencedIds, candidate)
-					end
-				end
+			for _, candidate in property.nodes or {} do
+				chosenNames[nodeNames[candidate]] = candidate
+				markRef(candidate)
 			end
 		end
 		for _, child in node.children do
@@ -511,10 +500,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		end
 		if node.rowVariant then
 			for _, case in node.rowVariant.cases do
-				local wrapper = table.clone(node)
-				wrapper.rowVariant = nil
-				wrapper.props, wrapper.children = case.props, case.children
-				collect(wrapper)
+				collect(caseWrapper(node, nil, case.props, case.children))
 			end
 		end
 	end
@@ -524,26 +510,14 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	local base = value.root
 	local shared: Node? = nil
 	if variant then
-		local made = table.clone(value.root)
-		made.kind = variant.kind
-		made.props = variant.props
-		made.children = variant.children or value.root.children
+		local made = caseWrapper(value.root, variant.kind, variant.props, variant.children or value.root.children)
 		if variant.children == nil then
-			local function cellsIn(props: { [string]: Value }): { [string]: true }
-				local found: { [string]: true } = {}
-				for _, property in props do
-					if property.literal ~= nil then
-						Document.cellsOf(property.literal, found)
-					end
-				end
-				return found
-			end
 			local rootCells, variantCells = cellsIn(value.root.props), cellsIn(variant.props)
 			local function keep(own: { [string]: true }, other: { [string]: true }): { Node }
 				local list: { Node } = {}
 				for _, child in value.root.children do
 					if own[child.id] or not other[child.id] then
-						table.insert(list, child)
+						list[#list + 1] = child
 					end
 					if not own[child.id] and not other[child.id] then
 						shared = child
@@ -566,9 +540,9 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		{ props = true, state = true, refs = true, capture = true, rootContent = true }
 	rowNames[library.parameter] = true
 	for _, kind in library.kinds do
-		local prefix = string.match(kind.call, "^([%w_]+)")
-		if prefix then
-			rowNames[prefix] = true
+		local lead = string.match(kind.call, "^([%w_]+)")
+		if lead then
+			rowNames[lead] = true
 		end
 	end
 	local emitNode: (node: Node, depth: number) -> string
@@ -587,20 +561,20 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	local rowTypeLines: { string } = {}
 	local rowItemTypes: { [string]: string } = {}
 	local function rowBase(template: Node): string
-		local base = string.gsub(template.name, "[^%w_]", "")
-		if not string.match(base, "^%u") then
-			base = "Row" .. base
-		elseif not string.match(base, "Row$") then
-			base ..= "Row"
+		local rootName = string.gsub(template.name, "[^%w_]", "")
+		if not string.match(rootName, "^%u") then
+			return "Row" .. rootName
+		elseif not string.match(rootName, "Row$") then
+			return rootName .. "Row"
 		end
-		return base
+		return rootName
 	end
-	local function unique(base: string): string
-		local name = base
+	local function unique(rootName: string): string
+		local name = rootName
 		local suffix = 1
 		while rowNames[name] do
 			suffix += 1
-			name = base .. tostring(suffix)
+			name = rootName .. tostring(suffix)
 		end
 		rowNames[name] = true
 		return name
@@ -612,13 +586,10 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			return declared.fields
 		end
 		local enclosing = scopes[#scopes]
-		local around = if enclosing then enclosing.fields else nil
 		local selected = string.match(from, "^[%w]+%.([%w_]+)$") or from
-		if around ~= nil then
-			for _, field in around do
-				if field.id == selected then
-					return field.fields
-				end
+		for _, field in (if enclosing and enclosing.fields then enclosing.fields else {}) do
+			if field.id == selected then
+				return field.fields
 			end
 		end
 		return nil
@@ -628,18 +599,17 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			return `props.{from}`
 		end
 		local qualifier, selected = string.match(from, "^([%w]+)%.([%w_]+)$")
-		if qualifier then
-			return returning("use", `use(row_{qualifier}).{selected}`, depth)
-		end
-		return returning("use", `use(current).{from}`, depth)
+		return if qualifier
+			then returning("use", `use(row_{qualifier}).{selected}`, depth)
+			else returning("use", `use(current).{from}`, depth)
 	end
 	local listItemTypes: { [string]: string } = {}
 	if propsType == nil then
 		for _, input in value.contract.inputs do
-			local fields = input.fields
-			if input.type == "list" and fields and #fields > 0 then
-				listItemTypes[input.id] = listItemName(input)
-				rowNames[listItemName(input)] = true
+			if input.type == "list" and input.fields and #input.fields > 0 then
+				local name = listItemName(input)
+				listItemTypes[input.id] = name
+				rowNames[name] = true
 			end
 		end
 	end
@@ -649,20 +619,8 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			rowItemTypes[template.id] = known
 			return known
 		end
-		local fields: { Types.ItemField } = {}
-		if provided ~= nil then
-			for _, field in provided do
-				table.insert(fields, field)
-			end
-		elseif from ~= nil then
-			local found = fieldsOf(from)
-			if found ~= nil then
-				for _, field in found do
-					table.insert(fields, field)
-				end
-			end
-		end
-		if #fields == 0 then
+		local found = provided or (if from then fieldsOf(from) else nil)
+		if found == nil or #found == 0 then
 			return nil
 		end
 		local name = unique(if provided then "RepeatedItem" else rowBase(template) .. "Item")
@@ -670,63 +628,57 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		if from then
 			listItemTypes[from] = name
 		end
-		local prefix = `type {name} = `
-		table.insert(rowTypeLines, prefix .. rowType(library, fields, 0, #prefix))
+		local lead = `type {name} = `
+		rowTypeLines[#rowTypeLines + 1] = lead .. rowType(library, found, 0, #lead)
 		return name
+	end
+	local function keyTypeOf(from: string, key: string, fallback: string): string
+		for _, field in fieldsOf(from) or {} do
+			if field.id == key then
+				return scalar(library, field.type)
+			end
+		end
+		return fallback
 	end
 	local function keyFunction(template: Node, bind: Types.Bind, depth: number): string
 		local typed = itemType(template, bind.from)
 		if typed == nil then
 			return returning("row", "row." .. bind.key, depth)
 		end
-		local keyType = "string"
-		local fields = fieldsOf(bind.from)
-		if fields then
-			for _, field in fields do
-				if field.id == bind.key then
-					keyType = scalar(library, field.type)
-				end
-			end
-		end
-		return `function(row: {typed}): {keyType}\n{tabs(depth + 1)}return row.{bind.key}\n{tabs(depth)}end`
+		return returning(`row: {typed}`, "row." .. bind.key, depth, keyTypeOf(bind.from, bind.key, "string"))
 	end
 	local function rowFunction(template: Node, depth: number, from: string?, provided: { Types.ItemField }?): string
 		local typed = itemType(template, from, provided)
 		local parameter = if typed then `current: {library.rowReadable or library.readable}<{typed}>` else "current"
 		table.insert(scopes, { fields = provided or (if from then fieldsOf(from) else nil) })
-		local written
 		local function rowBody(level: number): string
 			local body = emit(template, level + 1)
 			local branches: { string } = {}
 			if template.rowVariant then
 				for _, case in template.rowVariant.cases do
-					local wrapper = table.clone(template)
-					wrapper.rowVariant = nil
-					wrapper.kind, wrapper.props, wrapper.children = case.kind, case.props, case.children
-					table.insert(
-						branches,
+					local wrapper = caseWrapper(template, case.kind, case.props, case.children)
+					branches[#branches + 1] =
 						`{tabs(level + 1)}if current:peek().{template.rowVariant.item} == {literal(case.value)} then\n{tabs(
 							level + 2
 						)}return {emit(wrapper, level + 2)}\n{tabs(level + 1)}end\n`
-					)
 				end
 			end
-			local source = if from then string.match(from, "%.([%w_]+)$") or from else nil
-			local alias = if source then `row_{source}` else nil
+			local src = if from then string.match(from, "%.([%w_]+)$") or from else nil
+			local alias = if src then `row_{src}` else nil
 			local declaration = if alias and string.find(body, `use({alias})`, 1, true)
 				then `{tabs(level + 1)}local {alias} = current\n`
 				else ""
 			return declaration .. table.concat(branches, "") .. `{tabs(level + 1)}return {body}`
 		end
 		local returns = ""
-		local variants = template.rowVariant
-		if variants then
-			for _, case in variants.cases do
+		if template.rowVariant then
+			for _, case in template.rowVariant.cases do
 				if case.kind ~= template.kind then
 					returns = `: {library.returnType}`
 				end
 			end
 		end
+		local written: string
 		if not rowFunctions then
 			written = `function({parameter}){returns}\n{rowBody(depth)}\n{tabs(depth)}end`
 		else
@@ -742,8 +694,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		if type(current) ~= "table" then
 			return literal(current)
 		end
-		local output = current["$output"]
-		local input = current["$input"]
+		local output, input = current["$output"], current["$input"]
 		if type(input) == "string" then
 			return `props.{input}`
 		end
@@ -753,13 +704,10 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		local template = current["$template"]
 		if type(template) == "string" then
 			local owner = assert(cellOwner, "A cell template needs its node")
-			local found = Document.find(owner, template)
-			local cell = assert(found, "A cell template names a child")
-			local bound = owner.bind
-			if bound == nil then
-				return returning("", emit(cell, depth + 1), depth)
-			end
-			return rowFunction(cell, depth, bound.from)
+			local cell = assert(Document.find(owner, template), "A cell template names a child")
+			return if owner.bind == nil
+				then returning("", emit(cell, depth + 1), depth)
+				else rowFunction(cell, depth, owner.bind.from)
 		end
 		local keys = keysOf(current)
 		if #keys == 0 then
@@ -770,8 +718,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		local fits = true
 		for index, key in keys do
 			local label = prefix(key, index)
-			local width = (depth + 1) * 4 + #label + 1
-			fields[index] = label .. layout(current[key], depth + 1, width)
+			fields[index] = label .. layout(current[key], depth + 1, (depth + 1) * 4 + #label + 1)
 			if string.find(fields[index], "\n", 1, true) then
 				fits = false
 			end
@@ -782,14 +729,15 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				return single
 			end
 		end
-		local lines = { "{" }
+		local out = { "{" }
 		for _, field in fields do
-			table.insert(lines, indent .. field .. ",")
+			out[#out + 1] = indent .. field .. ","
 		end
-		table.insert(lines, tabs(depth) .. "}")
-		return table.concat(lines, "\n")
+		out[#out + 1] = tabs(depth) .. "}"
+		return table.concat(out, "\n")
 	end
 	local hoisted: { string } = {}
+	local lateHoisted: { string } = {}
 	local function carriesRow(current: Literal): boolean
 		if type(current) ~= "table" then
 			return false
@@ -804,32 +752,22 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		end
 		return false
 	end
-	local lateHoisted: { string } = {}
 	local function hoist(node: Node, key: string, luauType: string, current: Literal): string
-		local base = string.gsub(node.name, "[^%w_]", "")
-		base = string.lower(string.sub(base, 1, 1)) .. string.sub(base, 2)
-		if not string.match(base, "^%a") then
-			base = "value"
+		local rootName = string.gsub(node.name, "[^%w_]", "")
+		rootName = string.lower(string.sub(rootName, 1, 1)) .. string.sub(rootName, 2)
+		if not string.match(rootName, "^%a") then
+			rootName = "value"
 		end
-		base ..= string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2)
-		local name = unique(base)
+		local name = unique(rootName .. string.upper(string.sub(key, 1, 1)) .. string.sub(key, 2))
 		local typed = luauType
-		local bound = node.bind
-		if bound ~= nil then
-			local keyType = "unknown"
-			local fields: { Types.ItemField } = fieldsOf(bound.from) or {}
-			for _, field in fields do
-				if field.id == bound.key then
-					keyType = scalar(library, field.type)
-				end
-			end
-			local itemName = itemType(node, bound.from) or "unknown"
+		if node.bind ~= nil then
+			local itemName = itemType(node, node.bind.from) or "unknown"
 			typed = (string.gsub(typed, "%$Item", itemName))
-			typed = (string.gsub(typed, "%$Key", keyType))
+			typed = (string.gsub(typed, "%$Key", keyTypeOf(node.bind.from, node.bind.key, "unknown")))
 		end
-		local prefix = `\tlocal {name}: {typed} = `
-		local late = next(Document.cellsOf(current, {})) ~= nil
-		table.insert(if late then lateHoisted else hoisted, prefix .. layout(current, 1, #prefix + 3))
+		local lead = `\tlocal {name}: {typed} = `
+		local target = if next(Document.cellsOf(current, {})) ~= nil then lateHoisted else hoisted
+		table.insert(target, lead .. layout(current, 1, #lead + 3))
 		return name
 	end
 	local function expression(property: Value, depth: number, used: number, field: Types.Field?): string
@@ -853,24 +791,18 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			end
 			return returning("use", `assert(use(refs.{target}), "Node reference is not captured")`, depth)
 		end
-		local stateId = property.state
-		if stateId ~= nil then
-			return `state.{stateId}`
+		if property.state ~= nil then
+			return `state.{property.state}`
 		end
-		local played = property.play
-		if played ~= nil then
-			return `sequences.{played}.play`
+		if property.play ~= nil then
+			return `sequences.{property.play}.play`
 		end
-		local source = property.nodeFrom
-		if source ~= nil then
-			local read
-			if Document.stateOf(value, source) ~= nil then
-				read = `use(state.{source})`
-			elseif assert(Document.input(value, source)).kind == "value" then
-				read = `props.{source}`
-			else
-				read = `use(props.{source})`
-			end
+		local refSource = property.nodeFrom
+		if refSource ~= nil then
+			local read = if Document.stateOf(value, refSource) ~= nil
+				then `use(state.{refSource})`
+				elseif assert(Document.input(value, refSource)).kind == "value" then `props.{refSource}`
+				else `use(props.{refSource})`
 			return `function(use)\n{tabs(depth + 1)}local chosen = named[{read}]\n`
 				.. `{tabs(depth + 1)}return assert(if chosen then use(chosen) else nil, "Node reference is not captured")\n{tabs(
 					depth
@@ -881,8 +813,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		if current ~= nil then
 			return layout(current, depth, used)
 		elseif input then
-			local path = property.path
-			return `props.{input}` .. (if path then "." .. table.concat(path, ".") else "")
+			return `props.{input}` .. (if property.path then "." .. table.concat(property.path, ".") else "")
 		elseif item then
 			return returning("use", `use(current).{item}`, depth)
 		elseif output then
@@ -898,27 +829,24 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				local reads: { string } = {}
 				for index, argument in arguments do
 					if argument.item then
-						table.insert(reads, `current:peek().{argument.item}`)
+						reads[#reads + 1] = `current:peek().{argument.item}`
 					else
 						parameters[argument.event] = `event{argument.event}: {scalar(library, signature[index])}`
-						table.insert(reads, `event{argument.event}`)
+						reads[#reads + 1] = `event{argument.event}`
 					end
 				end
 				return callback(output, table.concat(reads, ", "), depth, table.concat(parameters, ", "))
 			end
-			local args = property.args
-			local passed = property.fields
+			local args, passed = property.args, property.fields
 			local packed: Record = {}
-			if args then
-				for index, argument in args do
-					packed[index] = argument
-				end
+			for index, argument in args or {} do
+				packed[index] = argument
 			end
-			local list = if args then string.sub(literal(packed), 3, -3) else if passed then "" else "..."
+			local list = if args then string.sub(literal(packed), 3, -3) elseif passed then "" else "..."
 			if passed then
 				local reads: { string } = {}
-				for _, name in passed do
-					table.insert(reads, `current:peek().{name}`)
+				for index, name in passed do
+					reads[index] = `current:peek().{name}`
 				end
 				list = if list == "" then table.concat(reads, ", ") else `{list}, {table.concat(reads, ", ")}`
 			end
@@ -933,8 +861,8 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		end
 		local inner = tabs(depth + 1)
 		local quoted: { string } = {}
-		for _, tag in tags or {} do
-			table.insert(quoted, string.format("%q", tag))
+		for index, tag in tags or {} do
+			quoted[index] = string.format("%q", tag)
 		end
 		local list = if node.tagBinding
 			then expression(node.tagBinding, depth + 1, (depth + 1) * 4)
@@ -978,16 +906,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		local kind = assert(library.kinds[node.kind])
 		local inner = tabs(depth + 1)
 		local nameField, nameInput = node.nameField, node.nameInput
-		local opening
-		if nameField ~= nil then
-			opening = `{kind.call}(tostring(current:peek().{nameField})) `
-		elseif nameInput ~= nil then
-			local input = assert(Document.input(value, nameInput))
-			local fallback = if input.required then "" else ` or {literal(node.name)}`
-			opening = `{kind.call}(props.{nameInput}{fallback}) `
-		else
-			opening = `{kind.call} {literal(node.name)} `
-		end
+		local opening: string
 		local body: { string } = {}
 		local imported = kind.design
 		if imported then
@@ -997,7 +916,14 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				elseif input then `props.{nameInput}` .. (if input.required then "" else ` or {literal(node.name)}`)
 				else literal(node.name)
 			opening = `{kind.call}({library.parameter}, `
-			table.insert(body, `{inner}{imported.nameInput} = {named},`)
+			body[#body + 1] = `{inner}{imported.nameInput} = {named},`
+		elseif nameField ~= nil then
+			opening = `{kind.call}(tostring(current:peek().{nameField})) `
+		elseif nameInput ~= nil then
+			local input = assert(Document.input(value, nameInput))
+			opening = `{kind.call}(props.{nameInput}{if input.required then "" else ` or {literal(node.name)}`}) `
+		else
+			opening = `{kind.call} {literal(node.name)} `
 		end
 		local keys: { string } = {}
 		local boundTemplate = kind.children == "template" and node.bind ~= nil
@@ -1011,7 +937,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				and (key ~= slot or current == nil)
 				and not (current ~= nil and default ~= nil and literal(current) == literal(default))
 			then
-				table.insert(keys, key)
+				keys[#keys + 1] = key
 			end
 		end
 		table.sort(keys)
@@ -1025,11 +951,10 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			if current ~= nil then
 				Document.cellsOf(current, cells)
 			end
-			local datatype: string? = if field then field.datatype else nil
-			local written: string
-			local luauType: string? = if field then field.luauType else nil
+			local datatype = if field then field.datatype else nil
+			local luauType = if field then field.luauType else nil
 			local bound = node.bind
-			local itemName = property.item
+			local written: string
 			if
 				type(current) == "table"
 				and field
@@ -1054,58 +979,49 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			else
 				written = expression(property, depth + 1, (depth + 1) * 4 + #key + 4, field)
 			end
+			local itemName = property.item
 			if itemName ~= nil and field ~= nil and field.type == "string" then
 				local enclosing = scopes[#scopes]
-				local around: { Types.ItemField } = if enclosing and enclosing.fields then enclosing.fields else {}
-				local textual = true
-				for _, entry in around do
+				for _, entry in (if enclosing and enclosing.fields then enclosing.fields else {}) do
 					if entry.id == itemName and entry.type ~= "string" then
-						textual = false
+						written = returning("use", `tostring(use(current).{itemName})`, depth + 1)
+						break
 					end
 				end
-				if not textual then
-					written = returning("use", `tostring(use(current).{itemName})`, depth + 1)
-				end
 			end
-			table.insert(body, `{inner}{key} = {written},`)
+			body[#body + 1] = `{inner}{key} = {written},`
 		end
 		cellOwner = outerOwner
 		local content: { Node } = {}
 		for _, child in node.children do
 			if not cells[child.id] then
-				table.insert(content, child)
+				content[#content + 1] = child
 			end
 		end
 		local bind, template = node.bind, content[1]
 		if kind.children == "slot" then
 			if template then
-				table.insert(
-					body,
-					`{inner}{assert(kind.slot)} = {returning("", emit(template, depth + 2), depth + 1)},`
-				)
+				body[#body + 1] = `{inner}{assert(kind.slot)} = {returning("", emit(template, depth + 2), depth + 1)},`
 			end
 		elseif kind.children == "template" then
 			if bind then
-				table.insert(body, `{inner}{assert(kind.source)} = {sourceOf(bind.from, depth + 1)},`)
+				body[#body + 1] = `{inner}{assert(kind.source)} = {sourceOf(bind.from, depth + 1)},`
 				local keyProp = kind.key
 				if keyProp then
 					local field = kind.fields[keyProp]
-					local default = if field then field.default else nil
-					if default ~= bind.key then
-						table.insert(body, `{inner}{keyProp} = {literal(bind.key)},`)
+					if (if field then field.default else nil) ~= bind.key then
+						body[#body + 1] = `{inner}{keyProp} = {literal(bind.key)},`
 					end
 				end
 			end
 			local templateProp = kind.template
 			if templateProp == nil then
 				for _, child in content do
-					table.insert(body, `{inner}{emit(child, depth + 1)},`)
+					body[#body + 1] = `{inner}{emit(child, depth + 1)},`
 				end
 			elseif kind.iteration and template and bind == nil then
-				table.insert(
-					body,
+				body[#body + 1] =
 					`{inner}{templateProp} = {rowFunction(template, depth + 1, nil, kind.iteration.fields)},`
-				)
 			elseif bind and template then
 				local rowId = bind.row or template.id
 				local rowNode = template
@@ -1114,10 +1030,10 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 						rowNode = child
 					end
 				end
-				table.insert(body, `{inner}{templateProp} = {rowFunction(rowNode, depth + 1, bind.from)},`)
+				body[#body + 1] = `{inner}{templateProp} = {rowFunction(rowNode, depth + 1, bind.from)},`
 				for _, child in content do
 					if child ~= rowNode then
-						table.insert(body, `{inner}{emit(child, depth + 1)},`)
+						body[#body + 1] = `{inner}{emit(child, depth + 1)},`
 					end
 				end
 			end
@@ -1126,64 +1042,56 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			for _, child in content do
 				local condition = child.when
 				if bind and child.id == rowId then
-					local keyedCall = assert(library.keyed)
 					local field = tabs(depth + 2)
-					table.insert(body, `{inner}{keyedCall} ` .. "{")
 					local input = Document.input(value, bind.from)
-					local source = sourceOf(bind.from, depth + 2)
+					local src = sourceOf(bind.from, depth + 2)
 					if input and input.kind == "value" then
-						source = returning("", source, depth + 2)
+						src = returning("", src, depth + 2)
 					end
-					table.insert(body, `{field}from = {source},`)
-					table.insert(body, `{field}key = {keyFunction(child, bind, depth + 2)},`)
-					table.insert(body, `{field}render = {rowFunction(child, depth + 2, bind.from)},`)
-					table.insert(body, `{inner}},`)
+					body[#body + 1] = `{inner}{assert(library.keyed)} ` .. "{"
+					body[#body + 1] = `{field}from = {src},`
+					body[#body + 1] = `{field}key = {keyFunction(child, bind, depth + 2)},`
+					body[#body + 1] = `{field}render = {rowFunction(child, depth + 2, bind.from)},`
+					body[#body + 1] = `{inner}},`
 				elseif condition == nil then
-					table.insert(body, `{inner}{emit(child, depth + 1)},`)
+					body[#body + 1] = `{inner}{emit(child, depth + 1)},`
 				else
-					local showCall = assert(library.show)
-					local source
+					local src: string
 					local options = child.whenIs
 					if options ~= nil then
 						local reads = Document.input(value, condition) == nil
 						local read = if reads then `use(current).{condition}` else `props.{condition}`
 						local tests: { string } = {}
-						for _, option in options do
-							table.insert(tests, `{read} == {literal(option)}`)
+						for index, option in options do
+							tests[index] = `{read} == {literal(option)}`
 						end
-						source = returning(if reads then "use" else "", table.concat(tests, " or "), depth + 1)
+						src = returning(if reads then "use" else "", table.concat(tests, " or "), depth + 1)
 					elseif Document.stateOf(value, condition) ~= nil then
-						source = `state.{condition}`
+						src = `state.{condition}`
 					elseif Document.input(value, condition) == nil then
-						source = returning("use", `use(current).{condition} == true`, depth + 1)
+						src = returning("use", `use(current).{condition} == true`, depth + 1)
 					elseif assert(Document.input(value, condition)).kind == "value" then
-						source = returning("", `props.{condition} == true`, depth + 1)
+						src = returning("", `props.{condition} == true`, depth + 1)
 					else
-						source = `props.{condition}`
+						src = `props.{condition}`
 					end
-					local shown = returning("", emit(child, depth + 2), depth + 1)
-					table.insert(body, `{inner}{showCall}({source}, {shown}),`)
+					body[#body + 1] =
+						`{inner}{assert(library.show)}({src}, {returning("", emit(child, depth + 2), depth + 1)}),`
 				end
 			end
 		end
 		if #body == 0 then
 			return opening .. "{}"
 		end
-		return opening
-			.. "{\n"
-			.. table.concat(body, "\n")
-			.. "\n"
-			.. tabs(depth)
-			.. "}"
-			.. (if imported then ")" else "")
+		return `{opening}\{\n{table.concat(body, "\n")}\n{tabs(depth)}}{if imported then ")" else ""}`
 	end
 	local propsName = propsType or "Props"
 	local signature = if controls ~= nil
 		then `(props: {propsName}): {library.returnType}`
 		else `({library.parameter}: {library.parameterType}, props: {propsName}): {library.returnType}`
-	table.insert(lines, if exported then `local function {exported}{signature}` else `return function{signature}`)
+	lines[#lines + 1] = if exported then `local function {exported}{signature}` else `return function{signature}`
 	if controls ~= nil and localControls then
-		table.insert(lines, "\t" .. controls)
+		lines[#lines + 1] = "\t" .. controls
 	end
 	local contentSource: string? = nil
 	if variant and variant.children == nil then
@@ -1197,154 +1105,129 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		table.insert(lines, rowTypesAt + 2 * index - 2, line)
 		table.insert(lines, rowTypesAt + 2 * index - 1, "")
 	end
-	for _, definition in hoisted do
-		table.insert(lines, definition)
-	end
+	appendAll(lines, hoisted)
 	local readsState = string.find(rootSource .. (contentSource or "") .. (alternativeSource or ""), "state.", 1, true)
 		~= nil
-	for _, definition in lateHoisted do
-		readsState = readsState or string.find(definition, "state.", 1, true) ~= nil
-	end
-	for _, definition in rowDefinitions do
-		readsState = readsState or string.find(definition, "state.", 1, true) ~= nil
+	for _, group in { lateHoisted, rowDefinitions } do
+		for _, definition in group do
+			readsState = readsState or string.find(definition, "state.", 1, true) ~= nil
+		end
 	end
 	if #referencedIds > 0 then
 		local newCell = assert(library.newCell, `{library.name} cannot reference nodes; it names no cell constructor`)
 		local cells: { string } = {}
-		for _, id in referencedIds do
-			table.insert(cells, `{id} = {newCell}<<{library.returnType}?>>(nil)`)
+		for index, id in referencedIds do
+			cells[index] = `{id} = {newCell}<<{library.returnType}?>>(nil)`
 		end
-		local prefix = "\tlocal refs: { [string]: " .. `{library.cell}<{library.returnType}?>` .. " } = "
-		local single = prefix .. "{ " .. table.concat(cells, ", ") .. " }"
+		local lead = `\tlocal refs: \{ [string]: {library.cell}<{library.returnType}?> } = `
+		local single = lead .. "{ " .. table.concat(cells, ", ") .. " }"
 		if #single + 3 <= WIDTH then
-			table.insert(lines, single)
+			lines[#lines + 1] = single
 		else
-			table.insert(lines, prefix .. "{")
+			lines[#lines + 1] = lead .. "{"
 			for _, cell in cells do
-				table.insert(lines, "\t\t" .. cell .. ",")
+				lines[#lines + 1] = "\t\t" .. cell .. ","
 			end
-			table.insert(lines, "\t}")
+			lines[#lines + 1] = "\t}"
 		end
-		table.insert(lines, `\tlocal function capture(id: string, node: {library.returnType}): {library.returnType}`)
-		table.insert(lines, "\t\trefs[id]:set(node)")
-		table.insert(lines, "\t\treturn node")
-		table.insert(lines, "\tend")
+		lines[#lines + 1] = `\tlocal function capture(id: string, node: {library.returnType}): {library.returnType}`
+		lines[#lines + 1] = "\t\trefs[id]:set(node)"
+		lines[#lines + 1] = "\t\treturn node"
+		lines[#lines + 1] = "\tend"
 		local chosen: { string } = {}
 		for name in chosenNames do
-			table.insert(chosen, name)
+			chosen[#chosen + 1] = name
 		end
 		table.sort(chosen)
 		if #chosen > 0 then
 			local entries: { string } = {}
-			for _, name in chosen do
-				table.insert(entries, `{name} = refs.{chosenNames[name]}`)
+			for index, name in chosen do
+				entries[index] = `{name} = refs.{chosenNames[name]}`
 			end
-			table.insert(
-				lines,
-				"\tlocal named: { [string]: "
-					.. `{library.readable}<{library.returnType}?>`
-					.. " } = { "
-					.. table.concat(entries, ", ")
-					.. " }"
-			)
+			lines[#lines + 1] =
+				`\tlocal named: \{ [string]: {library.readable}<{library.returnType}?> } = \{ {table.concat(
+					entries,
+					", "
+				)} }`
 		end
 	end
 	local sequenceLines: { string } = {}
 	if sequences and #sequences > 0 then
 		local sequencing = assert(library.sequence, `{library.name} cannot play sequences`)
-		table.insert(sequenceLines, "\tlocal sequences = {")
+		sequenceLines[#sequenceLines + 1] = "\tlocal sequences = {"
 		for _, sequence in sequences do
-			table.insert(sequenceLines, "\t\t" .. sequence.id .. " = " .. sequencing.call .. " {")
-			table.insert(sequenceLines, "\t\t\tsteps = {")
+			sequenceLines[#sequenceLines + 1] = `\t\t{sequence.id} = {sequencing.call} \{`
+			sequenceLines[#sequenceLines + 1] = "\t\t\tsteps = {"
 			for _, step in sequence.steps do
 				local parts: { string } = {}
-				local function timed(key: string, token: string?)
-					if token ~= nil then
-						table.insert(parts, `{key} = {literal(token)}`)
+				for _, pair in { { "delay", step.delay }, { "duration", step.duration }, { "easing", step.easing } } do
+					local tok = pair[2]
+					if tok ~= nil then
+						parts[#parts + 1] = `{pair[1]} = {literal(tok)}`
 					end
 				end
-				timed("delay", step.delay)
-				timed("duration", step.duration)
-				timed("easing", step.easing)
 				local target, to = step.state, step.to
 				local sets = target ~= nil and to ~= nil and type(to) ~= "number"
 				if target ~= nil and to ~= nil then
-					table.insert(
-						parts,
-						if type(to) == "number"
-							then `sample = {sequencing.toward}(state.{target}, {literal(to)})`
-							else `onStart = function()\n{tabs(6)}state.{target}:set({literal(to)})\n{tabs(5)}end`
-					)
+					parts[#parts + 1] = if type(to) == "number"
+						then `sample = {sequencing.toward}(state.{target}, {literal(to)})`
+						else `onStart = function()\n{tabs(6)}state.{target}:set({literal(to)})\n{tabs(5)}end`
 					readsState = true
 				end
-				local output = step.output
-				if output ~= nil then
-					table.insert(parts, `onEnd = props.{output}`)
+				if step.output ~= nil then
+					parts[#parts + 1] = `onEnd = props.{step.output}`
 				end
 				local single = tabs(4) .. "{ " .. table.concat(parts, ", ") .. " },"
 				if sets or #single + 12 > WIDTH then
-					table.insert(sequenceLines, tabs(4) .. "{")
+					sequenceLines[#sequenceLines + 1] = tabs(4) .. "{"
 					for _, part in parts do
-						table.insert(sequenceLines, tabs(5) .. part .. ",")
+						sequenceLines[#sequenceLines + 1] = tabs(5) .. part .. ","
 					end
-					table.insert(sequenceLines, tabs(4) .. "},")
+					sequenceLines[#sequenceLines + 1] = tabs(4) .. "},"
 				else
-					table.insert(sequenceLines, single)
+					sequenceLines[#sequenceLines + 1] = single
 				end
 			end
-			table.insert(sequenceLines, "\t\t\t},")
-			table.insert(sequenceLines, "\t\t},")
+			sequenceLines[#sequenceLines + 1] = "\t\t\t},"
+			sequenceLines[#sequenceLines + 1] = "\t\t},"
 		end
-		table.insert(sequenceLines, "\t}")
+		sequenceLines[#sequenceLines + 1] = "\t}"
 		for _, sequence in sequences do
 			if sequence.autoplay then
-				table.insert(sequenceLines, `\tsequences.{sequence.id}.play()`)
+				sequenceLines[#sequenceLines + 1] = `\tsequences.{sequence.id}.play()`
 			end
 		end
 	end
 	if state and #state > 0 and readsState then
 		local newCell = assert(library.newCell, `{library.name} cannot hold state; it names no cell constructor`)
 		local cells: { string } = {}
-		for _, entry in state do
+		for index, entry in state do
 			local initial = entry.initial
 			local argument = literal(initial)
-			table.insert(
-				cells,
-				if type(initial) == "string" or type(initial) == "table"
-					then `{entry.id} = {newCell} {argument}`
-					else `{entry.id} = {newCell}({argument})`
-			)
+			cells[index] = if type(initial) == "string" or type(initial) == "table"
+				then `{entry.id} = {newCell} {argument}`
+				else `{entry.id} = {newCell}({argument})`
 		end
-		table.insert(lines, "\tlocal state = { " .. table.concat(cells, ", ") .. " }")
+		lines[#lines + 1] = "\tlocal state = { " .. table.concat(cells, ", ") .. " }"
 	end
-	for _, line in sequenceLines do
-		table.insert(lines, line)
-	end
-	for _, definition in rowDefinitions do
-		table.insert(lines, definition)
-	end
-	for _, definition in lateHoisted do
-		table.insert(lines, definition)
-	end
+	appendAll(lines, sequenceLines)
+	appendAll(lines, rowDefinitions)
+	appendAll(lines, lateHoisted)
 	if variant and alternativeSource then
 		if contentSource then
-			table.insert(
-				lines,
+			lines[#lines + 1] =
 				`\tlocal function rootContent(): {library.returnType}\n\t\treturn {contentSource}\n\tend`
-			)
 		end
-		table.insert(
-			lines,
+		lines[#lines + 1] =
 			`\tif props.{variant.input} == {literal(variant.value)} then\n\t\treturn {alternativeSource}\n\tend`
-		)
 	end
-	table.insert(lines, `\treturn {rootSource}`)
-	table.insert(lines, "end")
+	lines[#lines + 1] = `\treturn {rootSource}`
+	lines[#lines + 1] = "end"
 	if exported then
-		table.insert(lines, "")
-		table.insert(lines, `return {exported}`)
+		lines[#lines + 1] = ""
+		lines[#lines + 1] = `return {exported}`
 	end
-	table.insert(lines, "")
+	lines[#lines + 1] = ""
 	return table.concat(lines, "\n")
 end
 

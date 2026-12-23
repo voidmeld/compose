@@ -3,21 +3,23 @@
 local fs = require "@std/fs"
 
 local Diagnostics = require "./diagnostics"
+local desc = Diagnostics.describe
 
-export type OutputSpec = {
-	directory: string,
-	files: { [string]: string },
-	prune: boolean?,
-}
-
+export type OutputSpec = { directory: string, files: { [string]: string }, prune: boolean? }
 export type OutputMode = "write" | "check"
+export type OutputReport = { written: { string }, stale: { string }, extra: { string }, unchanged: number }
+type Listings = { [string]: { [string]: string } }
 
-export type OutputReport = {
-	written: { string },
-	stale: { string },
-	extra: { string },
-	unchanged: number,
-}
+local function need(
+	code: string,
+	summary: string,
+	expected: string?,
+	actual: string?,
+	key: string?,
+	index: number?
+): never
+	return Diagnostics.need("bake/" .. code, summary, expected, actual, key, index)
+end
 
 local function present(directory: string, into: { [string]: true }, prefix: string)
 	if not fs.exists(directory) then
@@ -33,21 +35,18 @@ local function present(directory: string, into: { [string]: true }, prefix: stri
 	end
 end
 
-type Listings = { [string]: { [string]: string } }
-
 local function linked(root: string, path: string, listings: Listings): boolean
 	local current = root
 	for _, part in string.split(path, "/") do
 		local listing = listings[current]
 		if listing == nil then
-			local read: { [string]: string } = {}
+			listing = {}
 			if fs.exists(current) and fs.type(current) == "dir" then
 				for _, entry in fs.listDirectory(current) do
-					read[entry.name] = entry.type
+					listing[entry.name] = entry.type
 				end
 			end
-			listings[current] = read
-			listing = read
+			listings[current] = listing
 		end
 		local found = listing[part]
 		if found == "link" then
@@ -75,48 +74,44 @@ end
 local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 	local supplied: unknown = spec
 	if type(supplied) ~= "table" then
-		return Diagnostics.raise("bake/not-a-spec", "Author.bake.outputs was not given a spec table", {
-			actual = Diagnostics.describe(supplied),
-			expected = "a table with directory and files",
-		})
+		need(
+			"not-a-spec",
+			"Author.bake.outputs was not given a spec table",
+			"a table with directory and files",
+			desc(supplied)
+		)
 	end
 	local directory: unknown, planned: unknown = spec.directory, spec.files
 	if type(directory) ~= "string" or directory == "" then
-		return Diagnostics.raise("bake/missing-directory", "the output spec names no directory", {
-			expected = "a table with directory and files",
-		})
+		need("missing-directory", "the output spec names no directory", "a table with directory and files")
 	end
 	if type(planned) ~= "table" then
-		return Diagnostics.raise("bake/missing-files", "the output spec has no files table", {
-			actual = Diagnostics.describe(planned),
-			expected = "a table of relative path to generated text",
-		})
+		need(
+			"missing-files",
+			"the output spec has no files table",
+			"a table of relative path to generated text",
+			desc(planned)
+		)
 	end
 	local wanted = mode or "write"
 	if wanted ~= "write" and wanted ~= "check" then
-		return Diagnostics.raise("bake/unknown-mode", "outputs either writes or checks", {
-			actual = Diagnostics.describe(wanted),
-			expected = '"write" or "check"',
-		})
+		need("unknown-mode", "outputs either writes or checks", '"write" or "check"', desc(wanted))
 	end
-	local root = (string.gsub(spec.directory, "/+$", ""))
-	local paths: { string } = {}
-	local listings: Listings = {}
+	local root, paths: { string }, listings: Listings = (string.gsub(spec.directory, "/+$", "")), {}, {}
 	for path, content in spec.files do
-		local segments = string.split(path, "/")
 		local safe = type(path) == "string" and path ~= "" and string.sub(path, 1, 1) ~= "/"
-		for _, part in segments do
+		for _, part in string.split(path, "/") do
 			safe = safe and part ~= "" and part ~= "." and part ~= ".." and string.find(part, "\\", 1, true) == nil
 		end
 		if not safe or type(content) ~= "string" then
-			return Diagnostics.raise("bake/bad-output", ("output %q cannot be written"):format(tostring(path)), {
+			Diagnostics.raise("bake/bad-output", ("output %q cannot be written"):format(tostring(path)), {
 				key = tostring(path),
 				expected = "a relative path below the directory, mapped to text",
 				contract = "generated files stay inside their build directory",
 			})
 		end
 		if linked(root, path, listings) then
-			return Diagnostics.raise("bake/bad-output", ("output %q passes through a symbolic link"):format(path), {
+			Diagnostics.raise("bake/bad-output", ("output %q passes through a symbolic link"):format(path), {
 				key = path,
 				contract = "generated files stay inside their build directory",
 				fix = "remove the link from the build directory",
@@ -128,8 +123,7 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 
 	local report: OutputReport = { written = {}, stale = {}, extra = {}, unchanged = 0 }
 	for _, path in paths do
-		local target = root .. "/" .. path
-		local content = spec.files[path]
+		local target, content = root .. "/" .. path, spec.files[path]
 		if fs.exists(target) and fs.type(target) == "file" and fs.readFileToString(target) == content then
 			report.unchanged += 1
 		elseif wanted == "check" then
@@ -162,6 +156,4 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 	return report
 end
 
-return {
-	outputs = outputs,
-}
+return { outputs = outputs }

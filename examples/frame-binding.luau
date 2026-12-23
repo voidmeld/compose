@@ -8,16 +8,12 @@ local FRAME = 1 / 60
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
+	local Host, order: { string } = runtime.constructors, {}
 
-	local speed = 120
-	local order: { string } = {}
-
-	local function Marker(): Compose.Node
-		local distance = Compose.cell(0)
-		local sampled = Compose.cell(0)
+	local dispose, marker = runtime.mount(function(): Compose.Node
+		local distance, sampled = Compose.cell(0), Compose.cell(0)
 		runtime.onFrame(function(delta)
-			distance:set(distance:peek() + speed * delta)
+			distance:set(distance:peek() + 120 * delta)
 			table.insert(order, "move")
 		end)
 		runtime.onFrame(function()
@@ -25,9 +21,7 @@ local function run(): string
 			table.insert(order, "sample")
 		end, { phase = "late", priority = 1 })
 		return Host.Marker { Distance = distance, Sampled = sampled }
-	end
-
-	local dispose, marker = runtime.mount(Marker, test.root)
+	end, test.root)
 	assert(test.counts().frameListeners == 2, "the shared clock and the named phase each hold one listener")
 
 	for _ = 1, 30 do

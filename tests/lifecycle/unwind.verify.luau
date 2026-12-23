@@ -5,28 +5,30 @@ local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
+local noop = function() end
 
 local function expectNothingLeft(world: Support.World)
 	expect(world.host.leaked()):toEqual { "Root#1" }
-	expect(world.host.liveSubscriptions()):toBe(0)
 	expect(world.host.childrenOf(world.root)):toEqual {}
-	expect(Compose.outstandingMounts()):toBe(0)
+	expect({ world.host.liveSubscriptions(), Compose.outstandingMounts() }):toEqual { 0, 0 }
+end
+
+local function expectMountFailsClean(world: Support.World, body: () -> Compose.Node)
+	expect(pcall(world.runtime.mount, body, world.root)):toBe(false)
+	expectNothingLeft(world)
 end
 
 describe("unwinding a failed render", function()
 	it("propagates a nested content failure unchanged without an explicit error boundary", function()
-		local world = Support.world()
-		local failure = { message = "content failed" }
-		local ok, received = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {
-					Compose.show(Compose.cell(true), function(): Compose.Node
-						world.create "Content" {}
-						error(failure, 0)
-					end),
-				}
-			end, world.root)
-		end)
+		local world, failure = Support.world(), { message = "content failed" }
+		local ok, received = pcall(world.runtime.mount, function()
+			return world.create "Frame" {
+				Compose.show(Compose.cell(true), function(): Compose.Node
+					world.create "Content" {}
+					error(failure, 0)
+				end),
+			}
+		end, world.root)
 		expect(ok):toBe(false)
 		expect(received):toBe(failure)
 		expectNothingLeft(world)
@@ -35,179 +37,119 @@ describe("unwinding a failed render", function()
 	it("leaves nothing behind when createNode fails at the root", function()
 		local world = Support.world()
 		world.host.failNext "createNode"
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {}
-			end, world.root)
+		expectMountFailsClean(world, function()
+			return world.create "Frame" {}
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("destroys the node whose property write failed", function()
 		local world = Support.world()
 		world.host.failNext "setProperty"
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" { Title = "x" }
-			end, world.root)
+		expectMountFailsClean(world, function()
+			return world.create "Frame" { Title = "x" }
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("unwinds a deep subtree when a leaf's property write fails", function()
 		local world = Support.world()
 		world.host.failNext("setProperty", 1)
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {
-					world.create "Row" {
-						world.create "Text" { Text = "deep" },
-					},
-				}
-			end, world.root)
+		expectMountFailsClean(world, function()
+			return world.create "Frame" { world.create "Row" { world.create "Text" { Text = "deep" } } }
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("unwinds when a component raises before returning", function()
 		local world = Support.world()
-		local ok = pcall(function()
-			world.runtime.mount(function(): Compose.Node
-				world.create "Frame" {}
-				world.create "Text" {}
-				error "component gave up"
-			end, world.root)
+		expectMountFailsClean(world, function(): Compose.Node
+			world.create "Frame" {}
+			world.create "Text" {}
+			error "component gave up"
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("unwinds when insertChild fails", function()
 		local world = Support.world()
 		world.host.failNext "insertChild"
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {}
-			end, world.root)
+		expectMountFailsClean(world, function()
+			return world.create "Frame" {}
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("removes the nodes it already inserted when a later insert fails", function()
 		local world = Support.world()
 		world.host.failNext("insertChild", 1)
-		local ok = pcall(function()
-			world.runtime.mountFragment(function()
-				return {
-					world.create "A" {},
-					world.create "B" {},
-					world.create "C" {},
-				}
-			end, world.root)
-		end)
-		expect(ok):toBe(false)
+		expect(pcall(world.runtime.mountFragment, function()
+			return { world.create "A" {}, world.create "B" {}, world.create "C" {} }
+		end, world.root)):toBe(false)
 		expectNothingLeft(world)
 	end)
 
 	it("unwinds when connectEvent fails", function()
 		local world = Support.world()
 		world.host.failNext "connectEvent"
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Button" {
-					[Compose.event "Activated"] = function() end,
-				}
-			end, world.root)
+		expectMountFailsClean(world, function()
+			return world.create "Button" { [Compose.event "Activated"] = noop }
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("releases the subscriptions it already made when a later one fails", function()
 		local world = Support.world()
 		world.host.failNext("connectEvent", 1)
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Button" {
-					[Compose.event "First"] = function() end,
-					[Compose.event "Second"] = function() end,
-					[Compose.event "Third"] = function() end,
-				}
-			end, world.root)
+		expectMountFailsClean(world, function()
+			return world.create "Button" {
+				[Compose.event "First"] = noop,
+				[Compose.event "Second"] = noop,
+				[Compose.event "Third"] = noop,
+			}
 		end)
-		expect(ok):toBe(false)
-		expectNothingLeft(world)
 	end)
 
 	it("unwinds a failing show branch without disturbing its siblings", function()
-		local world = Support.world()
-		local open = Compose.cell(false)
+		local world, open = Support.world(), Compose.cell(false)
 		local dispose, root = world.runtime.mount(function()
 			return world.create "Frame" {
 				world.create "Header" {},
-				Compose.show(function(use: Compose.Use)
-					return use(open)
-				end, function()
+				Compose.show(open, function()
 					return world.create "Panel" { Title = "boom" }
 				end),
 				world.create "Footer" {},
 			}
 		end, world.root)
-
 		local before = world.host.liveNodes()
 		world.host.failNext "setProperty"
 		local ok = pcall(function()
 			open:set(true)
 			world.settle()
 		end)
-		expect(ok):toBe(false)
-		expect(world.host.liveNodes()):toBe(before)
-		expect(world.host.childrenOf(root)):toHaveLength(2)
-
+		expect({ ok, world.host.liveNodes(), #world.host.childrenOf(root) }):toEqual { false, before, 2 }
 		world.host.clearFailures()
 		open:set(false)
 		open:set(true)
 		world.settle()
 		expect(world.host.childrenOf(root)):toHaveLength(3)
-
 		dispose()
 		expectNothingLeft(world)
 	end)
 
 	it("unwinds a failing keyed row without disturbing the rows around it", function()
-		local world = Support.world()
-		local list = Compose.cell { "a", "b" }
+		local world, list = Support.world(), Compose.cell { "a", "b" }
 		local dispose, root = world.runtime.mount(function()
 			return world.create "Frame" {
 				Compose.keyed {
-					from = function(use: Compose.Use)
-						return use(list)
-					end,
+					from = list,
 					render = function(value)
-						return world.create "Row" {
-							Id = function(use)
-								return use(value)
-							end,
-						}
+						return world.create "Row" { Id = value }
 					end,
 				},
 			}
 		end, world.root)
-
 		local before = world.host.liveNodes()
 		world.host.failNext "createNode"
 		local ok = pcall(function()
 			list:set { "a", "b", "c" }
 			world.settle()
 		end)
-		expect(ok):toBe(false)
-		expect(world.host.liveNodes()):toBe(before)
-		expect(world.host.childrenOf(root)):toHaveLength(2)
-
+		expect({ ok, world.host.liveNodes(), #world.host.childrenOf(root) }):toEqual { false, before, 2 }
 		dispose()
 		expectNothingLeft(world)
 	end)
@@ -215,57 +157,42 @@ describe("unwinding a failed render", function()
 	it("still destroys the rest of a subtree when one destructor raises", function()
 		local world = Support.world()
 		local dispose = world.runtime.mount(function()
-			return world.create "Frame" {
-				world.create "A" {},
-				world.create "B" {},
-			}
+			return world.create "Frame" { world.create "A" {}, world.create "B" {} }
 		end, world.root)
-
 		world.host.failNext "destroyNode"
-		local ok = pcall(dispose)
-		expect(ok):toBe(false)
-
+		expect(pcall(dispose)):toBe(false)
 		expect(world.host.liveNodes()):toBeLessThanOrEqual(2)
 		expect(Compose.outstandingMounts()):toBe(0)
 	end)
 
 	describe("when several disposers raise", function()
 		it("runs all of them and reports every error", function()
-			local owner = Compose.createOwner()
-			local ran: { string } = {}
-			Compose.owner.own(owner, function()
-				table.insert(ran, "first")
-			end)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "second")
-				error "second failed"
-			end)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "third")
-			end)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "fourth")
-				error "fourth failed"
-			end)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "fifth")
-			end)
-
-			local ok, err: unknown = pcall(function()
-				Compose.owner.dispose(owner)
-			end)
+			local owner, ran: { string } = Compose.createOwner(), {}
+			local function add(tag: string, fail: string?)
+				Compose.owner.own(owner, function()
+					table.insert(ran, tag)
+					if fail then
+						error(fail)
+					end
+				end)
+			end
+			add "first"
+			add("second", "second failed")
+			add "third"
+			add("fourth", "fourth failed")
+			add "fifth"
+			local ok, err: unknown = pcall(Compose.owner.dispose, owner)
 			expect(ok):toBe(false)
 			expect(ran):toEqual { "fifth", "fourth", "third", "second", "first" }
-			expect(tostring(err)):toContain "2 errors while disposing an owner"
-			expect(tostring(err)):toContain "fourth failed"
-			expect(tostring(err)):toContain "second failed"
-			expect(Compose.owner.isDisposed(owner)):toBe(true)
-			expect(Compose.owner.size(owner)):toBe(0)
+			local msg = tostring(err)
+			expect(msg):toContain "2 errors while disposing an owner"
+			expect(msg):toContain "fourth failed"
+			expect(msg):toContain "second failed"
+			expect({ Compose.owner.isDisposed(owner), Compose.owner.size(owner) }):toEqual { true, 0 }
 		end)
 
 		it("reports a single failure on its own, unwrapped", function()
-			local owner = Compose.createOwner()
-			local ran = 0
+			local owner, ran = Compose.createOwner(), 0
 			Compose.owner.own(owner, function()
 				ran += 1
 			end)
@@ -279,54 +206,43 @@ describe("unwinding a failed render", function()
 		end)
 
 		it("releases the rest of a subtree when a child's disposer raises", function()
-			local root = Compose.createOwner()
-			local released: { string } = {}
-			local first = Compose.owner.createChild(root)
-			Compose.owner.own(first, function()
-				table.insert(released, "first")
-			end)
-			local failing = Compose.owner.createChild(root)
-			Compose.owner.own(failing, function()
-				table.insert(released, "failing")
-				error "child failed"
-			end)
-			local last = Compose.owner.createChild(root)
-			Compose.owner.own(last, function()
-				table.insert(released, "last")
-			end)
-
-			local ok = pcall(function()
-				Compose.owner.dispose(root)
-			end)
-			expect(ok):toBe(false)
+			local root, released: { string } = Compose.createOwner(), {}
+			local function addChild(tag: string, fail: string?): Compose.Owner
+				local child = Compose.owner.createChild(root)
+				Compose.owner.own(child, function()
+					table.insert(released, tag)
+					if fail then
+						error(fail)
+					end
+				end)
+				return child
+			end
+			local first, failing, last = addChild "first", addChild("failing", "child failed"), addChild "last"
+			expect(pcall(Compose.owner.dispose, root)):toBe(false)
 			expect(released):toEqual { "last", "failing", "first" }
-			expect(Compose.owner.isDisposed(first)):toBe(true)
-			expect(Compose.owner.isDisposed(failing)):toBe(true)
-			expect(Compose.owner.isDisposed(last)):toBe(true)
+			expect({
+				Compose.owner.isDisposed(first),
+				Compose.owner.isDisposed(failing),
+				Compose.owner.isDisposed(last),
+			}):toEqual { true, true, true }
 		end)
 
 		it("keeps a rollback going past a disposer that raises", function()
-			local owner = Compose.createOwner()
-			local ran: { string } = {}
-			Compose.owner.own(owner, function()
-				table.insert(ran, "kept")
-			end)
+			local owner, ran: { string } = Compose.createOwner(), {}
+			local function add(tag: string, fail: string?)
+				Compose.owner.own(owner, function()
+					table.insert(ran, tag)
+					if fail then
+						error(fail)
+					end
+				end)
+			end
+			add "kept"
 			local mark = Compose.owner.checkpoint(owner)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "a")
-			end)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "b")
-				error "b failed"
-			end)
-			Compose.owner.own(owner, function()
-				table.insert(ran, "c")
-				error "c failed"
-			end)
-
-			local ok, err: unknown = pcall(function()
-				Compose.owner.rollbackTo(owner, mark)
-			end)
+			add "a"
+			add("b", "b failed")
+			add("c", "c failed")
+			local ok, err: unknown = pcall(Compose.owner.rollbackTo, owner, mark)
 			expect(ok):toBe(false)
 			expect(ran):toEqual { "c", "b", "a" }
 			expect(tostring(err)):toContain "2 errors while disposing an owner"
@@ -339,12 +255,9 @@ describe("unwinding a failed render", function()
 	it("does not leave the scheduler wedged after an unwind", function()
 		local world = Support.world()
 		world.host.failNext "createNode"
-		pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {}
-			end, world.root)
-		end)
-
+		pcall(world.runtime.mount, function()
+			return world.create "Frame" {}
+		end, world.root)
 		expect(world.pending()):toBe(0)
 		local dispose = world.runtime.mount(function()
 			return world.create "Frame" {}

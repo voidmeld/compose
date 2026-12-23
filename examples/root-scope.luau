@@ -1,52 +1,34 @@
 --!strict
-
 local Compose = require "../src/core"
 local TestScene = require "../test-scene"
-
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 type Connection = { name: string }
 
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
-
-	local opened = 0
-	local closed = 0
-
+	local Host, opened, closed = runtime.constructors, 0, 0
 	local connect = Compose.createSharedResource(function(): (Connection, () -> ())
 		opened += 1
 		return { name = "connection" }, function()
 			closed += 1
 		end
 	end)
-
 	local refused, failure: unknown = pcall(function()
 		return connect()
 	end)
-	assert(not refused, "an ownerless acquire should have been refused")
-	local diagnostic = Compose.parseDiagnostic(tostring(failure))
-	assert(diagnostic ~= nil, "the refusal should be a Compose diagnostic")
-	local refusedCode = (required(diagnostic)).code
+	assert(not refused, "ownerless acquire should fail")
+	local diagnostic = assert(Compose.parseDiagnostic(tostring(failure)))
 
 	local ticks = Compose.cell(0)
-	local seen: Compose.ReadOnlyValue<number>
 	local scope = Compose.createRootOwner(function()
-		local connection = connect()
-		assert(connection.name == "connection", "the shared resource should have been built")
-
-		seen = Compose.accumulator {
+		assert(connect().name == "connection")
+		local seen = Compose.accumulator {
 			from = ticks,
-			reduce = function(previous: number, value: number): number
-				return previous + value
-			end,
 			initial = 0,
+			reduce = function(prev: number, v: number): number
+				return prev + v
+			end,
 		}
-
 		runtime.mount(function()
 			return Host.Frame "Hud" {
 				Text = function(use: Compose.Use): string
@@ -55,13 +37,10 @@ local function run(): string
 			}
 		end, test.root)
 	end, runtime.reactor)
-
 	ticks:set(2)
 	ticks:set(3)
 	runtime:settle()
-
-	local hud = test.childrenOf(test.root)[1]
-	local text = test.propertyOf(hud, "Text")
+	local text = test.propertyOf(test.childrenOf(test.root)[1], "Text")
 
 	local pooled = Compose.withRootOwner(function(): number
 		local pool = Compose.createPool {
@@ -73,24 +52,19 @@ local function run(): string
 			end,
 			maxRetained = 2,
 		}
-		local first = pool.acquire()
-		local second = pool.acquire()
-		first.release()
-		second.release()
+		local a, b = pool.acquire(), pool.acquire()
+		a.release()
+		b.release()
 		return pool.idle()
 	end, runtime.reactor)
-
 	local afterJob = closed
-
 	scope.dispose()
-
-	assert(Compose.outstandingMounts() == 0, "the mount inside the root scope was left outstanding")
-	assert(test.liveNodes() == 1, "shutting the root scope down left nodes behind")
-	assert(test.isAlive(test.root), "shutting the root scope down destroyed the borrowed target")
-	assert(opened == 1, "the shared connection should have been built exactly once")
-
+	assert(
+		Compose.outstandingMounts() == 0 and test.liveNodes() == 1 and test.isAlive(test.root) and opened == 1,
+		"shutdown mismatch"
+	)
 	return ("refused %s | %s | pooled=%d | releasedByJob=%d | closed=%d"):format(
-		refusedCode,
+		diagnostic.code,
 		tostring(text),
 		pooled,
 		afterJob,

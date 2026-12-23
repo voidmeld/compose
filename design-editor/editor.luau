@@ -101,7 +101,6 @@ export type Editor = {
 }
 
 export type Device = Devices.Profile
-
 export type Preview = { name: string, choices: { string }, initial: string?, select: (choice: string) -> () }
 
 export type Options = {
@@ -130,41 +129,48 @@ export type Options = {
 	runtime: Compose.Runtime,
 }
 
+local CAMERA_NAMES: { [string]: string } = {
+	fit = "Fit",
+	["eye-height"] = "Player eye height",
+	["approach-20"] = "Approach at 20 studs",
+	["close-up"] = "Close-up",
+	["top-down"] = "Top-down",
+	orbit = "Orbit",
+	custom = "Custom",
+}
+
 return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node, Options) -> Editor)
 	local Theme = require "./theme"(ui)
-	local color = Theme.color
-	local size = Theme.size
+	local set, color, size = Theme.set, Theme.color, Theme.size
+	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
 
 	local function chip(name: string, text: string, primary: boolean): Compose.Node
-		local button = Theme.button(name, text, if primary then color.white else color.text)
-		ui.set(button, "AutomaticSize", ui.values.enum("AutomaticSize", "X"))
-		ui.set(button, "Size", ui.values.udim2(0, 0, 0, 30))
-		ui.set(button, "BackgroundTransparency", if primary then 0 else 1)
-		ui.set(button, "FontFace", if primary then Theme.font.bold else Theme.font.medium)
+		local button = set(Theme.button(name, text, if primary then color.white else color.text), {
+			AutomaticSize = enum("AutomaticSize", "X"),
+			Size = udim2(0, 0, 0, 30),
+			BackgroundTransparency = if primary then 0 else 1,
+			FontFace = if primary then Theme.font.bold else Theme.font.medium,
+		})
 		Theme.corner(button, 6)
 		Theme.pad(button, if primary then 14 else 10)
 		return button
 	end
 
 	local function divider(order: number): Compose.Node
-		local line = Theme.frame("Divider", color.raised)
-		ui.set(line, "Size", ui.values.udim2(0, 1, 0, 20))
-		ui.set(line, "LayoutOrder", order)
-		return line
+		return set(Theme.frame("Divider", color.raised), { Size = udim2(0, 1, 0, 20), LayoutOrder = order })
 	end
 
 	local function group(name: string, order: number, alignment: unknown): Compose.Node
-		local frame = Theme.frame(name)
-		ui.set(frame, "AutomaticSize", ui.values.enum("AutomaticSize", "X"))
-		ui.set(frame, "Size", ui.values.udim2(0, 0, 0, size.toolbar / 2))
-		ui.set(frame, "LayoutOrder", order)
-		local layout = Theme.list(
-			frame,
-			ui.values.enum("FillDirection", "Horizontal"),
-			2,
-			ui.values.enum("VerticalAlignment", "Center")
+		local frame = set(Theme.frame(name), {
+			AutomaticSize = enum("AutomaticSize", "X"),
+			Size = udim2(0, 0, 0, size.toolbar / 2),
+			LayoutOrder = order,
+		})
+		ui.set(
+			Theme.list(frame, enum("FillDirection", "Horizontal"), 2, enum("VerticalAlignment", "Center")),
+			"HorizontalAlignment",
+			alignment
 		)
-		ui.set(layout, "HorizontalAlignment", alignment)
 		return frame
 	end
 
@@ -211,90 +217,107 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			else 15
 		ui.setTextSize(textSize)
 		local session = Design.session(library, initial)
-		local root = Theme.frame("ComposeDesign", color.canvas)
-		if options.scene and library.space == "3d" then
-			ui.set(root, "BackgroundTransparency", 1)
-		end
-		ui.set(root, "Size", ui.values.udim2(1, 0, 1, 0))
+		local transparent3D = options.scene ~= nil and library.space == "3d"
+		local root = set(Theme.frame("ComposeDesign", color.canvas), {
+			BackgroundTransparency = if transparent3D then 1 else nil,
+			Size = udim2(1, 0, 1, 0),
+		})
 		local toolbar = Theme.frame("Toolbar", color.panel)
-		Theme.place(toolbar, root, ui.values.udim2(1, 0, 0, size.toolbar))
-		local toolRule = Theme.frame("Rule", color.divider)
-		ui.set(toolRule, "AnchorPoint", ui.values.vector2(0, 1))
-		Theme.place(toolRule, toolbar, ui.values.udim2(1, 0, 0, 1), ui.values.udim2(0, 0, 1, 0))
-		local leftTools = group("Insert", 1, ui.values.enum("HorizontalAlignment", "Left"))
-		ui.set(leftTools, "Position", ui.values.udim2(0, size.gutter, 0, size.toolbar / 2))
-		ui.set(leftTools, "Parent", toolbar)
-		local brand = Theme.label("◆", color.accent, 18, Theme.font.bold)
-		ui.set(brand, "Name", "Brand")
-		ui.set(brand, "Size", ui.values.udim2(0, 24, 0, 30))
-		ui.set(brand, "TextXAlignment", ui.values.enum("TextXAlignment", "Center"))
-		ui.set(brand, "LayoutOrder", 0)
-		ui.set(brand, "Parent", leftTools)
-		local rightTools = group("Actions", 3, ui.values.enum("HorizontalAlignment", "Right"))
-		ui.set(rightTools, "AnchorPoint", ui.values.vector2(1, 0))
-		ui.set(rightTools, "Position", ui.values.udim2(1, -size.gutter, 0, 0))
-		ui.set(rightTools, "Parent", toolbar)
+		Theme.place(toolbar, root, udim2(1, 0, 0, size.toolbar))
+		set(Theme.frame("Rule", color.divider), {
+			AnchorPoint = vec2(0, 1),
+			Size = udim2(1, 0, 0, 1),
+			Position = udim2(0, 0, 1, 0),
+			Parent = toolbar,
+		})
+		local leftTools = set(group("Insert", 1, enum("HorizontalAlignment", "Left")), {
+			Position = udim2(0, size.gutter, 0, size.toolbar / 2),
+			Parent = toolbar,
+		})
+		set(Theme.label("◆", color.accent, 18, Theme.font.bold), {
+			Name = "Brand",
+			Size = udim2(0, 24, 0, 30),
+			TextXAlignment = enum("TextXAlignment", "Center"),
+			LayoutOrder = 0,
+			Parent = leftTools,
+		})
+		local rightTools = set(group("Actions", 3, enum("HorizontalAlignment", "Right")), {
+			AnchorPoint = vec2(1, 0),
+			Position = udim2(1, -size.gutter, 0, 0),
+			Parent = toolbar,
+		})
 		local function side(name: string, title: string, anchor: number): (Compose.Node, Compose.Node)
-			local frame = Theme.frame(name, color.panel)
-			ui.set(frame, "AnchorPoint", ui.values.vector2(anchor, 0))
-			ui.set(frame, "Position", ui.values.udim2(anchor, 0, 0, size.toolbar))
-			Theme.place(frame, root, ui.values.udim2(0, size.side, 1, -size.toolbar - size.status))
-			local rule = Theme.frame("Rule", color.divider)
-			ui.set(rule, "AnchorPoint", ui.values.vector2(1 - anchor, 0))
-			Theme.place(rule, frame, ui.values.udim2(0, 1, 1, 0), ui.values.udim2(1 - anchor, 0, 0, 0))
-			local caption = Theme.label(title, color.text, size.small, Theme.font.bold)
-			ui.set(caption, "Name", "Caption")
-			ui.set(caption, "Position", ui.values.udim2(0, size.gutter + 4, 0, 0))
-			Theme.place(caption, frame, ui.values.udim2(1, -2 * size.gutter, 0, size.header))
+			local frame = set(Theme.frame(name, color.panel), {
+				AnchorPoint = vec2(anchor, 0),
+				Position = udim2(anchor, 0, 0, size.toolbar),
+				Size = udim2(0, size.side, 1, -size.toolbar - size.status),
+				Parent = root,
+			})
+			set(Theme.frame("Rule", color.divider), {
+				AnchorPoint = vec2(1 - anchor, 0),
+				Size = udim2(0, 1, 1, 0),
+				Position = udim2(1 - anchor, 0, 0, 0),
+				Parent = frame,
+			})
+			set(Theme.label(title, color.text, size.small, Theme.font.bold), {
+				Name = "Caption",
+				Position = udim2(0, size.gutter + 4, 0, 0),
+				Size = udim2(1, -2 * size.gutter, 0, size.header),
+				Parent = frame,
+			})
 			local body = Theme.frame "Body"
-			Theme.place(body, frame, ui.values.udim2(1, -1, 1, -size.header), ui.values.udim2(0, 0, 0, size.header))
+			Theme.place(body, frame, udim2(1, -1, 1, -size.header), udim2(0, 0, 0, size.header))
 			return frame, body
 		end
 		local libraryFrame, libraryBody = side("LibraryPanel", "Library", 0)
-		ui.set(libraryFrame, "Size", ui.values.udim2(0, size.side, 0.45, -size.toolbar))
+		ui.set(libraryFrame, "Size", udim2(0, size.side, 0.45, -size.toolbar))
 		local layersFrame, left = side("LayersPanel", "Layers", 0)
-		ui.set(layersFrame, "Position", ui.values.udim2(0, 0, 0.45, 0))
-		ui.set(layersFrame, "Size", ui.values.udim2(0, size.side, 0.55, -size.status))
+		set(layersFrame, { Position = udim2(0, 0, 0.45, 0), Size = udim2(0, size.side, 0.55, -size.status) })
 		local _, right = side("InspectorPanel", "Design", 1)
-		local center = Theme.frame("StagePanel", color.canvas)
-		if options.scene and library.space == "3d" then
-			ui.set(center, "BackgroundTransparency", 1)
-		end
-		ui.set(center, "Position", ui.values.udim2(0, size.side, 0, size.toolbar))
-		ui.set(center, "Size", ui.values.udim2(1, -2 * size.side, 1, -size.toolbar - size.status))
-		ui.set(center, "ClipsDescendants", true)
-		ui.set(center, "Parent", root)
-		local status = Theme.frame("StatusBar", color.panel)
-		ui.set(status, "AnchorPoint", ui.values.vector2(0, 1))
-		Theme.place(status, root, ui.values.udim2(1, 0, 0, size.status), ui.values.udim2(0, 0, 1, 0))
-		local statusRule = Theme.frame("Rule", color.divider)
-		Theme.place(statusRule, status, ui.values.udim2(1, 0, 0, 1))
-		local problem = Theme.label("", color.tertiary, size.small)
-		ui.set(problem, "Name", "Problem")
-		ui.set(problem, "Position", ui.values.udim2(0, size.gutter, 0, 0))
-		ui.set(problem, "Size", ui.values.udim2(0.5, -size.gutter - 40, 1, 0))
-		ui.set(problem, "TextTruncate", ui.values.enum("TextTruncate", "AtEnd"))
-		ui.set(problem, "Parent", status)
-		local zoomLabel = Theme.button("Zoom", "", color.secondary, size.small)
-		ui.set(zoomLabel, "AnchorPoint", ui.values.vector2(0.5, 0))
-		ui.set(zoomLabel, "Position", ui.values.udim2(0.5, 0, 0, 0))
-		ui.set(zoomLabel, "Size", ui.values.udim2(0, 64, 0, size.status))
-		ui.set(zoomLabel, "FontFace", Theme.font.bold)
-		ui.set(zoomLabel, "Parent", status)
-		local heading = Theme.label("", color.text, size.small, Theme.font.bold)
-		ui.set(heading, "Name", "DocumentTitle")
-		ui.set(heading, "AnchorPoint", ui.values.vector2(1, 0))
-		ui.set(heading, "Position", ui.values.udim2(1, -size.gutter, 0, 0))
-		ui.set(heading, "Size", ui.values.udim2(0.25, 0, 1, 0))
-		ui.set(heading, "TextXAlignment", ui.values.enum("TextXAlignment", "Right"))
-		ui.set(heading, "RichText", true)
-		ui.set(heading, "Parent", status)
-		local syncButton = Theme.button("Sync", "", nil, size.small)
-		ui.set(syncButton, "AnchorPoint", ui.values.vector2(0, 0))
-		ui.set(syncButton, "Position", ui.values.udim2(0.5, 40, 0, 0))
-		ui.set(syncButton, "Size", ui.values.udim2(0, 160, 0, size.status))
-		ui.set(syncButton, "FontFace", Theme.font.bold)
-		ui.set(syncButton, "Parent", status)
+		local center = set(Theme.frame("StagePanel", color.canvas), {
+			BackgroundTransparency = if transparent3D then 1 else nil,
+			Position = udim2(0, size.side, 0, size.toolbar),
+			Size = udim2(1, -2 * size.side, 1, -size.toolbar - size.status),
+			ClipsDescendants = true,
+			Parent = root,
+		})
+		local status = set(Theme.frame("StatusBar", color.panel), {
+			AnchorPoint = vec2(0, 1),
+			Size = udim2(1, 0, 0, size.status),
+			Position = udim2(0, 0, 1, 0),
+			Parent = root,
+		})
+		Theme.place(Theme.frame("Rule", color.divider), status, udim2(1, 0, 0, 1))
+		local problem = set(Theme.label("", color.tertiary, size.small), {
+			Name = "Problem",
+			Position = udim2(0, size.gutter, 0, 0),
+			Size = udim2(0.5, -size.gutter - 40, 1, 0),
+			TextTruncate = enum("TextTruncate", "AtEnd"),
+			Parent = status,
+		})
+		local zoomLabel = set(Theme.button("Zoom", "", color.secondary, size.small), {
+			AnchorPoint = vec2(0.5, 0),
+			Position = udim2(0.5, 0, 0, 0),
+			Size = udim2(0, 64, 0, size.status),
+			FontFace = Theme.font.bold,
+			Parent = status,
+		})
+		local heading = set(Theme.label("", color.text, size.small, Theme.font.bold), {
+			Name = "DocumentTitle",
+			AnchorPoint = vec2(1, 0),
+			Position = udim2(1, -size.gutter, 0, 0),
+			Size = udim2(0.25, 0, 1, 0),
+			TextXAlignment = enum("TextXAlignment", "Right"),
+			RichText = true,
+			Parent = status,
+		})
+		local syncButton = set(Theme.button("Sync", "", nil, size.small), {
+			AnchorPoint = vec2(0, 0),
+			Position = udim2(0.5, 40, 0, 0),
+			Size = udim2(0, 160, 0, size.status),
+			FontFace = Theme.font.bold,
+			Parent = status,
+		})
 		ui.set(root, "Parent", parent)
 		local devices = if library.space == "3d"
 			then { Devices.custom("Scene", options.stageSize or { X = 1280, Y = 720 }) }
@@ -359,16 +382,18 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			local save = assert(imported.save, "This imported Design is read-only")
 			local document = Design.parse(imported.source:peek(), imported.library)
 			closeDesign()
-			local frame = Theme.frame("NestedDesign", color.canvas)
+			local frame = set(Theme.frame("NestedDesign", color.canvas), {
+				Size = udim2(1, 0, 1, 0),
+				Active = true,
+				ZIndex = 40,
+				Parent = root,
+			})
 			nestedFrame = frame
-			Theme.place(frame, root, ui.values.udim2(1, 0, 1, 0))
-			ui.set(frame, "Active", true)
-			ui.set(frame, "ZIndex", 40)
 			local button = Theme.button("BackToAssembly", "Back to " .. session.document:peek().name)
-			Theme.place(button, frame, ui.values.udim2(1, 0, 0, 32))
+			Theme.place(button, frame, udim2(1, 0, 0, 32))
 			back = ui.connect(button, "Activated", closeDesign)
 			local body = Theme.frame("NestedEditor", color.canvas)
-			Theme.place(body, frame, ui.values.udim2(1, 0, 1, -32), ui.values.udim2(0, 0, 0, 32))
+			Theme.place(body, frame, udim2(1, 0, 1, -32), udim2(0, 0, 0, 32))
 			local store: Design.LinkStore = {
 				read = function(): string
 					return imported.source:peek()
@@ -421,22 +446,20 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			end
 			local ok, failure = pcall(function()
 				local run = ordinary[request.action]
+				local cur = view.current()
 				if request.action == "Close" then
 					assert(options.onClose, "Close requires a host close handler")
 				elseif request.action == "Capture" then
 					assert(string.match(request.name, "%S"), "Capture requires a nonempty name")
 					files = table.clone(
-						assert(options.capture, "Capture requires a host capture callback")(
-							request.name,
-							view.current()
-						)
+						assert(options.capture, "Capture requires a host capture callback")(request.name, cur)
 					)
 				elseif run then
 					run()
 				elseif request.action == "Camera" then
-					assert(view.current().scene, "Open a 3D Design before Camera").setCamera(request.preset)
+					assert(cur.scene, "Open a 3D Design before Camera").setCamera(request.preset)
 				elseif request.action == "Orbit" then
-					assert(view.current().scene, "Open a 3D Design before Orbit").orbit(request.yaw, request.pitch)
+					assert(cur.scene, "Open a 3D Design before Orbit").orbit(request.yaw, request.pitch)
 				elseif request.action == "Zoom" then
 					assert(request.scale > 0 and request.scale < math.huge, "Zoom requires a finite positive scale")
 					view.zoomTo(request.scale, request.around)
@@ -474,11 +497,11 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				elseif request.action == "ActualSize" then
 					view.actualSize(request.enabled)
 				elseif request.action == "Pan" then
-					assert(view.current().stage or view.current().scene).pan { X = request.x, Y = request.y }
+					assert(cur.stage or cur.scene).pan { X = request.x, Y = request.y }
 				elseif request.action == "Play" then
-					assert(view.current().stage or view.current().scene).play(request.sequence)
+					assert(cur.stage or cur.scene).play(request.sequence)
 				elseif request.action == "Guides" then
-					assert(view.current().scene, "Guides requires a 3D Design").guides(request.enabled)
+					assert(cur.scene, "Guides requires a 3D Design").guides(request.enabled)
 				elseif request.action == "Export" then
 					source = Design.emit(session.document:peek(), library)
 					if options.onExport then
@@ -500,26 +523,27 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 					error "Unknown editor action; use Read"
 				end
 			end)
-			local problem = if ok then session.problem:peek() else tostring(failure)
-			ok = ok and (request.action == "Read" or problem == nil)
+			local problemMsg = if ok then session.problem:peek() else tostring(failure)
+			ok = ok and (request.action == "Read" or problemMsg == nil)
 			if not ok then
-				session.problem:set(problem)
+				session.problem:set(problemMsg)
 			end
 			local availableDevices: { string } = {}
-			for _, device in devices do
-				table.insert(availableDevices, device.id)
+			for index, device in devices do
+				availableDevices[index] = device.id
 			end
 			local choices: { [string]: { string } } = {}
 			for name, values in previewChoices do
 				choices[name] = table.clone(values)
 			end
-			local scene = view.current().scene
+			local cur = view.current()
 			local identity = options.identity
+			local docName = session.document:peek().name
 			local result: Result = {
 				ok = ok,
 				action = request.action,
-				design = session.document:peek().name,
-				target = if identity then identity.path else session.document:peek().name,
+				design = docName,
+				target = if identity then identity.path else docName,
 				closed = false,
 				commit = if identity then identity.commit else nil,
 				path = if identity then identity.path else nil,
@@ -530,13 +554,13 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				previewChoices = choices,
 				devices = availableDevices,
 				allDevices = view.all:peek(),
-				actualSize = view.current().actualSize:peek(),
+				actualSize = cur.actualSize:peek(),
 				zoom = view.zoom:peek(),
 				textSize = textSize,
 				source = source,
 				prompt = if readPrompt then readPrompt() else nil,
-				camera = if scene then scene.readCamera() else nil,
-				problem = problem,
+				camera = if cur.scene then cur.scene.readCamera() else nil,
+				problem = problemMsg,
 				next = if ok then nil else 'execute({ action = "Read" })',
 			}
 			if ok and request.action == "Close" then
@@ -559,13 +583,13 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				view,
 				center,
 				options.prompt,
-				function(source: string, device: Device, parent: Compose.Node): () -> ()
+				function(source: string, device: Device, host: Compose.Node): () -> ()
 					return Compose.withOwner(ui.owner, function(): () -> ()
 						local draft = Design.session(library, Design.parse(source, library))
 						draft.selectMany {}
 						local frame = table.clone(canvasOptions)
 						frame.devices, frame.device, frame.readOnly = { device }, device.id, true
-						return Canvas(ui, draft, parent, frame).dispose
+						return Canvas(ui, draft, host, frame).dispose
 					end)
 				end
 			)
@@ -622,32 +646,32 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			primary: boolean,
 			run: () -> ...unknown
 		): Compose.Node
-			local button = chip(name, text, primary)
-			ui.set(button, "LayoutOrder", order)
 			local rest = if primary then color.accent else color.panel
 			local over = if primary then ui.rgb(56, 172, 255) else color.hover
-			ui.set(button, "BackgroundColor3", rest)
+			local button =
+				set(chip(name, text, primary), { LayoutOrder = order, BackgroundColor3 = rest, Parent = container })
 			for _, connection in Theme.hover(button, rest, over, if primary then 0 else 1) do
-				table.insert(connections, connection)
+				connections[#connections + 1] = connection
 			end
-			table.insert(
-				connections,
-				ui.connect(button, "Activated", function()
-					run()
-				end)
-			)
-			ui.set(button, "Parent", container)
+			connections[#connections + 1] = ui.connect(button, "Activated", function()
+				run()
+			end)
 			return button
 		end
 		local previewOrder = 10
 		local editDesign = action("OpenDesign", "Edit Design", 9, leftTools, false, function()
 			execute { action = "OpenDesign" }
 		end)
-		local function cycling(name: string, choices: { string }, initial: string?, select: (choice: string) -> ())
+		local function cycling(
+			name: string,
+			choices: { string },
+			initialChoice: string?,
+			select: (choice: string) -> ()
+		)
 			if #choices == 0 then
 				return
 			end
-			previewValues[name] = initial or choices[1]
+			previewValues[name] = initialChoice or choices[1]
 			previewChoices[name] = table.clone(choices)
 			local button: Compose.Node? = nil
 			previewCommands[name] = function(choice: string)
@@ -700,28 +724,25 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			end)
 			previewOrder += 1
 		end
-		local previews = options.previews
-		if previews then
-			for _, preview in previews do
-				cycling(preview.name, preview.choices, preview.initial, preview.select)
-			end
+		for _, preview in options.previews or {} do
+			cycling(preview.name, preview.choices, preview.initial, preview.select)
 		end
 		local undo = action("Undo", "Undo", 1, rightTools, false, session.undo)
 		local redo = action("Redo", "Redo", 2, rightTools, false, session.redo)
 		if options.capture then
-			local _ = action("Capture", "Capture", 10, rightTools, false, function()
+			action("Capture", "Capture", 10, rightTools, false, function()
 				execute { action = "Capture", name = session.document:peek().name }
 			end)
 		end
-		local _ = action("Close", "Close", 11, rightTools, false, function()
+		action("Close", "Close", 11, rightTools, false, function()
 			execute { action = "Close" }
 		end)
 		ui.set(divider(3), "Parent", rightTools)
-		local _ = action("Duplicate", "Duplicate", 4, rightTools, false, session.duplicate)
-		local _ = action("Delete", "Delete", 5, rightTools, false, session.remove)
+		action("Duplicate", "Duplicate", 4, rightTools, false, session.duplicate)
+		action("Delete", "Delete", 5, rightTools, false, session.remove)
 		local textControl: Compose.Node? = nil
 		if theme then
-			local _ = action("Theme", "Theme", 9, rightTools, false, function()
+			action("Theme", "Theme", 9, rightTools, false, function()
 				execute { action = "Theme", opened = ui.get(theme.root, "Visible") ~= true }
 			end)
 		end
@@ -740,66 +761,47 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		textControl = action("TextSize", `Text {textSize}`, 8, rightTools, false, function()
 			execute { action = "TextSize", size = if textSize < 17 then 17 elseif textSize < 19 then 19 else 15 }
 		end)
-		local exportHandler = options.onExport
-		if exportHandler then
-			local spacer = Theme.frame "Spacer"
-			ui.set(spacer, "Size", ui.values.udim2(0, 6, 0, 1))
-			ui.set(spacer, "LayoutOrder", 6)
-			ui.set(spacer, "Parent", rightTools)
-			local _ = action("Export", "Export", 7, rightTools, true, function()
+		if options.onExport then
+			set(Theme.frame "Spacer", { Size = udim2(0, 6, 0, 1), LayoutOrder = 6, Parent = rightTools })
+			action("Export", "Export", 7, rightTools, true, function()
 				execute { action = "Export" }
 			end)
 		end
-		ui.set(context, "Name", "ComposeDesignShortcuts")
-		ui.set(context, "Sink", true)
-		local function bind(name: string, run: () -> ...unknown, keys: { { unknown } })
-			local inputAction = ui.new "InputAction"
-			ui.set(inputAction, "Name", name)
-			for _, combo in keys do
-				local binding = ui.new "InputBinding"
-				ui.set(binding, "KeyCode", combo[1])
-				if combo[2] then
-					ui.set(binding, "PrimaryModifier", combo[2])
-				end
-				if combo[3] then
-					ui.set(binding, "SecondaryModifier", combo[3])
-				end
-				ui.set(binding, "Parent", inputAction)
-			end
-			table.insert(
-				connections,
-				ui.connect(inputAction, "Pressed", function()
-					local UserInputService = ui.service "UserInputService"
-					local focused = ui.optionalNode(ui.call(UserInputService, "GetFocusedTextBox"))
-					if nested == nil and not focused then
-						run()
-					end
-				end)
-			)
-			ui.set(inputAction, "Parent", context)
+		set(context, { Name = "ComposeDesignShortcuts", Sink = true })
+		local function keyCode(name: string): unknown
+			return enum("KeyCode", name)
 		end
-		bind(
-			"Delete",
-			session.remove,
-			{ { ui.values.enum("KeyCode", "Delete") }, { ui.values.enum("KeyCode", "Backspace") } }
-		)
+		local function bind(name: string, run: () -> ...unknown, keys: { { unknown } })
+			local inputAction = set(ui.new "InputAction", { Name = name, Parent = context })
+			for _, combo in keys do
+				set(ui.new "InputBinding", {
+					KeyCode = combo[1],
+					PrimaryModifier = combo[2],
+					SecondaryModifier = combo[3],
+					Parent = inputAction,
+				})
+			end
+			connections[#connections + 1] = ui.connect(inputAction, "Pressed", function()
+				local focused = ui.optionalNode(ui.call(ui.service "UserInputService", "GetFocusedTextBox"))
+				if nested == nil and not focused then
+					run()
+				end
+			end)
+		end
 		local function command(key: string, shifted: boolean?): { { unknown } }
 			local chords: { { unknown } } = {}
 			for _, modifier in { "LeftControl", "RightControl", "LeftMeta", "RightMeta", "LeftSuper", "RightSuper" } do
-				local chord = { ui.values.enum("KeyCode", key), ui.values.enum("KeyCode", modifier) }
+				local k, m = keyCode(key), keyCode(modifier)
 				if shifted then
-					table.insert(chord, ui.values.enum("KeyCode", "LeftShift"))
-					local rightChord = {
-						ui.values.enum("KeyCode", key),
-						ui.values.enum("KeyCode", modifier),
-						ui.values.enum("KeyCode", "RightShift"),
-					}
-					table.insert(chords, rightChord)
+					chords[#chords + 1] = { k, m, keyCode "RightShift" }
+					chords[#chords + 1] = { k, m, keyCode "LeftShift" }
+				else
+					chords[#chords + 1] = { k, m }
 				end
-				table.insert(chords, chord)
 			end
 			return chords
 		end
+		bind("Delete", session.remove, { { keyCode "Delete" }, { keyCode "Backspace" } })
 		bind("Duplicate", session.duplicate, command "D")
 		bind("Undo", session.undo, command "Z")
 		bind("Copy", session.copy, command "C")
@@ -812,17 +814,17 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		bind("Unwrap", session.unwrap, command("G", true))
 		bind("MoveUp", function()
 			session.shift(-1)
-		end, { { ui.values.enum("KeyCode", "Up"), ui.values.enum("KeyCode", "LeftAlt") } })
+		end, { { keyCode "Up", keyCode "LeftAlt" } })
 		bind("MoveDown", function()
 			session.shift(1)
-		end, { { ui.values.enum("KeyCode", "Down"), ui.values.enum("KeyCode", "LeftAlt") } })
+		end, { { keyCode "Down", keyCode "LeftAlt" } })
 		local redoKeys = command("Z", true)
-		table.insert(redoKeys, { ui.values.enum("KeyCode", "Y"), ui.values.enum("KeyCode", "LeftControl") })
+		redoKeys[#redoKeys + 1] = { keyCode "Y", keyCode "LeftControl" }
 		bind("Redo", session.redo, redoKeys)
-		bind("Fit", view.fit, { { ui.values.enum("KeyCode", "One"), ui.values.enum("KeyCode", "LeftShift") } })
+		bind("Fit", view.fit, { { keyCode "One", keyCode "LeftShift" } })
 		bind("Actual", function()
 			execute { action = "ActualSize", enabled = true }
-		end, { { ui.values.enum("KeyCode", "Zero"), ui.values.enum("KeyCode", "LeftShift") } })
+		end, { { keyCode "Zero", keyCode "LeftShift" } })
 		bind("ZoomIn", function()
 			view.zoomTo(view.zoom:peek() * 1.25)
 		end, command "Equals")
@@ -831,34 +833,30 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		end, command "Minus")
 		bind("Parent", function()
 			session.selectMany {}
-		end, { { ui.values.enum("KeyCode", "Escape") } })
+		end, { { keyCode "Escape" } })
 		bind("Child", function()
 			session.selectRelative "child"
-		end, { { ui.values.enum("KeyCode", "Return") } })
+		end, { { keyCode "Return" } })
 		bind("Next", function()
 			session.selectRelative "next"
-		end, { { ui.values.enum("KeyCode", "Tab") } })
+		end, { { keyCode "Tab" } })
 		bind("Previous", function()
 			session.selectRelative "previous"
-		end, { { ui.values.enum("KeyCode", "Tab"), ui.values.enum("KeyCode", "LeftShift") } })
+		end, { { keyCode "Tab", keyCode "LeftShift" } })
 		ui.set(context, "Parent", root)
-		table.insert(connections, ui.connect(zoomLabel, "Activated", view.fit))
-		local linkStore = options.link
-		local link = if linkStore then Design.link(session, linkStore) else nil
+		connections[#connections + 1] = ui.connect(zoomLabel, "Activated", view.fit)
+		local link = if options.link then Design.link(session, options.link) else nil
 		extraCommands.Import = function()
 			assert(link, "Import requires a source link").import()
 		end
 		local unlink = if link then Compose.owner.own(ui.owner, link.dispose) else nil
 		if link then
 			local active = link
-			table.insert(
-				connections,
-				ui.connect(syncButton, "Activated", function()
-					if active.status:peek() ~= "synchronized" then
-						execute { action = "Import" }
-					end
-				end)
-			)
+			connections[#connections + 1] = ui.connect(syncButton, "Activated", function()
+				if active.status:peek() ~= "synchronized" then
+					execute { action = "Import" }
+				end
+			end)
 		end
 		local owner = Compose.createRootOwner(function()
 			Compose.watch(function(use: Compose.Use)
@@ -880,20 +878,10 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				end)
 			end
 			if cameraButton and scene then
-				local button = cameraButton
-				local activeScene = scene
-				local names: { [string]: string } = {
-					fit = "Fit",
-					["eye-height"] = "Player eye height",
-					["approach-20"] = "Approach at 20 studs",
-					["close-up"] = "Close-up",
-					["top-down"] = "Top-down",
-					orbit = "Orbit",
-					custom = "Custom",
-				}
+				local button, activeScene = cameraButton, scene
 				Compose.watch(function(use: Compose.Use)
 					local chosen = use(activeScene.preset)
-					ui.set(button, "Text", "Camera · " .. (names[chosen] or chosen))
+					ui.set(button, "Text", "Camera · " .. (CAMERA_NAMES[chosen] or chosen))
 				end)
 			end
 			if deviceButton then
@@ -906,35 +894,30 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				local active = link
 				Compose.watch(function(use: Compose.Use)
 					local state = use(active.status)
-					ui.set(
-						syncButton,
-						"Text",
-						if state == "synchronized"
+					set(syncButton, {
+						Text = if state == "synchronized"
 							then "● Source synced"
 							elseif state == "conflict" then "▲ Source changed · Import"
-							else "○ Custom source · Import"
-					)
-					ui.set(
-						syncButton,
-						"TextColor3",
-						if state == "synchronized"
+							else "○ Custom source · Import",
+						TextColor3 = if state == "synchronized"
 							then ui.rgb(80, 200, 120)
 							elseif state == "conflict" then color.danger
-							else color.tertiary
-					)
+							else color.tertiary,
+					})
 				end)
 			end
 			Compose.watch(function(use: Compose.Use)
 				local message = use(session.problem)
-				ui.set(problem, "Text", message or "Ready")
-				ui.set(problem, "TextColor3", if message then color.danger else color.tertiary)
+				set(
+					problem,
+					{ Text = message or "Ready", TextColor3 = if message then color.danger else color.tertiary }
+				)
 			end)
 			Compose.watch(function(use: Compose.Use)
 				ui.set(zoomLabel, "Text", `{math.round(use(view.zoom) * 100)}%`)
 			end)
 			Compose.watch(function(use: Compose.Use)
-				local value = use(session.document)
-				ui.set(heading, "Text", `{value.name}  <font color="#78787E">· {library.name}</font>`)
+				ui.set(heading, "Text", `{use(session.document).name}  <font color="#78787E">· {library.name}</font>`)
 			end)
 			Compose.watch(function(use: Compose.Use)
 				ui.set(undo, "TextColor3", if use(session.canUndo) then color.text else color.tertiary)

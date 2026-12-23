@@ -2,7 +2,6 @@
 
 local UI = require "./ui"
 local Math = require "./math"
-
 local Compose = require "../src/core"
 local Design = require "../src/design"
 local RenderPreview = require "./render-preview"
@@ -37,15 +36,9 @@ export type Options = {
 
 return function(ui: UI.UI)
 	local Theme = require "./theme"(ui)
+	local set = Theme.set
+	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
 	local ATTRIBUTE = "ComposeDesignNode"
-
-	local function frame(name: string): Compose.Node
-		local created = ui.new "Frame"
-		ui.set(created, "Name", name)
-		ui.set(created, "BackgroundTransparency", 1)
-		ui.set(created, "BorderSizePixel", 0)
-		return created
-	end
 
 	local function contains(instance: Compose.Node, point: UI.Point, root: Compose.Node): boolean
 		local current: Compose.Node? = instance
@@ -92,93 +85,94 @@ return function(ui: UI.UI)
 		local library = options.library or session.library
 		local accent = options.accent or Theme.color.accent
 		local width, height = options.size.X, options.size.Y
-		local holder = frame "DesignStage"
-		ui.set(holder, "Size", ui.values.udim2(1, 0, 1, 0))
-		ui.set(holder, "AnchorPoint", ui.values.vector2(0.5, 0.5))
-		ui.set(holder, "Position", ui.values.udim2(0.5, 0, 0.5, 0))
-		local camera = ui.new "UIScale"
-		ui.set(camera, "Parent", holder)
+		local holder = set(Theme.frame "DesignStage", {
+			Size = udim2(1, 0, 1, 0),
+			AnchorPoint = vec2(0.5, 0.5),
+			Position = udim2(0.5, 0, 0.5, 0),
+		})
+		local camera = set(ui.new "UIScale", { Parent = holder })
 		local zoom = Compose.cell(1)
 		local pan: UI.Point = { X = 0, Y = 0 }
-		local function centered(name: string, grow: number): Compose.Node
-			local created = frame(name)
-			ui.set(created, "AnchorPoint", ui.values.vector2(0.5, 0.5))
-			ui.set(created, "Position", ui.values.udim2(0.5, 0, 0.5, 0))
-			ui.set(created, "Size", ui.values.udim2(0, width + grow, 0, height + grow))
-			return created
+		local function centered(name: string, grow: number, extra: { [string]: unknown }?): Compose.Node
+			local created = set(Theme.frame(name), {
+				AnchorPoint = vec2(0.5, 0.5),
+				Position = udim2(0.5, 0, 0.5, 0),
+				Size = udim2(0, width + grow, 0, height + grow),
+			})
+			return if extra then set(created, extra) else created
 		end
 		for depth, spread in { 24, 12, 4 } do
-			local shadow = centered("Shadow", spread)
-			ui.set(shadow, "Position", ui.values.udim2(0.5, 0, 0.5, spread / 3))
-			ui.set(shadow, "BackgroundColor3", Theme.color.shadow)
-			ui.set(shadow, "BackgroundTransparency", 0.94 - depth * 0.06)
-			ui.set(shadow, "ZIndex", 0)
+			local shadow = centered("Shadow", spread, {
+				Position = udim2(0.5, 0, 0.5, spread / 3),
+				BackgroundColor3 = Theme.color.shadow,
+				BackgroundTransparency = 0.94 - depth * 0.06,
+				ZIndex = 0,
+				Parent = holder,
+			})
 			Theme.corner(shadow, 4 + spread / 2)
-			ui.set(shadow, "Parent", holder)
 		end
-		local surface = centered("DesignSurface", 0)
-		ui.set(surface, "ClipsDescendants", true)
-		ui.set(surface, "BackgroundTransparency", 0)
-		ui.set(surface, "BackgroundColor3", ui.rgb(18, 20, 26))
-		ui.set(surface, "ZIndex", 1)
-		local title = Theme.label("", Theme.color.secondary, Theme.size.small, Theme.font.bold)
-		ui.set(title, "Name", "ArtboardTitle")
-		ui.set(title, "AnchorPoint", ui.values.vector2(0.5, 1))
-		ui.set(title, "Position", ui.values.udim2(0.5, 0, 0.5, -height / 2 - 6))
-		ui.set(title, "Size", ui.values.udim2(0, width, 0, 24))
-		local titleScale = ui.new "UIScale"
-		ui.set(titleScale, "Parent", title)
-		ui.set(title, "Parent", holder)
-		local dimensions = Theme.label(`{width} × {height}`, Theme.color.tertiary, Theme.size.small)
-		ui.set(dimensions, "Name", "ArtboardSize")
-		ui.set(dimensions, "TextXAlignment", ui.values.enum("TextXAlignment", "Right"))
-		Theme.place(dimensions, title, ui.values.udim2(1, 0, 1, 0))
-		local overlay = centered("DesignOverlay", 0)
-		ui.set(overlay, "ZIndex", 2)
-		ui.set(overlay, "Active", true)
-		ui.set(surface, "Parent", holder)
-		ui.set(overlay, "Parent", holder)
+		local surface = centered("DesignSurface", 0, {
+			ClipsDescendants = true,
+			BackgroundTransparency = 0,
+			BackgroundColor3 = ui.rgb(18, 20, 26),
+			ZIndex = 1,
+			Parent = holder,
+		})
+		local title = set(Theme.label("", Theme.color.secondary, Theme.size.small, Theme.font.bold), {
+			Name = "ArtboardTitle",
+			AnchorPoint = vec2(0.5, 1),
+			Position = udim2(0.5, 0, 0.5, -height / 2 - 6),
+			Size = udim2(0, width, 0, 24),
+			Parent = holder,
+		})
+		local titleScale = set(ui.new "UIScale", { Parent = title })
+		set(Theme.label(`{width} × {height}`, Theme.color.tertiary, Theme.size.small), {
+			Name = "ArtboardSize",
+			TextXAlignment = enum("TextXAlignment", "Right"),
+			Size = udim2(1, 0, 1, 0),
+			Parent = title,
+		})
+		local overlay = centered("DesignOverlay", 0, { ZIndex = 2, Active = true, Parent = holder })
 		ui.set(holder, "Parent", parent)
 		local nodes: { [string]: Compose.Node } = {}
 		local UserInputService = ui.service "UserInputService"
 		local function blocked(id: string): boolean
-			local node, parentNode = Design.document.find(session.document:peek().root, id)
+			local rootNode = session.document:peek().root
+			local node, parentNode = Design.document.find(rootNode, id)
 			while node do
 				if node.locked or node.hidden then
 					return true
 				end
 				node = parentNode
 				if node then
-					local _, ancestor = Design.document.find(session.document:peek().root, node.id)
+					local _, ancestor = Design.document.find(rootNode, node.id)
 					parentNode = ancestor
 				end
 			end
 			return false
 		end
-		type Resize = {
-			corner: UI.Point,
-			from: UI.Point,
-			size: UI.Point,
-			instance: Compose.Node,
-			result: UI.Point?,
-		}
-		local resizing: Resize? = nil
-		local function toGui(input: Compose.Node): UI.Point
-			return Theme.point(input)
-		end
+		type Resize = { corner: UI.Point, from: UI.Point, size: UI.Point, instance: Compose.Node, result: UI.Point? }
 		type Grip = { frame: Compose.Node, corner: UI.Point }
+		type Drop = { destination: string, before: number, edge: UI.Point, along: UI.Point }
+		type Carry = { id: string, start: UI.Point, active: boolean, drop: Drop? }
+		type Marquee = { from: UI.Point, to: UI.Point, base: { string } }
+		local resizing: Resize? = nil
 		local selectionGrips: { Grip } = {}
+		local carrying: Carry? = nil
+		local marquee: Marquee? = nil
 		local function gripAt(point: UI.Point): Grip?
 			for _, grip in selectionGrips do
-				local frame = grip.frame
+				local holderParent = ui.get(grip.frame, "Parent")
 				if
-					ui.get(frame, "Visible")
-					and ui.get(frame, "Parent")
-					and ui.isA(ui.get(frame, "Parent"), "GuiObject")
-					and ui.get(ui.get(frame, "Parent"), "Visible")
+					ui.get(grip.frame, "Visible")
+					and holderParent
+					and ui.isA(holderParent, "GuiObject")
+					and ui.get(holderParent, "Visible")
 				then
-					local center =
-						Math.add(ui.xy(frame, "AbsolutePosition"), Math.scale(ui.xy(frame, "AbsoluteSize"), 0.5))
+					local center = Math.add(
+						ui.xy(grip.frame, "AbsolutePosition"),
+						Math.scale(ui.xy(grip.frame, "AbsoluteSize"), 0.5)
+					)
 					if Math.length(Math.sub(point, center)) <= 8 then
 						return grip
 					end
@@ -192,28 +186,19 @@ return function(ui: UI.UI)
 			if kind == nil then
 				return nil
 			end
-			local fields = kind.fields
-			if fields.width ~= nil and fields.height ~= nil then
+			if kind.fields.width ~= nil and kind.fields.height ~= nil then
 				return "fields"
 			end
-			local native = fields.Size
-			if native ~= nil and native.type == "datatype" and native.datatype == "UDim2" then
-				return "size"
-			end
-			return nil
+			local native = kind.fields.Size
+			return if native ~= nil and native.type == "datatype" and native.datatype == "UDim2" then "size" else nil
 		end
-		type Drop = { destination: string, before: number, edge: UI.Point, along: UI.Point }
-		type Carry = { id: string, start: UI.Point, active: boolean, drop: Drop? }
-		local carrying: Carry? = nil
-		type Marquee = { from: UI.Point, to: UI.Point, base: { string } }
-		local marquee: Marquee? = nil
-		local marqueeBox = frame "DesignMarquee"
-		ui.set(marqueeBox, "BackgroundColor3", accent)
-		ui.set(marqueeBox, "BackgroundTransparency", 0.85)
-		ui.set(marqueeBox, "Visible", false)
-		ui.set(marqueeBox, "ZIndex", 2005)
+		local marqueeBox = set(Theme.frame("DesignMarquee", accent), {
+			BackgroundTransparency = 0.85,
+			Visible = false,
+			ZIndex = 2005,
+			Parent = overlay,
+		})
 		Theme.stroke(marqueeBox, accent, 1)
-		ui.set(marqueeBox, "Parent", overlay)
 		local function updateMarquee(point: UI.Point)
 			local active = marquee
 			if active == nil then
@@ -223,9 +208,11 @@ return function(ui: UI.UI)
 			local left, top = math.min(active.from.X, point.X), math.min(active.from.Y, point.Y)
 			local right, bottom = math.max(active.from.X, point.X), math.max(active.from.Y, point.Y)
 			local origin, factor = ui.xy(overlay, "AbsolutePosition"), scaleOf(overlay)
-			ui.set(marqueeBox, "Position", ui.values.udim2(0, (left - origin.X) / factor, 0, (top - origin.Y) / factor))
-			ui.set(marqueeBox, "Size", ui.values.udim2(0, (right - left) / factor, 0, (bottom - top) / factor))
-			ui.set(marqueeBox, "Visible", true)
+			set(marqueeBox, {
+				Position = udim2(0, (left - origin.X) / factor, 0, (top - origin.Y) / factor),
+				Size = udim2(0, (right - left) / factor, 0, (bottom - top) / factor),
+				Visible = true,
+			})
 		end
 		local function finishMarquee()
 			local active = marquee
@@ -241,10 +228,9 @@ return function(ui: UI.UI)
 				for id, instance in nodes do
 					if id ~= session.document:peek().root.id and not blocked(id) and ui.get(instance, "Parent") then
 						local at, extent = ui.xy(instance, "AbsolutePosition"), ui.xy(instance, "AbsoluteSize")
-						local x1 = math.max(at.X, left)
-						local y1 = math.max(at.Y, top)
-						local x2 = math.min(at.X + extent.X, right)
-						local y2 = math.min(at.Y + extent.Y, bottom)
+						local x1: number, y1: number = math.max(at.X, left), math.max(at.Y, top)
+						local x2: number, y2: number =
+							math.min(at.X + extent.X, right), math.min(at.Y + extent.Y, bottom)
 						local current: Compose.Node? = instance
 						local visible = true
 						while current and ui.isA(current, "GuiObject") do
@@ -262,22 +248,18 @@ return function(ui: UI.UI)
 							current = ui.optionalNode(ui.get(current, "Parent"))
 						end
 						if visible and x1 <= x2 and y1 <= y2 then
-							table.insert(ids, id)
+							ids[#ids + 1] = id
 						end
 					end
 				end
 			end
 			session.selectMany(ids)
 		end
-		local marker = frame "DesignDropMarker"
-		ui.set(marker, "BackgroundTransparency", 0)
-		ui.set(marker, "BackgroundColor3", accent)
-		ui.set(marker, "ZIndex", 2004)
-		ui.set(marker, "Visible", false)
-		ui.set(marker, "Parent", overlay)
+		local marker =
+			set(Theme.frame("DesignDropMarker", accent), { ZIndex = 2004, Visible = false, Parent = overlay })
 		local function horizontal(instance: Compose.Node): boolean
 			local layout = ui.call(instance, "FindFirstChildWhichIsA", "UIListLayout")
-			return layout ~= nil and ui.get(layout, "FillDirection") == ui.values.enum("FillDirection", "Horizontal")
+			return layout ~= nil and ui.get(layout, "FillDirection") == enum("FillDirection", "Horizontal")
 		end
 		local function dropAt(point: UI.Point, moving: string): Drop?
 			local value = session.document:peek()
@@ -324,8 +306,7 @@ return function(ui: UI.UI)
 					if instance then
 						local position, size = ui.xy(instance, "AbsolutePosition"), ui.xy(instance, "AbsoluteSize")
 						local middle = if across then position.X + size.X / 2 else position.Y + size.Y / 2
-						local pointer = if across then point.X else point.Y
-						if pointer > middle then
+						if (if across then point.X else point.Y) > middle then
 							before = count + 1
 							edge = if across then position.X + size.X else position.Y + size.Y
 						end
@@ -343,10 +324,7 @@ return function(ui: UI.UI)
 		end
 		local function carry(point: UI.Point)
 			local active = carrying
-			if active == nil then
-				return
-			end
-			if not active.active and Math.length(Math.sub(point, active.start)) < 4 then
+			if active == nil or (not active.active and Math.length(Math.sub(point, active.start)) < 4) then
 				return
 			end
 			active.active = true
@@ -354,8 +332,10 @@ return function(ui: UI.UI)
 			active.drop = drop
 			ui.set(marker, "Visible", drop ~= nil)
 			if drop then
-				ui.set(marker, "Position", ui.values.udim2(0, drop.edge.X, 0, drop.edge.Y))
-				ui.set(marker, "Size", ui.values.udim2(0, drop.along.X, 0, drop.along.Y))
+				set(marker, {
+					Position = udim2(0, drop.edge.X, 0, drop.edge.Y),
+					Size = udim2(0, drop.along.X, 0, drop.along.Y),
+				})
 			end
 		end
 		local function finishCarry()
@@ -371,15 +351,11 @@ return function(ui: UI.UI)
 		end
 		local function startResize(corner: UI.Point, from: UI.Point)
 			local id = session.selected:peek()
-			if #session.selection:peek() ~= 1 or blocked(id) then
+			if #session.selection:peek() ~= 1 or blocked(id) or resizable(id) == nil then
 				return
 			end
 			local instance: Compose.Node? = nodes[id]
-			local node = Design.document.find(session.document:peek().root, id)
-			if instance == nil or node == nil then
-				return
-			end
-			if resizable(id) == nil then
+			if instance == nil or Design.document.find(session.document:peek().root, id) == nil then
 				return
 			end
 			resizing = {
@@ -397,44 +373,35 @@ return function(ui: UI.UI)
 			end
 			local delta = Math.scale(Math.sub(at, active.from), 1 / scaleOf(active.instance))
 			local signed = { X = delta.X * (active.corner.X * 2 - 1), Y = delta.Y * (active.corner.Y * 2 - 1) }
-			local width = math.max(1, math.round(active.size.X + signed.X))
-			local height = math.max(1, math.round(active.size.Y + signed.Y))
-			if
-				ui.call(UserInputService, "IsKeyDown", ui.values.enum("KeyCode", "LeftShift")) == true
-				and active.size.Y > 0
-			then
+			local w, h =
+				math.max(1, math.round(active.size.X + signed.X)), math.max(1, math.round(active.size.Y + signed.Y))
+			if ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "LeftShift")) == true and active.size.Y > 0 then
 				local ratio = active.size.X / active.size.Y
 				if math.abs(signed.X) > math.abs(signed.Y) then
-					height = math.max(1, math.round(width / ratio))
+					h = math.max(1, math.round(w / ratio))
 				else
-					width = math.max(1, math.round(height * ratio))
+					w = math.max(1, math.round(h * ratio))
 				end
 			end
-			active.result = { X = width, Y = height }
-			ui.set(active.instance, "AutomaticSize", ui.values.enum("AutomaticSize", "None"))
-			ui.set(active.instance, "Size", ui.values.udim2(0, width, 0, height))
+			active.result = { X = w, Y = h }
+			set(active.instance, { AutomaticSize = enum("AutomaticSize", "None"), Size = udim2(0, w, 0, h) })
 		end
 		local function finishResize()
 			local active = resizing
 			resizing = nil
 			local result = if active then active.result else nil
-			if result == nil then
-				return
-			end
 			local id = session.selected:peek()
-			local node = Design.document.find(session.document:peek().root, id)
-			if node == nil then
+			local node = if result then Design.document.find(session.document:peek().root, id) else nil
+			if result == nil or node == nil then
 				return
 			end
-			local fields = session.library.kinds[node.kind].fields
 			if resizable(id) == "size" then
 				session.change("Size", { literal = { 0, result.X, 0, result.Y } })
 				return
 			end
-			local changes: { [string]: Design.Value } = {
-				width = { literal = result.X },
-				height = { literal = result.Y },
-			}
+			local fields = session.library.kinds[node.kind].fields
+			local changes: { [string]: Design.Value } =
+				{ width = { literal = result.X }, height = { literal = result.Y } }
 			if fields.fillWidth then
 				changes.fillWidth = { literal = false }
 			end
@@ -464,46 +431,43 @@ return function(ui: UI.UI)
 			handles: boolean,
 			target: (Compose.Use) -> { string }
 		): Compose.Node
-			local box = frame(name)
-			ui.set(box, "Visible", false)
-			ui.set(box, "Interactable", false)
-			ui.set(box, "ZIndex", 2001)
+			local box =
+				set(Theme.frame(name), { Visible = false, Interactable = false, ZIndex = 2001, Parent = overlay })
 			local ring = Theme.stroke(box, accent, thickness)
 			local badge: Compose.Node? = nil
 			local grips: { Compose.Node } = {}
 			local badgeScale = if handles then ui.new "UIScale" else nil
 			if handles then
 				for _, corner in { { X = 0, Y = 0 }, { X = 1, Y = 0 }, { X = 0, Y = 1 }, { X = 1, Y = 1 } } do
-					local handle = frame "Handle"
-					ui.set(handle, "AnchorPoint", ui.values.vector2(0.5, 0.5))
-					ui.set(handle, "Position", ui.values.udim2(corner.X, 0, corner.Y, 0))
-					ui.set(handle, "Size", ui.values.udim2(0, 7, 0, 7))
-					ui.set(handle, "BackgroundTransparency", 0)
-					ui.set(handle, "BackgroundColor3", Theme.color.white)
-					ui.set(handle, "ZIndex", 2002)
+					local handle = set(Theme.frame("Handle", Theme.color.white), {
+						AnchorPoint = vec2(0.5, 0.5),
+						Position = udim2(corner.X, 0, corner.Y, 0),
+						Size = udim2(0, 7, 0, 7),
+						ZIndex = 2002,
+						Parent = box,
+					})
 					Theme.stroke(handle, accent, 1)
-					ui.set(handle, "Parent", box)
-					table.insert(grips, handle)
-					table.insert(selectionGrips, { frame = handle, corner = corner })
+					grips[#grips + 1] = handle
+					selectionGrips[#selectionGrips + 1] = { frame = handle, corner = corner }
 				end
-				local size = Theme.label("", Theme.color.white, Theme.size.small, Theme.font.bold)
-				ui.set(size, "Name", "SizeBadge")
-				ui.set(size, "TextTruncate", ui.values.enum("TextTruncate", "None"))
-				ui.set(size, "AutomaticSize", ui.values.enum("AutomaticSize", "X"))
-				ui.set(size, "AnchorPoint", ui.values.vector2(0.5, 0))
-				ui.set(size, "Position", ui.values.udim2(0.5, 0, 1, 8))
-				ui.set(size, "Size", ui.values.udim2(0, 0, 0, 24))
-				ui.set(size, "BackgroundTransparency", 0)
-				ui.set(size, "BackgroundColor3", accent)
-				ui.set(size, "TextXAlignment", ui.values.enum("TextXAlignment", "Center"))
-				ui.set(size, "ZIndex", 2003)
-				Theme.corner(size, 4)
-				Theme.pad(size, 6)
-				ui.set(badgeScale, "Parent", size)
-				ui.set(size, "Parent", box)
-				badge = size
+				local badgeLabel = set(Theme.label("", Theme.color.white, Theme.size.small, Theme.font.bold), {
+					Name = "SizeBadge",
+					TextTruncate = enum("TextTruncate", "None"),
+					AutomaticSize = enum("AutomaticSize", "X"),
+					AnchorPoint = vec2(0.5, 0),
+					Position = udim2(0.5, 0, 1, 8),
+					Size = udim2(0, 0, 0, 24),
+					BackgroundTransparency = 0,
+					BackgroundColor3 = accent,
+					TextXAlignment = enum("TextXAlignment", "Center"),
+					ZIndex = 2003,
+					Parent = box,
+				})
+				Theme.corner(badgeLabel, 4)
+				Theme.pad(badgeLabel, 6)
+				ui.set(badgeScale, "Parent", badgeLabel)
+				badge = badgeLabel
 			end
-			ui.set(box, "Parent", overlay)
 			local connections: { UI.Connection } = {}
 			local function release()
 				for _, connection in connections do
@@ -526,29 +490,20 @@ return function(ui: UI.UI)
 				local displayed: { Compose.Node } = {}
 				for _, instance in shown do
 					if visible(instance) then
-						table.insert(displayed, instance)
+						displayed[#displayed + 1] = instance
 					end
 				end
-				local instance = displayed[1]
-				if instance == nil then
+				local first = displayed[1]
+				if first == nil then
 					ui.set(box, "Visible", false)
 					return
 				end
 				local factor = scaleOf(overlay)
-				local at = Math.scale(
-					Math.sub(ui.xy(instance, "AbsolutePosition"), ui.xy(overlay, "AbsolutePosition")),
-					1 / factor
-				)
-				local extent = Math.scale(ui.xy(instance, "AbsoluteSize"), 1 / factor)
-				local left = at.X
-				local top = at.Y
-				local right = at.X + extent.X
-				local bottom = at.Y + extent.Y
+				local overlayPos = ui.xy(overlay, "AbsolutePosition")
+				local left: number, top: number, right: number, bottom: number =
+					math.huge, math.huge, -math.huge, -math.huge
 				for _, other in displayed do
-					local point = Math.scale(
-						Math.sub(ui.xy(other, "AbsolutePosition"), ui.xy(overlay, "AbsolutePosition")),
-						1 / factor
-					)
+					local point = Math.scale(Math.sub(ui.xy(other, "AbsolutePosition"), overlayPos), 1 / factor)
 					local otherSize = Math.scale(ui.xy(other, "AbsoluteSize"), 1 / factor)
 					left = math.min(left, point.X)
 					top = math.min(top, point.Y)
@@ -556,25 +511,20 @@ return function(ui: UI.UI)
 					bottom = math.max(bottom, point.Y + otherSize.Y)
 				end
 				local size = { X = right - left, Y = bottom - top }
-				ui.set(box, "Position", ui.values.udim2(0, left, 0, top))
-				ui.set(box, "Size", ui.values.udim2(0, size.X, 0, size.Y))
-				ui.set(box, "Visible", true)
+				set(box, { Position = udim2(0, left, 0, top), Size = udim2(0, size.X, 0, size.Y), Visible = true })
 				ui.set(ring, "Thickness", thickness / factor)
 				for _, grip in grips do
-					ui.set(grip, "Size", ui.values.udim2(0, 7 / factor, 0, 7 / factor))
+					ui.set(grip, "Size", udim2(0, 7 / factor, 0, 7 / factor))
 				end
 				if badgeScale then
 					ui.set(badgeScale, "Scale", 1 / factor)
 				end
 				if badge then
-					ui.set(badge, "Position", ui.values.udim2(0.5, 0, 1, 8 / factor))
-					ui.set(
-						badge,
-						"Text",
-						`{math.round(size.X / ui.number(camera, "Scale") * factor)} × {math.round(
-							size.Y / ui.number(camera, "Scale") * factor
-						)}`
-					)
+					local ratio = factor / ui.number(camera, "Scale")
+					set(badge, {
+						Position = udim2(0.5, 0, 1, 8 / factor),
+						Text = `{math.round(size.X * ratio)} × {math.round(size.Y * ratio)}`,
+					})
 				end
 			end
 			Compose.watch(function(use: Compose.Use)
@@ -590,27 +540,26 @@ return function(ui: UI.UI)
 						then ui.optionalNode(if resolve then resolve(built, use) else built)
 						else nil
 					if instance and ui.isA(instance, "GuiObject") then
-						table.insert(shown, instance)
+						shown[#shown + 1] = instance
 					end
 				end
-				local id = ids[1]
-				local canResize = #ids == 1 and resizable(id) ~= nil and not blocked(id)
+				local canResize = #ids == 1 and resizable(ids[1]) ~= nil and not blocked(ids[1])
 				for _, grip in grips do
 					ui.set(grip, "Visible", canResize)
 				end
 				for _, instance in shown do
-					table.insert(connections, ui.changed(instance, "AbsolutePosition", place))
-					table.insert(connections, ui.changed(instance, "AbsoluteSize", place))
-					table.insert(connections, ui.connect(instance, "AncestryChanged", place))
+					connections[#connections + 1] = ui.changed(instance, "AbsolutePosition", place)
+					connections[#connections + 1] = ui.changed(instance, "AbsoluteSize", place)
+					connections[#connections + 1] = ui.connect(instance, "AncestryChanged", place)
 					local current: Compose.Node? = instance
 					while current and current ~= surface do
 						if ui.isA(current, "GuiObject") then
-							table.insert(connections, ui.changed(current, "Visible", place))
+							connections[#connections + 1] = ui.changed(current, "Visible", place)
 						end
 						current = ui.optionalNode(ui.get(current, "Parent"))
 					end
-					table.insert(connections, ui.changed(overlay, "AbsolutePosition", place))
-					table.insert(connections, ui.changed(overlay, "AbsoluteSize", place))
+					connections[#connections + 1] = ui.changed(overlay, "AbsolutePosition", place)
+					connections[#connections + 1] = ui.changed(overlay, "AbsoluteSize", place)
 				end
 				place()
 			end)
@@ -621,15 +570,15 @@ return function(ui: UI.UI)
 			local create = runtime.constructors
 			return create.Frame {
 				Name = `SlotPlaceholder_{input}`,
-				Size = ui.values.udim2(1, 0, 1, 0),
+				Size = udim2(1, 0, 1, 0),
 				BackgroundColor3 = Theme.color.accent,
 				BackgroundTransparency = 0.85,
 				BorderSizePixel = 0,
-				create.UISizeConstraint { MinSize = ui.values.vector2(120, 40) },
+				create.UISizeConstraint { MinSize = vec2(120, 40) },
 				create.UIStroke { Color = Theme.color.accent, Thickness = 1 },
 				create.TextLabel {
 					Name = "SlotName",
-					Size = ui.values.udim2(1, 0, 1, 0),
+					Size = udim2(1, 0, 1, 0),
 					BackgroundTransparency = 1,
 					FontFace = Theme.font.medium,
 					Text = input,
@@ -721,12 +670,14 @@ return function(ui: UI.UI)
 				table.clear(perNode)
 				if #ids > 1 then
 					for _, id in ids do
-						table.insert(
-							perNode,
-							outline(`DesignSelected_{id}`, 1, false, function(read: Compose.Use): { string }
+						perNode[#perNode + 1] = outline(
+							`DesignSelected_{id}`,
+							1,
+							false,
+							function(read: Compose.Use): { string }
 								read(session.document)
 								return { id }
-							end)
+							end
 						)
 					end
 				end
@@ -738,15 +689,16 @@ return function(ui: UI.UI)
 			local scale = zoom:peek()
 			ui.set(camera, "Scale", scale)
 			ui.set(titleScale, "Scale", 1 / scale)
-			ui.set(title, "Size", ui.values.udim2(0, width * scale, 0, 24))
-			ui.set(title, "Position", ui.values.udim2(0.5, 0, 0.5, -height / 2 - 6 / scale))
-			ui.set(holder, "Position", ui.values.udim2(0.5, pan.X, 0.5, pan.Y))
+			set(
+				title,
+				{ Size = udim2(0, width * scale, 0, 24), Position = udim2(0.5, 0, 0.5, -height / 2 - 6 / scale) }
+			)
+			ui.set(holder, "Position", udim2(0.5, pan.X, 0.5, pan.Y))
 		end
 		local function zoomTo(scale: number, around: UI.Point?)
-			local before = zoom:peek()
-			local after = math.clamp(scale, 0.02, 8)
-			if around and ui.get(holder, "Parent") and ui.isA(ui.get(holder, "Parent"), "GuiObject") then
-				local host = ui.get(holder, "Parent")
+			local before, after = zoom:peek(), math.clamp(scale, 0.02, 8)
+			local host = ui.get(holder, "Parent")
+			if around and host and ui.isA(host, "GuiObject") then
 				local center = Math.add(
 					Math.add(ui.xy(host, "AbsolutePosition"), Math.scale(ui.xy(host, "AbsoluteSize"), 0.5)),
 					pan
@@ -780,90 +732,84 @@ return function(ui: UI.UI)
 			end
 		end
 		local surfaceInput: { UI.Connection } = {}
+		local mouseMove = enum("UserInputType", "MouseMovement")
+		local mouse1, mouse3 = enum("UserInputType", "MouseButton1"), enum("UserInputType", "MouseButton3")
+		local mouseWheel, touch = enum("UserInputType", "MouseWheel"), enum("UserInputType", "Touch")
 		if ui.isA(parent, "GuiObject") then
-			table.insert(
-				surfaceInput,
-				ui.connect(parent, "InputChanged", function(input: Compose.Node)
-					if ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseWheel") then
-						local factor = if ui.xyz(input, "Position").Z > 0 then 1.15 else 1 / 1.15
-						zoomTo(zoom:peek() * factor, toGui(input))
-					end
-				end)
-			)
-			table.insert(
-				surfaceInput,
-				ui.connect(parent, "InputBegan", function(input: Compose.Node)
-					if options.readOnly then
-						return
-					end
-					local middle = ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton3")
-					local spaced = ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1")
-						and ui.call(UserInputService, "IsKeyDown", ui.values.enum("KeyCode", "Space")) == true
-					if middle or spaced then
-						panning = toGui(input)
-					elseif ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1") then
-						beginMarquee(toGui(input), input)
-					end
-				end)
-			)
+			surfaceInput[#surfaceInput + 1] = ui.connect(parent, "InputChanged", function(input: Compose.Node)
+				if ui.get(input, "UserInputType") == mouseWheel then
+					zoomTo(
+						zoom:peek() * (if ui.xyz(input, "Position").Z > 0 then 1.15 else 1 / 1.15),
+						Theme.point(input)
+					)
+				end
+			end)
+			surfaceInput[#surfaceInput + 1] = ui.connect(parent, "InputBegan", function(input: Compose.Node)
+				if options.readOnly then
+					return
+				end
+				local kind = ui.get(input, "UserInputType")
+				if
+					kind == mouse3
+					or (kind == mouse1 and ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "Space")) == true)
+				then
+					panning = Theme.point(input)
+				elseif kind == mouse1 then
+					beginMarquee(Theme.point(input), input)
+				end
+			end)
 		end
 		local function onPointerChanged(input: Compose.Node)
-			if marquee and ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseMovement") then
-				updateMarquee(toGui(input))
+			if ui.get(input, "UserInputType") ~= mouseMove then
 				return
 			end
-			if resizing and ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseMovement") then
-				updateResize(toGui(input))
-				return
-			end
-			if carrying and ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseMovement") then
-				carry(toGui(input))
-				return
-			end
-			local from = panning
-			if from and ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseMovement") then
-				local at = toGui(input)
-				pan = Math.add(pan, Math.sub(at, from))
-				panning = at
+			local point = Theme.point(input)
+			if marquee then
+				updateMarquee(point)
+			elseif resizing then
+				updateResize(point)
+			elseif carrying then
+				carry(point)
+			elseif panning then
+				pan = Math.add(pan, Math.sub(point, panning))
+				panning = point
 				apply()
 			end
 		end
 		local function onPointerEnded(input: Compose.Node)
-			if ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1") and marquee then
-				finishMarquee()
-			end
-			if
-				ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton3")
-				or ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1")
-			then
+			local kind = ui.get(input, "UserInputType")
+			if kind == mouse1 or kind == mouse3 then
 				panning = nil
 			end
-			if ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1") and resizing then
-				finishResize()
-			end
-			if ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1") and carrying then
-				finishCarry()
+			if kind == mouse1 then
+				if marquee then
+					finishMarquee()
+				end
+				if resizing then
+					finishResize()
+				end
+				if carrying then
+					finishCarry()
+				end
 			end
 		end
 		for _, source in { UserInputService, parent } do
 			if source == UserInputService or ui.isA(source, "GuiObject") then
-				table.insert(surfaceInput, ui.connect(source, "InputChanged", onPointerChanged))
-				table.insert(surfaceInput, ui.connect(source, "InputEnded", onPointerEnded))
+				surfaceInput[#surfaceInput + 1] = ui.connect(source, "InputChanged", onPointerChanged)
+				surfaceInput[#surfaceInput + 1] = ui.connect(source, "InputEnded", onPointerEnded)
 			end
 		end
-		local began = ui.connect(overlay, "InputBegan", function(input: Compose.Node)
+		surfaceInput[#surfaceInput + 1] = ui.connect(overlay, "InputBegan", function(input: Compose.Node)
 			if options.readOnly then
 				return
 			end
-			if
-				ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseButton1")
-				or ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "Touch")
-			then
-				local point = toGui(input)
+			local kind = ui.get(input, "UserInputType")
+			if kind == mouse1 or kind == touch then
+				local point = Theme.point(input)
 				local grip = gripAt(point)
 				if grip then
 					startResize(grip.corner, point)
-				elseif ui.call(UserInputService, "IsKeyDown", ui.values.enum("KeyCode", "Space")) ~= true then
+				elseif ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "Space")) ~= true then
 					local picked = pick(point)
 					if picked == nil or picked == session.document:peek().root.id then
 						beginMarquee(point, input)
@@ -872,14 +818,14 @@ return function(ui: UI.UI)
 					local modified = ui.modified(input, { "Shift", "Ctrl", "Meta" })
 					if modified then
 						session.select(picked, "toggle")
-					elseif not table.find(session.selection:peek(), picked) then
-						session.select(picked)
-					end
-					if not modified then
+					else
+						if not table.find(session.selection:peek(), picked) then
+							session.select(picked)
+						end
 						local movable: { string } = {}
 						for _, id in session.selection:peek() do
 							if not blocked(id) then
-								table.insert(movable, id)
+								movable[#movable + 1] = id
 							end
 						end
 						session.selectMany(movable)
@@ -888,12 +834,12 @@ return function(ui: UI.UI)
 				end
 			end
 		end)
-		local moved = ui.connect(overlay, "InputChanged", function(input: Compose.Node)
-			if ui.get(input, "UserInputType") == ui.values.enum("UserInputType", "MouseMovement") then
-				session.hovered:set(pick(toGui(input)))
+		surfaceInput[#surfaceInput + 1] = ui.connect(overlay, "InputChanged", function(input: Compose.Node)
+			if ui.get(input, "UserInputType") == mouseMove then
+				session.hovered:set(pick(Theme.point(input)))
 			end
 		end)
-		local left = ui.connect(overlay, "MouseLeave", function()
+		surfaceInput[#surfaceInput + 1] = ui.connect(overlay, "MouseLeave", function()
 			session.hovered:set(nil)
 		end)
 		return {
@@ -921,9 +867,6 @@ return function(ui: UI.UI)
 				for _, connection in surfaceInput do
 					connection:Disconnect()
 				end
-				began:Disconnect()
-				moved:Disconnect()
-				left:Disconnect()
 				if stopDesign then
 					stopDesign()
 				end

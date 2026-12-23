@@ -5,39 +5,35 @@ local fs = require "@std/fs"
 local Diagnostics = require "./diagnostics"
 local Digest = require "./digest"
 local Set = require "./set"
+local desc = Diagnostics.describe
 
 type Entry = Set.Entry
 type EntrySet = Set.EntrySet
 
 export type AttributeValue = string | number | boolean
-
-export type MappingRow = {
-	field: string,
-	attribute: string,
-	optional: boolean?,
-}
-
+export type MappingRow = { field: string, attribute: string, optional: boolean? }
 export type AttributeMapping = { MappingRow }
-
 export type PlannedAttribute = { key: string, value: AttributeValue }
-
 export type AttributePlan = { PlannedAttribute }
-
-export type RegistrySpec = {
-	name: string,
-	set: EntrySet,
-	mapping: AttributeMapping,
-}
-
+export type RegistrySpec = { name: string, set: EntrySet, mapping: AttributeMapping }
 export type DataValue = string | number | boolean | { DataValue } | { [string]: DataValue }
-
 export type DataRecord = { [string]: unknown }
+export type DataSpec = { name: string, idKey: string, entries: { DataRecord } }
 
-export type DataSpec = {
-	name: string,
-	idKey: string,
-	entries: { DataRecord },
-}
+local function fail(code: string, summary: string, fields: Diagnostics.Fields): never
+	return Diagnostics.raise("bake/" .. code, summary, fields)
+end
+
+local function need(
+	code: string,
+	summary: string,
+	expected: string?,
+	actual: string?,
+	key: string?,
+	index: number?
+): never
+	return Diagnostics.need("bake/" .. code, summary, expected, actual, key, index)
+end
 
 local function attributePlan(entry: Entry, mapping: AttributeMapping): AttributePlan
 	local plan: AttributePlan = {}
@@ -47,7 +43,7 @@ local function attributePlan(entry: Entry, mapping: AttributeMapping): Attribute
 			if row.optional == true then
 				continue
 			end
-			return Diagnostics.raise("bake/missing-field", ("entry has no %q field to bake"):format(row.field), {
+			fail("missing-field", ("entry has no %q field to bake"):format(row.field), {
 				key = row.field,
 				expected = ("a value for attribute %q"):format(row.attribute),
 				fix = "add the field, or mark the mapping row optional",
@@ -57,29 +53,16 @@ local function attributePlan(entry: Entry, mapping: AttributeMapping): Attribute
 			(type(value) ~= "string" and type(value) ~= "number" and type(value) ~= "boolean")
 			or not Diagnostics.isScalar(value)
 		then
-			return Diagnostics.raise(
-				"bake/not-attribute-shaped",
-				("field %q cannot become an attribute"):format(row.field),
-				{
-					key = row.field,
-					actual = Diagnostics.describe(value),
-					expected = "a string, finite number, or boolean",
-					contract = "an attribute carries a scalar, never a structure",
-				}
-			)
+			return fail("not-attribute-shaped", ("field %q cannot become an attribute"):format(row.field), {
+				key = row.field,
+				actual = Diagnostics.describe(value),
+				expected = "a string, finite number, or boolean",
+				contract = "an attribute carries a scalar, never a structure",
+			})
 		end
 		table.insert(plan, { key = row.attribute, value = value })
 	end
 	return plan
-end
-
-local function renderValue(value: AttributeValue): string
-	if type(value) == "string" then
-		return string.format("%q", value)
-	elseif type(value) == "number" then
-		return ("%.17g"):format(value)
-	end
-	return tostring(value)
 end
 
 local function isDataValue(value: unknown): boolean
@@ -89,25 +72,13 @@ local function isDataValue(value: unknown): boolean
 	if type(value) ~= "table" then
 		return false
 	end
-	local candidate = value
-	local arrayCount = #candidate
-	local totalCount = 0
-	for _ in candidate do
-		totalCount += 1
+	local total = 0
+	for _ in value do
+		total += 1
 	end
-	if arrayCount == totalCount then
-		for _, item in candidate do
-			if not isDataValue(item) then
-				return false
-			end
-		end
-		return true
-	end
-	for key, item in candidate do
-		if type(key) ~= "string" then
-			return false
-		end
-		if not isDataValue(item) then
+	local isArray = #value == total
+	for key, item in value do
+		if (not isArray and type(key) ~= "string") or not isDataValue(item) then
 			return false
 		end
 	end
@@ -115,242 +86,157 @@ local function isDataValue(value: unknown): boolean
 end
 
 local function renderDataValue(value: unknown, indent: string): string
-	if type(value) == "string" then
-		return string.format("%q", value)
-	elseif type(value) == "number" then
-		return ("%.17g"):format(value)
-	elseif type(value) == "boolean" then
-		return tostring(value)
+	if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
+		return Diagnostics.renderScalar(value)
 	end
-
 	local candidate = assert(Diagnostics.fields(value))
-	local arrayCount = #candidate
-	local totalCount = 0
+	local total = 0
 	for _ in candidate do
-		totalCount += 1
+		total += 1
 	end
-	local childIndent = indent .. "\t"
-
-	if arrayCount == totalCount then
-		if arrayCount == 0 then
+	local childIndent, pieces: { string } = indent .. "\t", {}
+	if #candidate == total then
+		if total == 0 then
 			return "{}"
 		end
-		local pieces: { string } = {}
-		for index = 1, arrayCount do
-			table.insert(pieces, childIndent .. renderDataValue(candidate[index], childIndent) .. ",")
+		for index = 1, total do
+			pieces[index] = childIndent .. renderDataValue(candidate[index], childIndent) .. ","
 		end
-		return "{\n" .. table.concat(pieces, "\n") .. "\n" .. indent .. "}"
-	end
-
-	local keys: { string } = {}
-	for key in candidate do
-		assert(type(key) == "string")
-		table.insert(keys, key)
-	end
-	table.sort(keys)
-	local pieces: { string } = {}
-	for _, key in keys do
-		table.insert(
-			pieces,
-			childIndent .. ("[%q] = "):format(key) .. renderDataValue(candidate[key], childIndent) .. ","
-		)
+	else
+		local keys: { string } = {}
+		for key in candidate do
+			assert(type(key) == "string")
+			table.insert(keys, key)
+		end
+		table.sort(keys)
+		for index, key in keys do
+			pieces[index] = childIndent .. ("[%q] = %s,"):format(key, renderDataValue(candidate[key], childIndent))
+		end
 	end
 	return "{\n" .. table.concat(pieces, "\n") .. "\n" .. indent .. "}"
 end
 
-local function dataModule(spec: DataSpec, outPath: string?): string
-	if type(spec) ~= "table" then
-		return Diagnostics.raise("bake/not-a-spec", "Author.bake.dataModule was not given a spec table", {
-			actual = Diagnostics.describe(spec),
-			expected = "a table with name, idKey, and entries",
-		})
-	end
-	if type(spec.name) ~= "string" or spec.name == "" then
-		return Diagnostics.raise("bake/missing-name", "the spec has no name", {
-			actual = Diagnostics.describe(spec.name),
-			expected = "a non-empty string",
-		})
-	end
-	if type(spec.idKey) ~= "string" or spec.idKey == "" then
-		return Diagnostics.raise("bake/missing-id-key", "the spec has no idKey", {
-			actual = Diagnostics.describe(spec.idKey),
-			expected = "the name of the record field that carries the identity",
-		})
-	end
-	if type(spec.entries) ~= "table" then
-		return Diagnostics.raise("bake/missing-entries", "the spec has no entries array", {
-			actual = Diagnostics.describe(spec.entries),
-			expected = "an array of plain record tables",
-		})
-	end
-
-	local ids: { string } = {}
-	local seen: { [string]: true } = {}
-	local byId: { [string]: DataRecord } = {}
-
-	for index, entry in ipairs(spec.entries) do
-		if type(entry) ~= "table" then
-			return Diagnostics.raise("bake/entry-not-a-table", ("entry %d is not a table"):format(index), {
-				index = index,
-				actual = Diagnostics.describe(entry),
-				expected = "a plain record table",
-			})
-		end
-		local record = entry
-		local id = record[spec.idKey]
-		if type(id) ~= "string" or id == "" then
-			return Diagnostics.raise(
-				"bake/entry-missing-id",
-				("entry %d has no %q id field"):format(index, spec.idKey),
-				{
-					index = index,
-					key = spec.idKey,
-					actual = Diagnostics.describe(id),
-					expected = "a non-empty string",
-					contract = "a data module dispatches on ids of its own",
-				}
-			)
-		end
-		local recordId = id
-		if seen[recordId] ~= nil then
-			return Diagnostics.raise(
-				"bake/duplicate-id",
-				("id %q appears more than once in %q"):format(recordId, spec.name),
-				{
-					entryId = recordId,
-					contract = "a data module dispatches on unique ids",
-					fix = "remove or rename the duplicate entry",
-				}
-			)
-		end
-		seen[recordId] = true
-		table.insert(ids, recordId)
-
-		for key, fieldValue in record do
-			if type(key) ~= "string" then
-				return Diagnostics.raise(
-					"bake/not-data-shaped",
-					("entry %q has a non-string field key"):format(recordId),
-					{
-						entryId = recordId,
-						actual = Diagnostics.describe(key),
-						expected = "a string field name",
-					}
-				)
-			end
-			if not isDataValue(fieldValue) then
-				return Diagnostics.raise(
-					"bake/not-data-shaped",
-					("field %q of entry %q cannot become data"):format(key, recordId),
-					{
-						entryId = recordId,
-						key = key,
-						actual = Diagnostics.describe(fieldValue),
-						expected = "a string, finite number, boolean, or nested table of them",
-						contract = "a data record carries plain data, never a function or userdata",
-					}
-				)
-			end
-		end
-
-		byId[recordId] = record
-	end
-	table.sort(ids)
-
-	local bodyLines: { string } = {
-		"export type DataValue = string | number | boolean | { DataValue } | { [string]: DataValue }",
-		"",
-		"export type Record = { [string]: DataValue }",
-		"",
-		"local RECORDS: { [string]: Record } = {",
-	}
-
-	for _, id in ids do
-		table.insert(bodyLines, ("\t[%q] = %s,"):format(id, renderDataValue(byId[id], "\t")))
-	end
-
-	table.insert(bodyLines, "}")
-	table.insert(bodyLines, "")
-	table.insert(bodyLines, "return RECORDS")
-
-	local body = table.concat(bodyLines, "\n")
-	local source = "--!strict\n\n" .. body .. "\n"
-
+local function writeIfNeeded(outPath: string?, source: string): string
 	if outPath ~= nil then
 		fs.writeStringToFile(outPath, source)
 	end
-
 	return source
 end
 
-local function registryModule(spec: RegistrySpec, outPath: string?): string
-	local set = spec.set
+local DATA_HEAD = [[--!strict
+
+export type DataValue = string | number | boolean | { DataValue } | { [string]: DataValue }
+
+export type Record = { [string]: DataValue }
+
+local RECORDS: { [string]: Record } = {]]
+
+local function dataModule(spec: DataSpec, outPath: string?): string
+	if type(spec) ~= "table" then
+		need(
+			"not-a-spec",
+			"Author.bake.dataModule was not given a spec table",
+			"a table with name, idKey, and entries",
+			desc(spec)
+		)
+	end
+	if type(spec.name) ~= "string" or spec.name == "" then
+		need("missing-name", "the spec has no name", "a non-empty string", desc(spec.name))
+	end
+	if type(spec.idKey) ~= "string" or spec.idKey == "" then
+		need(
+			"missing-id-key",
+			"the spec has no idKey",
+			"the name of the record field that carries the identity",
+			desc(spec.idKey)
+		)
+	end
+	if type(spec.entries) ~= "table" then
+		need("missing-entries", "the spec has no entries array", "an array of plain record tables", desc(spec.entries))
+	end
 
 	local ids: { string } = {}
-	local entryOf: { [string]: Entry } = {}
-	for _, entry in set.entries do
-		local id = set:idOf(entry)
-		if entryOf[id] ~= nil then
-			return Diagnostics.raise(
-				"bake/duplicate-id",
-				("id %q appears more than once in set %q"):format(id, set.name),
-				{
-					set = set.name,
-					entryId = id,
-					contract = "a registry dispatches on unique ids",
-					fix = "run Author.validate with unique = true and fix the authored data",
-				}
+	local byId: { [string]: DataRecord } = {}
+	for index, entry in ipairs(spec.entries) do
+		if type(entry) ~= "table" then
+			need(
+				"entry-not-a-table",
+				("entry %d is not a table"):format(index),
+				"a plain record table",
+				desc(entry),
+				nil,
+				index
 			)
 		end
-		entryOf[id] = entry
+		local id = entry[spec.idKey]
+		if type(id) ~= "string" or id == "" then
+			return fail("entry-missing-id", ("entry %d has no %q id field"):format(index, spec.idKey), {
+				index = index,
+				key = spec.idKey,
+				actual = Diagnostics.describe(id),
+				expected = "a non-empty string",
+				contract = "a data module dispatches on ids of its own",
+			})
+		end
+		if byId[id] ~= nil then
+			fail("duplicate-id", ("id %q appears more than once in %q"):format(id, spec.name), {
+				entryId = id,
+				contract = "a data module dispatches on unique ids",
+				fix = "remove or rename the duplicate entry",
+			})
+		end
+		for key, fieldValue in entry do
+			if type(key) ~= "string" then
+				fail("not-data-shaped", ("entry %q has a non-string field key"):format(id), {
+					entryId = id,
+					actual = Diagnostics.describe(key),
+					expected = "a string field name",
+				})
+			end
+			if not isDataValue(fieldValue) then
+				fail("not-data-shaped", ("field %q of entry %q cannot become data"):format(key, id), {
+					entryId = id,
+					key = key,
+					actual = Diagnostics.describe(fieldValue),
+					expected = "a string, finite number, boolean, or nested table of them",
+					contract = "a data record carries plain data, never a function or userdata",
+				})
+			end
+		end
+		byId[id] = entry
 		table.insert(ids, id)
 	end
 	table.sort(ids)
 
-	local mappingEntries: { Entry } = {}
-	for _, row in spec.mapping do
-		local entry: Entry = { field = row.field, attribute = row.attribute, optional = row.optional }
-		table.insert(mappingEntries, entry)
-	end
-	local mappingDigest = Digest.digest(Set.set {
-		name = "mapping",
-		idKey = "attribute",
-		entries = mappingEntries,
-	})
-
-	local bodyLines: { string } = {
-		"export type AttributeValue = string | number | boolean",
-		"",
-		"--- One baked attribute write, in plan order.",
-		"export type PlannedAttribute = { key: string, value: AttributeValue }",
-		"",
-		"--- The host-specific setter the application supplies. This module plans",
-		"--- attribute writes; it never performs one itself.",
-		"export type SetAttribute = (node: unknown, key: string, value: AttributeValue) -> ()",
-		"",
-		"--- The public mount-point surface this module touches: `parent`, the node the",
-		"--- slot belongs to. Structurally compatible with Compose's MountPoint.",
-		"export type MountPoint = { parent: unknown }",
-		"",
-		"export type Directive = (mountPoint: MountPoint) -> ()",
-		"",
-		('local SET_NAME = "%s"'):format(set.name),
-		"",
-		"--- Every entry's attribute plan, keyed by id: the attribute-to-entry join.",
-		"local PLAN: { [string]: { PlannedAttribute } } = {",
-	}
-
+	local lines: { string } = { DATA_HEAD }
 	for _, id in ids do
-		local entry = entryOf[id]
-		table.insert(bodyLines, ("\t[%q] = {"):format(id))
-		for _, planned in attributePlan(entry, spec.mapping) do
-			table.insert(bodyLines, ("\t\t{ key = %q, value = %s },"):format(planned.key, renderValue(planned.value)))
-		end
-		table.insert(bodyLines, "\t},")
+		table.insert(lines, ("\t[%q] = %s,"):format(id, renderDataValue(byId[id], "\t")))
 	end
+	table.insert(lines, "}\n\nreturn RECORDS\n")
+	return writeIfNeeded(outPath, table.concat(lines, "\n"))
+end
 
-	local tail = ([[
-}
+local REGISTRY_HEAD = [[export type AttributeValue = string | number | boolean
+
+--- One baked attribute write, in plan order.
+export type PlannedAttribute = { key: string, value: AttributeValue }
+
+--- The host-specific setter the application supplies. This module plans
+--- attribute writes; it never performs one itself.
+export type SetAttribute = (node: unknown, key: string, value: AttributeValue) -> ()
+
+--- The public mount-point surface this module touches: `parent`, the node the
+--- slot belongs to. Structurally compatible with Compose's MountPoint.
+export type MountPoint = { parent: unknown }
+
+export type Directive = (mountPoint: MountPoint) -> ()
+
+local SET_NAME = "%s"
+
+--- Every entry's attribute plan, keyed by id: the attribute-to-entry join.
+local PLAN: { [string]: { PlannedAttribute } } = {]]
+
+local REGISTRY_TAIL = [[}
 
 --- The plan for `id`. Refuses an id the registry was not baked with, because a
 --- silent nil here is how an authored entry disappears without a trace.
@@ -379,37 +265,58 @@ return {
 	planFor = planFor,
 	apply = apply,
 }
-]]):format(spec.name)
+]]
 
-	table.insert(bodyLines, tail)
-	local body = table.concat(bodyLines, "\n")
-	local bodyDigest = Digest.digestText(body)
+local REGISTRY_HEADER = [=[--!strict
+--[[
+	GENERATED FILE -- do not edit; regenerate instead.
 
-	local headerLines: { string } = {
-		"--!strict",
-		"--[[",
-		"\tGENERATED FILE -- do not edit; regenerate instead.",
-		"",
-		"\tgenerator: Author.bake.registryModule (authoring/bake.luau)",
-		("\tset: %s"):format(set.name),
-		("\tset digest: %s"):format(Digest.digest(set)),
-		("\tmapping digest: %s"):format(mappingDigest),
-		("\tbody digest: %s"):format(bodyDigest),
-		"]]",
-		"",
-	}
+	generator: Author.bake.registryModule (authoring/bake.luau)
+	set: %s
+	set digest: %s
+	mapping digest: %s
+	body digest: %s
+]]
 
-	local source = table.concat(headerLines, "\n") .. "\n" .. body
+]=]
 
-	if outPath ~= nil then
-		fs.writeStringToFile(outPath, source)
+local function registryModule(spec: RegistrySpec, outPath: string?): string
+	local set = spec.set
+	local ids, entryOf = Diagnostics.indexById(set.entries, function(entry: Entry): string
+		return set:idOf(entry)
+	end, function(id: string): never
+		return fail("duplicate-id", ("id %q appears more than once in set %q"):format(id, set.name), {
+			set = set.name,
+			entryId = id,
+			contract = "a registry dispatches on unique ids",
+			fix = "run Author.validate with unique = true and fix the authored data",
+		})
+	end)
+
+	local mappingEntries: { Entry } = {}
+	for _, row in spec.mapping do
+		local entry: Entry = { field = row.field, attribute = row.attribute, optional = row.optional }
+		table.insert(mappingEntries, entry)
 	end
+	local mappingDigest = Digest.digest(Set.set { name = "mapping", idKey = "attribute", entries = mappingEntries })
 
-	return source
+	local bodyLines: { string } = { REGISTRY_HEAD:format(set.name) }
+	for _, id in ids do
+		table.insert(bodyLines, ("\t[%q] = {"):format(id))
+		for _, planned in attributePlan(entryOf[id], spec.mapping) do
+			table.insert(
+				bodyLines,
+				("\t\t{ key = %q, value = %s },"):format(planned.key, Diagnostics.renderScalar(planned.value))
+			)
+		end
+		table.insert(bodyLines, "\t},")
+	end
+	table.insert(bodyLines, REGISTRY_TAIL:format(spec.name))
+	local body = table.concat(bodyLines, "\n")
+	return writeIfNeeded(
+		outPath,
+		REGISTRY_HEADER:format(set.name, Digest.digest(set), mappingDigest, Digest.digestText(body)) .. body
+	)
 end
 
-return {
-	attributePlan = attributePlan,
-	registryModule = registryModule,
-	dataModule = dataModule,
-}
+return { attributePlan = attributePlan, registryModule = registryModule, dataModule = dataModule }

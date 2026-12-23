@@ -1,4 +1,5 @@
 --!strict
+--!native
 
 local CoreTypes = require "../types"
 local Reactors = require "../reactive/reactor"
@@ -94,14 +95,27 @@ return function(
 			Owner.own(scope, cancel)
 			local wanted = options.reducedMotion or defaultPolicy
 			local policy = if wanted then Support.sourceOf(wanted, "sequence", "reducedMotion") else nil
+			local pendingBody: (() -> ())? = nil
+			local function runPending(): nil
+				if pendingBody ~= nil then
+					Active.withOwner(scope, pendingBody)
+				end
+				return nil
+			end
 			local function invoke(body: () -> ())
-				local ok, failure: unknown = pcall(function(): nil
-					Active.withOwner(scope, body)
-					return nil
-				end)
+				pendingBody = body
+				local ok, failure: unknown = pcall(runPending)
+				pendingBody = nil
 				if not ok then
 					cancel()
 					error(failure, 0)
+				end
+			end
+			local sampleBody: ((number) -> ())? = nil
+			local sampleValue = 0
+			local function runSample()
+				if sampleBody ~= nil then
+					sampleBody(sampleValue)
 				end
 			end
 			local function sample(phase: Phase, elapsed: number)
@@ -110,21 +124,26 @@ return function(
 					return
 				end
 				local progress = 1
+				local tween = phase.step.tween
 				if phase.clock then
 					local settings = phase.step.timeline
-					phase.clock:seek(
-						math.max(
-							0,
-							(elapsed - phase.start) * (settings and settings.scale or 1)
-								- (settings and settings.delay or 0)
+					if settings == nil and tween ~= nil then
+						local dur = phase.finish - phase.start
+						progress = if dur > 0 then math.clamp((elapsed - phase.start) / dur, 0, 1) else 1
+					else
+						phase.clock:seek(
+							math.max(
+								0,
+								(elapsed - phase.start) * (settings and settings.scale or 1)
+									- (settings and settings.delay or 0)
+							)
 						)
-					)
-					progress = phase.clock.progress:peek()
+						progress = phase.clock.progress:peek()
+					end
 				end
-				local tween = phase.step.tween
-				invoke(function()
-					body(if phase.clock and tween and tween.ease then tween.ease(progress) else progress)
-				end)
+				sampleBody = body
+				sampleValue = if phase.clock and tween and tween.ease then tween.ease(progress) else progress
+				invoke(runSample)
 			end
 			local function advance(elapsed: number)
 				if not running:peek() or Owner.isDisposed(scope) then

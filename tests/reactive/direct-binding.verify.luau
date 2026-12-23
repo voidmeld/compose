@@ -6,6 +6,23 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
+local function ownedOwner(own: (() -> ()) -> (), reactor: Compose.Reactor?): (Compose.Reactor, Compose.Owner)
+	local active = reactor or Compose.reactor.create()
+	local owner = Compose.createOwner(active)
+	own(function()
+		Compose.owner.dispose(owner)
+	end)
+	return active, owner
+end
+
+local function mountLabel(world: Support.World, own: (() -> ()) -> (), props: Compose.Props): Compose.Node
+	local dispose, node = world.runtime.mount(function()
+		return world.create "Label"(props)
+	end, world.root)
+	own(dispose)
+	return node
+end
+
 describe("direct property bindings", function()
 	it("continues a single queued listener through failures and appended work", function(own)
 		local reactor = Compose.reactor.create()
@@ -121,87 +138,68 @@ describe("direct property bindings", function()
 		expect(seen):toBe(2)
 	end)
 
-	it("continues outer terminal bindings after a nested terminal group fails", function(own)
-		local outer = Compose.createOwner(Compose.reactor.create())
-		local inner = Compose.createOwner(Compose.reactor.create())
-		own(function()
-			Compose.owner.dispose(outer)
-			Compose.owner.dispose(inner)
-		end)
-		local source, nested = Compose.cell(0), Compose.cell(0)
-		local outerSeen, innerSeen = 0, 0
-		local failing = true
-		Compose.owner.watchTerminal(inner, function(use)
-			use(nested)
-		end)
-		Compose.owner.watchTerminal(inner, function(use)
-			if use(nested) > 0 and failing then
-				error("nested terminal failed", 0)
+	for _, terminal in { true, false } do
+		it(
+			if terminal
+				then "continues outer terminal bindings after a nested terminal group fails"
+				else "continues outer listeners after a nested listener group fails",
+			function(own)
+				local _, outer = ownedOwner(own, if terminal then nil else Support.world().runtime.reactor)
+				local _, inner = ownedOwner(own, if terminal then nil else Support.world().runtime.reactor)
+				local source, nested = Compose.cell(0), Compose.cell(0)
+				local outerSeen, innerSeen, failing = 0, 0, true
+				if terminal then
+					Compose.owner.watchTerminal(inner, function(use)
+						use(nested)
+					end)
+					Compose.owner.watchTerminal(inner, function(use)
+						if use(nested) > 0 and failing then
+							error("nested terminal failed", 0)
+						end
+					end)
+					Compose.owner.watchTerminal(inner, function(use)
+						innerSeen = use(nested)
+					end)
+					Compose.owner.watchTerminal(outer, function(use)
+						use(source)
+					end)
+					Compose.owner.watchTerminal(outer, function(use)
+						local value = use(source)
+						if value > 0 then
+							nested:set(value)
+						end
+					end)
+					Compose.owner.watchTerminal(outer, function(use)
+						outerSeen = use(source)
+					end)
+				else
+					Compose.owner.watchStatic(inner, nested, function(value)
+						if value > 0 and failing then
+							error("nested listener failed", 0)
+						end
+					end)
+					Compose.owner.watchStatic(inner, nested, function(value)
+						innerSeen = value
+					end)
+					Compose.owner.watchStatic(outer, source, function(value)
+						if value > 0 then
+							nested:set(value)
+						end
+					end)
+					Compose.owner.watchStatic(outer, source, function(value)
+						outerSeen = value
+					end)
+				end
+				expect(function()
+					source:set(1)
+				end):toThrow(if terminal then "nested terminal failed" else "nested listener failed")
+				expect({ innerSeen, outerSeen }):toEqual { 1, 1 }
+				failing = false
+				source:set(2)
+				expect({ innerSeen, outerSeen }):toEqual { 2, 2 }
 			end
-		end)
-		Compose.owner.watchTerminal(inner, function(use)
-			innerSeen = use(nested)
-		end)
-		Compose.owner.watchTerminal(outer, function(use)
-			use(source)
-		end)
-		Compose.owner.watchTerminal(outer, function(use)
-			local value = use(source)
-			if value > 0 then
-				nested:set(value)
-			end
-		end)
-		Compose.owner.watchTerminal(outer, function(use)
-			outerSeen = use(source)
-		end)
-		expect(function()
-			source:set(1)
-		end):toThrow "nested terminal failed"
-		expect(innerSeen):toBe(1)
-		expect(outerSeen):toBe(1)
-		failing = false
-		source:set(2)
-		expect(innerSeen):toBe(2)
-		expect(outerSeen):toBe(2)
-	end)
-
-	it("continues outer listeners after a nested listener group fails", function(own)
-		local outerWorld, innerWorld = Support.world(), Support.world()
-		local outer = Compose.createOwner(outerWorld.runtime.reactor)
-		local inner = Compose.createOwner(innerWorld.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(outer)
-			Compose.owner.dispose(inner)
-		end)
-		local source, nested = Compose.cell(0), Compose.cell(0)
-		local outerSeen, innerSeen = 0, 0
-		local failing = true
-		Compose.owner.watchStatic(inner, nested, function(value)
-			if value > 0 and failing then
-				error("nested listener failed", 0)
-			end
-		end)
-		Compose.owner.watchStatic(inner, nested, function(value)
-			innerSeen = value
-		end)
-		Compose.owner.watchStatic(outer, source, function(value)
-			if value > 0 then
-				nested:set(value)
-			end
-		end)
-		Compose.owner.watchStatic(outer, source, function(value)
-			outerSeen = value
-		end)
-		expect(function()
-			source:set(1)
-		end):toThrow "nested listener failed"
-		expect(innerSeen):toBe(1)
-		expect(outerSeen):toBe(1)
-		failing = false
-		source:set(2)
-		expect(innerSeen):toBe(2)
-		expect(outerSeen):toBe(2)
-	end)
+		)
+	end
 
 	it("can append after either end of a two-listener group is removed", function(own)
 		local world = Support.world()
@@ -307,48 +305,38 @@ describe("direct property bindings", function()
 
 	it("writes a function-bound property only when its value changes", function(own)
 		local world = Support.world()
-		local selected = Compose.cell(1)
-		local runs = 0
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Value = function(use: Compose.Use)
-					runs += 1
-					return if use(selected) == 7 then "chosen" else "idle"
-				end,
-			}
-		end, world.root)))
-		local node = world.host.childrenOf(world.root)[1]
+		local selected, runs = Compose.cell(1), 0
+		local node = mountLabel(world, own, {
+			Value = function(use: Compose.Use)
+				runs += 1
+				return if use(selected) == 7 then "chosen" else "idle"
+			end,
+		})
 		world.host.resetCounts()
 		for index = 2, 6 do
 			selected:set(index)
 			world.settle()
 		end
-		expect(runs):toBe(6)
-		expect(world.host.counts().setProperty):toBe(0)
+		expect({ runs, world.host.counts().setProperty }):toEqual { 6, 0 }
 		selected:set(7)
 		world.settle()
-		expect(world.host.propertyOf(node, "Value")):toBe "chosen"
-		expect(world.host.counts().setProperty):toBe(1)
+		expect({ world.host.propertyOf(node, "Value"), world.host.counts().setProperty }):toEqual { "chosen", 1 }
 	end)
 
 	it("writes an unchanged function-bound value again after the host changed the property", function(own)
 		local world = Support.world()
 		local request = Compose.cell(1)
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Value = function(use: Compose.Use)
-					use(request)
-					return 0
-				end,
-			}
-		end, world.root)))
-		local node = world.host.childrenOf(world.root)[1]
+		local node = mountLabel(world, own, {
+			Value = function(use: Compose.Use)
+				use(request)
+				return 0
+			end,
+		})
 		world.host.adapter.render.setProperty(node, "Value", 300)
 		world.host.resetCounts()
 		request:set(2)
 		world.settle()
-		expect(world.host.propertyOf(node, "Value")):toBe(0)
-		expect(world.host.counts().setProperty):toBe(1)
+		expect({ world.host.propertyOf(node, "Value"), world.host.counts().setProperty }):toEqual { 0, 1 }
 		request:set(3)
 		world.settle()
 		expect(world.host.counts().setProperty):toBe(1)
@@ -358,8 +346,7 @@ describe("direct property bindings", function()
 		local world = Support.world()
 		local initial: unknown = 0
 		local source = Compose.cell(initial)
-		local saved = source.set
-		local comparisons = 0
+		local saved, comparisons = source.set, 0
 		local class = {
 			__eq = function(_first: {}, _second: {}): boolean
 				comparisons += 1
@@ -367,14 +354,11 @@ describe("direct property bindings", function()
 			end,
 		}
 		local first, second = setmetatable({}, class), setmetatable({}, class)
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Value = function(use: Compose.Use)
-					return use(source)
-				end,
-			}
-		end, world.root)))
-		local node = world.host.childrenOf(world.root)[1]
+		local node = mountLabel(world, own, {
+			Value = function(use: Compose.Use)
+				return use(source)
+			end,
+		})
 		world.batch(function()
 			source:set(1)
 			source:set(2)
@@ -384,26 +368,22 @@ describe("direct property bindings", function()
 			saved(source, second)
 			source:set(first)
 		end)
-		expect(comparisons):toBe(2)
-		expect(rawequal(world.host.propertyOf(node, "Value"), first)):toBe(true)
+		expect({ comparisons, rawequal(world.host.propertyOf(node, "Value"), first) }):toEqual { 2, true }
 		saved(source, 4)
 		expect(world.host.propertyOf(node, "Value")):toBe(4)
 	end)
 
 	it("recovers a queued terminal that fails before reading its source", function(own)
 		local world = Support.world()
-		local source = Compose.cell(0)
-		local failing = false
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Value = function(use: Compose.Use)
-					if failing then
-						error("failed before read", 0)
-					end
-					return use(source)
-				end,
-			}
-		end, world.root)))
+		local source, failing = Compose.cell(0), false
+		local node = mountLabel(world, own, {
+			Value = function(use: Compose.Use)
+				if failing then
+					error("failed before read", 0)
+				end
+				return use(source)
+			end,
+		})
 		failing = true
 		expect(function()
 			world.batch(function()
@@ -414,26 +394,20 @@ describe("direct property bindings", function()
 		end):toThrow "failed before read"
 		failing = false
 		source:set(4)
-		local node = world.host.childrenOf(world.root)[1]
-		expect(world.host.propertyOf(node, "Value")):toBe(4)
-		expect(world.pending()):toBe(0)
+		expect({ world.host.propertyOf(node, "Value"), world.pending() }):toEqual { 4, 0 }
 	end)
 
 	it("restores notifications after a queued body runs, fails or gains another reader", function(own)
 		local world = Support.world()
-		local source = Compose.cell(0)
-		local fail = false
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Text = function(use: Compose.Use)
-					if fail then
-						error("binding failed", 0)
-					end
-					return tostring(use(source))
-				end,
-			}
-		end, world.root)))
-		local node = world.host.childrenOf(world.root)[1]
+		local source, fail = Compose.cell(0), false
+		local node = mountLabel(world, own, {
+			Text = function(use: Compose.Use)
+				if fail then
+					error("binding failed", 0)
+				end
+				return tostring(use(source))
+			end,
+		})
 		world.batch(function()
 			source:set(1)
 			source:set(2)
@@ -454,8 +428,7 @@ describe("direct property bindings", function()
 		end):toThrow "binding failed"
 		fail = false
 		source:set(6)
-		expect(world.host.propertyOf(node, "Text")):toBe "6"
-		expect(world.pending()):toBe(0)
+		expect({ world.host.propertyOf(node, "Text"), world.pending() }):toEqual { "6", 0 }
 	end)
 
 	it("keeps instrumentation accurate when enabled after a binding is queued", function(own)
@@ -465,13 +438,11 @@ describe("direct property bindings", function()
 			Compose.setWorkCounters(false)
 			Compose.setYieldChecking(false)
 		end)
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Text = function(use: Compose.Use)
-					return tostring(use(source))
-				end,
-			}
-		end, world.root)))
+		local node = mountLabel(world, own, {
+			Text = function(use: Compose.Use)
+				return tostring(use(source))
+			end,
+		})
 		world.batch(function()
 			source:set(1)
 			source:set(2)
@@ -480,30 +451,28 @@ describe("direct property bindings", function()
 			source:set(3)
 			source:set(3)
 		end)
-		expect(Compose.readWorkCounters().cellWrites):toBe(1)
-		expect(Compose.readWorkCounters().cellWritesSuppressed):toBe(1)
+		expect({ Compose.readWorkCounters().cellWrites, Compose.readWorkCounters().cellWritesSuppressed }):toEqual {
+			1,
+			1,
+		}
 		Compose.setWorkCounters(false)
 		world.batch(function()
 			source:set(4)
 			Compose.setYieldChecking(true)
 			source:set(5)
 		end)
-		local node = world.host.childrenOf(world.root)[1]
 		expect(world.host.propertyOf(node, "Text")):toBe "5"
 	end)
 
 	it("coalesces cell and body writes through nested batches", function(own)
 		local world = Support.world()
 		local source = Compose.cell(0)
-		own((world.runtime.mount(function()
-			return world.create "Label" {
-				Value = source,
-				Text = function(use: Compose.Use)
-					return tostring(use(source))
-				end,
-			}
-		end, world.root)))
-		local node = world.host.childrenOf(world.root)[1]
+		local node = mountLabel(world, own, {
+			Value = source,
+			Text = function(use: Compose.Use)
+				return tostring(use(source))
+			end,
+		})
 		world.host.resetCounts()
 		world.batch(function()
 			source:set(1)
@@ -513,14 +482,18 @@ describe("direct property bindings", function()
 				end
 			end)
 			world.settle()
-			expect(world.host.propertyOf(node, "Value")):toBe(0)
-			expect(world.host.propertyOf(node, "Text")):toBe "0"
-			expect(world.host.counts().setProperty):toBe(0)
+			expect({
+				world.host.propertyOf(node, "Value"),
+				world.host.propertyOf(node, "Text"),
+				world.host.counts().setProperty,
+			}):toEqual { 0, "0", 0 }
 		end)
-		expect(world.host.propertyOf(node, "Value")):toBe(500)
-		expect(world.host.propertyOf(node, "Text")):toBe "500"
-		expect(world.host.counts().setProperty):toBe(2)
-		expect(world.pending()):toBe(0)
+		expect({
+			world.host.propertyOf(node, "Value"),
+			world.host.propertyOf(node, "Text"),
+			world.host.counts().setProperty,
+			world.pending(),
+		}):toEqual { 500, "500", 2, 0 }
 	end)
 
 	it("commits coherent formula values in first notification order", function(own)

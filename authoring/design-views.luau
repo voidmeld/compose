@@ -3,11 +3,7 @@
 local Design = require "../src/design"
 local Diagnostics = require "./diagnostics"
 
-export type DesignSource = {
-	source: string,
-	variants: { string }?,
-}
-
+export type DesignSource = { source: string, variants: { string }? }
 export type DesignViewSpec = {
 	library: Design.Library,
 	designs: { DesignSource },
@@ -27,14 +23,13 @@ local function designViews(spec: DesignViewSpec): { [string]: string }
 	local function add(document: Design.Document)
 		local path = document.name .. extension
 		if files[path] ~= nil then
-			return Diagnostics.raise("bake/duplicate-id", ("two designs are named %q"):format(document.name), {
+			Diagnostics.raise("bake/duplicate-id", ("two designs are named %q"):format(document.name), {
 				entryId = document.name,
 				contract = "each design and each variant writes one view module",
 				fix = "give the variant its own name",
 			})
 		end
 		files[path] = Design.emit(document, spec.library, spec.emit)
-		return nil
 	end
 	for _, entry in spec.designs do
 		local base = Design.parse(entry.source, spec.library)
@@ -46,6 +41,4 @@ local function designViews(spec: DesignViewSpec): { [string]: string }
 	return files
 end
 
-return {
-	designViews = designViews,
-}
+return { designViews = designViews }

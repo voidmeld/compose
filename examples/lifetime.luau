@@ -3,35 +3,21 @@
 local Compose = require "../src/core"
 local TestScene = require "../test-scene"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
-	local cell = Compose.cell
-	local createOwner = Compose.createOwner
-	local inspect = Compose.inspect
-	local outstandingMounts = Compose.outstandingMounts
-
-	local session = createOwner()
-
-	local health = cell(100)
-	local opened = 0
+	local Host, inspect = runtime.constructors, Compose.inspect
+	local session, health, opened = Compose.createOwner(), Compose.cell(100), 0
 
 	inspect.start()
 	inspect.label(session, "session")
 
-	local function openPanel(): () -> ()
+	for _ = 1, 3 do
 		opened += 1
 		local dispose = runtime.mount(function()
 			Compose.owner.watch(session, function(use)
 				local _ = use(health)
 			end)
-
 			return Host.Frame {
 				Name = ("Panel%d"):format(opened),
 				Text = function(use): string
@@ -39,15 +25,10 @@ local function run(): string
 				end,
 			}
 		end, test.root)
-		return dispose
+		dispose()
 	end
 
-	for _ = 1, 3 do
-		openPanel()()
-	end
-
-	assert(outstandingMounts() == 0, "the panels were not disposed")
-
+	assert(Compose.outstandingMounts() == 0, "the panels were not disposed")
 	local report = inspect.snapshot()
 	local held: Compose.InspectOwner? = nil
 	for _, entry in report.detached do
@@ -55,19 +36,15 @@ local function run(): string
 			held = entry
 		end
 	end
-	local sessionReport = required(held)
-
+	local sessionReport = assert(held)
 	assert(sessionReport.watches == 3, "expected one leaked watch per panel opened")
 	for _, entry in report.mounts do
-		assert(entry.disposed, "a panel was still standing")
-		assert(entry.holding == 0, "a disposed panel is still holding something")
+		assert(entry.disposed and entry.holding == 0, "a disposed panel is still standing or holding something")
 	end
 
 	Compose.owner.dispose(session)
-
 	local text = inspect.format(report)
 	inspect.stop()
-
 	assert(
 		string.find(text, "owners held outside any mount", 1, true) ~= nil,
 		"the report should name where the leak is"

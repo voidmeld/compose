@@ -31,12 +31,23 @@ local function positionOf(unit: Unit): (number, number, number)
 	return unit.x, unit.y, unit.z
 end
 
+local function originAt(x: number?): Compose.Value<Compose.SpatialCollectionPoint>
+	return Compose.cell<<Compose.SpatialCollectionPoint>> { x = x or 0, y = 0, z = 0 }
+end
+
 local world: Support.World
 
 describe("SpatialCollection", function()
 	beforeEach(function()
 		world = Support.world()
 	end)
+
+	local function stepFrames(count: number?)
+		for _ = 1, count or 1 do
+			world.host.step(1 / 60)
+			world.settle()
+		end
+	end
 
 	local function mount(options: {
 		units: { Unit },
@@ -98,55 +109,48 @@ describe("SpatialCollection", function()
 
 	describe("retention", function()
 		it("retains only what is inside the outermost radius", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local dispose, root = mount { units = line(20, 50), origin = origin }
+			local dispose, root = mount { units = line(20, 50), origin = originAt() }
 			expect(idsOf(root)):toEqual { "u1", "u2", "u3", "u4", "u5", "u6", "u7" }
-			expect(tierOf(root, "u1")):toBe "full"
-			expect(tierOf(root, "u3")):toBe "simplified"
-			expect(tierOf(root, "u6")):toBe "marker"
+			expect({ tierOf(root, "u1"), tierOf(root, "u3"), tierOf(root, "u6") }):toEqual {
+				"full",
+				"simplified",
+				"marker",
+			}
 			dispose()
 		end)
 
 		it("follows the origin, keeping what stays relevant", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
+			local origin = originAt()
 			local dispose, root = mount { units = line(20, 50), origin = origin }
 			world.host.resetCounts()
-
 			origin:set { x = 50, y = 0, z = 0 }
 			world.settle()
-
 			expect(idsOf(root)):toEqual { "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8" }
-			expect(world.host.counts().createNode):toBe(1)
-			expect(world.host.counts().moveChild):toBe(0)
+			expect({ world.host.counts().createNode, world.host.counts().moveChild }):toEqual { 1, 0 }
 			dispose()
 		end)
 
 		it("re-tiers a retained entity without rebuilding it", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
+			local origin = originAt()
 			local dispose, root = mount { units = line(20, 50), origin = origin }
 			expect(tierOf(root, "u3")):toBe "simplified"
 			world.host.resetCounts()
-
 			origin:set { x = 100, y = 0, z = 0 }
 			world.settle()
-
-			expect(tierOf(root, "u3")):toBe "full"
-			expect(world.host.counts().destroyNode):toBe(0)
+			expect({ tierOf(root, "u3"), world.host.counts().destroyNode }):toEqual { "full", 0 }
 			dispose()
 		end)
 	end)
 
 	describe("hysteresis", function()
 		it("builds an entity oscillating on a boundary exactly once", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local units: { Unit } = { { id = "edge", x = 299, y = 0, z = 0 } }
-			local dispose, root = mount { units = units, origin = origin, hysteresis = 24 }
+			local origin = originAt()
+			local dispose, root = mount {
+				units = { { id = "edge", x = 299, y = 0, z = 0 } },
+				origin = origin,
+				hysteresis = 24,
+			}
 			expect(idsOf(root)):toEqual { "edge" }
-
 			world.host.resetCounts()
 			for _ = 1, 10 do
 				origin:set { x = -5, y = 0, z = 0 }
@@ -154,10 +158,8 @@ describe("SpatialCollection", function()
 				origin:set { x = 5, y = 0, z = 0 }
 				world.settle()
 			end
-
 			expect(idsOf(root)):toEqual { "edge" }
-			expect(world.host.counts().createNode):toBe(0)
-			expect(world.host.counts().destroyNode):toBe(0)
+			expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 0, 0 }
 			origin:set { x = -100, y = 0, z = 0 }
 			world.settle()
 			expect(idsOf(root)):toEqual {}
@@ -165,11 +167,12 @@ describe("SpatialCollection", function()
 		end)
 
 		it("thrashes without a band, which is what the band is for", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local units: { Unit } = { { id = "edge", x = 299, y = 0, z = 0 } }
-			local dispose = mount { units = units, origin = origin, hysteresis = 0 }
-
+			local origin = originAt()
+			local dispose = mount {
+				units = { { id = "edge", x = 299, y = 0, z = 0 } },
+				origin = origin,
+				hysteresis = 0,
+			}
 			world.host.resetCounts()
 			for _ = 1, 5 do
 				origin:set { x = -5, y = 0, z = 0 }
@@ -184,26 +187,18 @@ describe("SpatialCollection", function()
 
 	describe("pinning", function()
 		it("retains a pinned entity the radius would have dropped", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local initialPinned: { [string]: boolean } = {}
-			local pinned = Compose.cell(initialPinned)
-			local dispose, root = mount { units = line(20, 50), origin = origin, pinned = pinned }
+			local pinned = Compose.cell<<{ [string]: boolean }>> {}
+			local dispose, root = mount { units = line(20, 50), origin = originAt(), pinned = pinned }
 			expect(tierOf(root, "u15")):toBeNil()
-
 			pinned:set { u15 = true }
 			world.settle()
-
 			expect(tierOf(root, "u15")):toBe "marker"
 			dispose()
 		end)
 
 		it("releases it when it is unpinned", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local initialPinned: { [string]: boolean } = { u15 = true }
-			local pinned = Compose.cell(initialPinned)
-			local dispose, root = mount { units = line(20, 50), origin = origin, pinned = pinned }
+			local pinned = Compose.cell<<{ [string]: boolean }>> { u15 = true }
+			local dispose, root = mount { units = line(20, 50), origin = originAt(), pinned = pinned }
 			expect(tierOf(root, "u15")):toBe "marker"
 			pinned:set {}
 			world.settle()
@@ -214,16 +209,13 @@ describe("SpatialCollection", function()
 
 	describe("importance", function()
 		it("keeps an important entity relevant further out", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
 			local dispose, root = mount {
 				units = line(20, 50),
-				origin = origin,
+				origin = originAt(),
 				importance = function(unit: Unit): number
 					return if unit.id == "u10" then 3 else 1
 				end,
 			}
-
 			expect(tierOf(root, "u9")):toBeNil()
 			expect(tierOf(root, "u10")):toBe "simplified"
 			dispose()
@@ -232,9 +224,7 @@ describe("SpatialCollection", function()
 
 	describe("admission budget", function()
 		it("admits a bounded number of entities per frame", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 10000, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local status = Support.spatialStatus()
+			local origin, status = originAt(10000), Support.spatialStatus()
 			local dispose, root = mount {
 				units = line(20, 10),
 				origin = origin,
@@ -242,26 +232,18 @@ describe("SpatialCollection", function()
 				status = status,
 			}
 			expect(#idsOf(root)):toBe(0)
-
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			expect(#idsOf(root)):toBe(3)
-			expect(status:peek().pending):toBe(17)
-
-			world.host.step(1 / 60)
-			world.settle()
+			expect({ #idsOf(root), status:peek().pending }):toEqual { 3, 17 }
+			stepFrames()
 			expect(#idsOf(root)):toBe(6)
-
-			world.host.step(1 / 60)
-			world.settle()
+			stepFrames()
 			expect(#idsOf(root)):toBe(9)
 			dispose()
 		end)
 
 		it("drains, and then stops taking frames at all", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 10000, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local status = Support.spatialStatus()
+			local origin, status = originAt(10000), Support.spatialStatus()
 			local dispose, root = mount {
 				units = line(9, 10),
 				origin = origin,
@@ -270,24 +252,14 @@ describe("SpatialCollection", function()
 			}
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			for _ = 1, 5 do
-				world.host.step(1 / 60)
-				world.settle()
-			end
-			expect(#idsOf(root)):toBe(9)
-			expect(status:peek().pending):toBe(0)
-			expect(world.host.counts().frameListeners):toBe(0)
+			stepFrames(5)
+			expect({ #idsOf(root), status:peek().pending, world.host.counts().frameListeners }):toEqual { 9, 0, 0 }
 			dispose()
 		end)
 
 		it("admits the nearest entities first", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 10000, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local dispose, root = mount {
-				units = line(20, 10),
-				origin = origin,
-				budget = { mountsPerFrame = 2 },
-			}
+			local origin = originAt(10000)
+			local dispose, root = mount { units = line(20, 10), origin = origin, budget = { mountsPerFrame = 2 } }
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
 			expect(idsOf(root)):toEqual { "u1", "u2" }
@@ -295,30 +267,18 @@ describe("SpatialCollection", function()
 		end)
 
 		it("keeps source order when the closest admissions are at the end of the list", function()
-			local point: Compose.SpatialCollectionPoint = { x = 50, y = 0, z = 0 }
-			local dispose, root =
-				mount { units = line(6, 10), origin = Compose.cell(point), budget = { mountsPerFrame = 2 } }
+			local dispose, root = mount { units = line(6, 10), origin = originAt(50), budget = { mountsPerFrame = 2 } }
 			expect(idsOf(root)):toEqual { "u5", "u6" }
-			world.host.step(1 / 60)
-			world.settle()
+			stepFrames()
 			expect(idsOf(root)):toEqual { "u3", "u4", "u5", "u6" }
 			dispose()
 		end)
 
 		it("never budgets a departure", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
-			local dispose, root = mount {
-				units = line(20, 10),
-				origin = origin,
-				budget = { mountsPerFrame = 2 },
-			}
-			for _ = 1, 20 do
-				world.host.step(1 / 60)
-				world.settle()
-			end
+			local origin = originAt()
+			local dispose, root = mount { units = line(20, 10), origin = origin, budget = { mountsPerFrame = 2 } }
+			stepFrames(20)
 			expect(#idsOf(root)):toBe(20)
-
 			origin:set { x = 10000, y = 0, z = 0 }
 			world.settle()
 			expect(#idsOf(root)):toBe(0)
@@ -328,59 +288,42 @@ describe("SpatialCollection", function()
 
 	describe("cost", function()
 		it("looks at its own neighbourhood rather than the whole world", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
 			local status = Support.spatialStatus()
-			local dispose = mount {
-				units = line(4000, 10),
-				origin = origin,
-				cellSize = 100,
-				status = status,
-			}
+			local dispose = mount { units = line(4000, 10), origin = originAt(), cellSize = 100, status = status }
 			local published = status:peek()
-			expect(published.total):toBe(4000)
-			expect(published.queried):toBeLessThan(200)
-			expect(published.retained):toBe(31)
-			expect(published.cells):toBe(4)
+			expect({ published.total, published.queried < 200, published.retained, published.cells }):toEqual {
+				4000,
+				true,
+				31,
+				4,
+			}
 			dispose()
 		end)
 
 		it("scans a fresh moving snapshot instead of building a one-use grid", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
 			local status = Support.spatialStatus()
-			local dispose, _, units = mount { units = line(200, 10), origin = origin, status = status }
+			local dispose, _, units = mount { units = line(200, 10), origin = originAt(), status = status }
 			local moved = line(200, 10)
 			for _, unit in moved do
 				unit.x += 1
 			end
-
 			units:set(moved)
 			world.settle()
-
-			expect(status:peek().queried):toBe(200)
-			expect(status:peek().cells):toBe(0)
+			expect({ status:peek().queried, status:peek().cells }):toEqual { 200, 0 }
 			dispose()
 		end)
 
 		it("reports how many entities are at each tier", function()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
 			local status = Support.spatialStatus()
-			local dispose = mount { units = line(20, 50), origin = origin, status = status }
-			local perTier = status:peek().perTier
-			expect(perTier[1]):toBe(2)
-			expect(perTier[2]):toBe(2)
-			expect(perTier[3]):toBe(3)
+			local dispose = mount { units = line(20, 50), origin = originAt(), status = status }
+			expect(status:peek().perTier):toEqual { 2, 2, 3 }
 			dispose()
 		end)
 	end)
 
 	describe("lifetime", function()
 		it("returns every node after a long traversal", function()
-			local before = world.host.liveNodes()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
+			local before, origin = world.host.liveNodes(), originAt()
 			local dispose = mount { units = line(500, 10), origin = origin }
 			for step = 1, 60 do
 				origin:set { x = step * 50, y = 0, z = 0 }
@@ -392,11 +335,9 @@ describe("SpatialCollection", function()
 
 		it("unwinds completely when an entity fails to build", function()
 			local before = world.host.liveNodes()
-			local initialOrigin: Compose.SpatialCollectionPoint = { x = 0, y = 0, z = 0 }
-			local origin = Compose.cell(initialOrigin)
 			world.host.failNext("createNode", 1)
 			expect(function()
-				mount { units = line(50, 10), origin = origin }
+				mount { units = line(50, 10), origin = originAt() }
 			end):toThrow()
 			world.host.clearFailures()
 			expect(world.host.liveNodes()):toBe(before)
@@ -412,15 +353,8 @@ describe("SpatialCollection", function()
 							from = Compose.cell(line(2, 10)),
 							key = idOf,
 							position = positionOf,
-							origin = Compose.cell(
-								(function(value: Compose.SpatialCollectionPoint): Compose.SpatialCollectionPoint
-									return value
-								end) { x = 0, y = 0, z = 0 }
-							),
-							tiers = {
-								{ name = "far", radius = 300 },
-								{ name = "near", radius = 80 },
-							},
+							origin = originAt(),
+							tiers = { { name = "far", radius = 300 }, { name = "near", radius = 80 } },
 							render = function()
 								return world.create "Unit" {}
 							end,
@@ -437,11 +371,7 @@ describe("SpatialCollection", function()
 						Compose.SpatialCollection {
 							from = Compose.cell(line(2, 10)),
 							position = positionOf,
-							origin = Compose.cell(
-								(function(value: Compose.SpatialCollectionPoint): Compose.SpatialCollectionPoint
-									return value
-								end) { x = 0, y = 0, z = 0 }
-							),
+							origin = originAt(),
 							tiers = TIERS,
 							radius = 100,
 							render = function()

@@ -21,6 +21,62 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local FRAME = 1 / 60
 
+local function stepFor(world: Support.World, seconds: number)
+	local remaining = seconds
+	while remaining > 1e-9 do
+		local delta = math.min(FRAME, remaining)
+		remaining -= delta
+		world.host.step(delta)
+	end
+end
+
+local function stepFrames(world: Support.World, count: number)
+	for _ = 1, count do
+		world.host.step(FRAME)
+	end
+end
+
+local function readOf<T>(cell: Compose.ReadOnlyValue<T>): (Compose.Use) -> T
+	return function(use: Compose.Use): T
+		return use(cell)
+	end
+end
+
+local function mountSpring(options: Compose.SpringOptions?)
+	local world = Support.world()
+	local target = Compose.cell(0)
+	local smooth: Compose.ReadOnlyValue<number>
+	local dispose, node = world.runtime.mount(function()
+		smooth = world.runtime.spring(readOf(target), options)
+		return world.create "Frame" { Position = readOf(smooth) }
+	end, world.root)
+	return world, target, dispose, node, smooth
+end
+
+local function mountTween(options: Compose.TweenOptions?)
+	local world = Support.world()
+	local target = Compose.cell(0)
+	local eased: Compose.ReadOnlyValue<number>
+	local dispose, node = world.runtime.mount(function()
+		eased = world.runtime.tween(readOf(target), options)
+		return world.create "Frame" { Value = readOf(eased) }
+	end, world.root)
+	return world, target, dispose, node, eased
+end
+
+local function vectorCodec(normalise: (({ number }) -> ())?): Compose.Codec<Vector>
+	return {
+		arity = 2,
+		encode = function(value: Vector, out: { number })
+			out[1], out[2] = value.x, value.y
+		end,
+		decode = function(components: { number }): Vector
+			return vector(components[1], components[2])
+		end,
+		normalise = normalise,
+	}
+end
+
 describe("shared motion frames", function()
 	it("queries the same activity readable without changing animation return arity", function()
 		local world = Support.world()
@@ -66,9 +122,7 @@ describe("shared motion frames", function()
 				expect(world.runtime.running(value)):toBe(running)
 				expect(running:peek()):toBe(not afterDispose)
 				if not afterDispose then
-					for _ = 1, 300 do
-						world.host.step(FRAME)
-					end
+					stepFrames(world, 300)
 					world.settle()
 					expect(running:peek()):toBe(false)
 					target:set(20)
@@ -109,13 +163,9 @@ describe("shared motion frames", function()
 			target:set(20)
 			world.settle()
 			expect(running:peek()):toBe(true)
-			for _ = 1, 300 do
-				world.host.step(FRAME)
-			end
+			stepFrames(world, 300)
 			world.settle()
-			expect(value:peek()):toBe(20)
-			expect(running:peek()):toBe(false)
-			expect(world.host.counts().frameListeners):toBe(0)
+			expect({ value:peek(), running:peek(), world.host.counts().frameListeners }):toEqual { 20, false, 0 }
 			target:set(30)
 			world.settle()
 			expect(running:peek()):toBe(true)
@@ -256,9 +306,7 @@ describe("shared motion frames", function()
 		target:set(1)
 		world.settle()
 		expect(world.host.counts().frameListeners):toBe(1)
-		for _ = 1, 120 do
-			world.host.step(FRAME)
-		end
+		stepFrames(world, 120)
 		expect(world.host.counts().frameListeners):toBe(0)
 		target:set(2)
 		world.settle()
@@ -326,15 +374,6 @@ describe("shared motion frames", function()
 		Compose.owner.dispose(first)
 	end)
 end)
-
-local function stepFor(world: Support.World, seconds: number)
-	local remaining = seconds
-	while remaining > 1e-9 do
-		local delta = math.min(FRAME, remaining)
-		remaining -= delta
-		world.host.step(delta)
-	end
-end
 
 local function curveValue(curve: unknown, progress: number): number
 	local value = Support.invoke(curve, progress)
@@ -439,57 +478,32 @@ end)
 
 describe("runtime.spring", function()
 	it("releases an idle spring before its first movement without claiming borrowed state", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose = world.runtime.mount(function()
-			local smooth = world.runtime.spring(function(use)
-				return use(target)
-			end)
-			return world.create "Frame" {
-				Position = function(use)
-					return use(smooth)
-				end,
-			}
-		end, world.root)
+		local world, target, dispose = mountSpring()
 		expect(world.host.counts().frameListeners):toBe(0)
 		dispose()
 		world.host.resetCounts()
 		target:set(100)
 		world.settle()
 		stepFor(world, 1)
-		expect(target:peek()):toBe(100)
-		expect(world.host.counts().frameListeners):toBe(0)
-		expect(world.host.counts().setProperty):toBe(0)
+		expect({ target:peek(), world.host.counts().frameListeners, world.host.counts().setProperty }):toEqual {
+			100,
+			0,
+			0,
+		}
 	end)
 
 	it("moves towards the target and settles exactly on it", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose, node = world.runtime.mount(function()
-			local smooth = world.runtime.spring(function(use)
-				return use(target)
-			end, { period = 0.2, damping = 1 })
-			return world.create "Frame" {
-				Position = function(use)
-					return use(smooth)
-				end,
-			}
-		end, world.root)
-
-		expect(world.host.propertyOf(node, "Position")):toBe(0)
-		expect(world.host.counts().frameListeners):toBe(0)
+		local world, target, dispose, node = mountSpring { period = 0.2, damping = 1 }
+		expect({ world.host.propertyOf(node, "Position"), world.host.counts().frameListeners }):toEqual { 0, 0 }
 		target:set(100)
 		world.settle()
 		expect(world.host.counts().frameListeners):toBe(1)
-
 		stepFor(world, 0.05)
 		local partway = numberValue(world.host.propertyOf(node, "Position"))
 		expect(partway):toBeGreaterThan(0)
 		expect(partway):toBeLessThan(100)
-
 		stepFor(world, 2)
-		expect(world.host.propertyOf(node, "Position")):toBe(100)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.propertyOf(node, "Position"), world.host.counts().frameListeners }):toEqual { 100, 0 }
 		world.host.resetCounts()
 		stepFor(world, 1)
 		expect(world.host.counts().setProperty):toBe(0)
@@ -497,84 +511,38 @@ describe("runtime.spring", function()
 	end)
 
 	it("carries its velocity through an interruption", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local reading: () -> number
-		local dispose = world.runtime.mount(function()
-			local smooth = world.runtime.spring(function(use)
-				return use(target)
-			end, { period = 0.4, damping = 0.4 })
-			reading = function(): number
-				return smooth:peek()
-			end
-			return world.create "Frame" {
-				Position = function(use)
-					return use(smooth)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, _, smooth = mountSpring { period = 0.4, damping = 0.4 }
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.15)
-		local movingFast = reading()
-
+		local movingFast = smooth:peek()
 		target:set(0)
 		world.settle()
 		stepFor(world, 0.15)
-		expect(reading()):toBeLessThan(movingFast)
-
+		expect(smooth:peek()):toBeLessThan(movingFast)
 		stepFor(world, 4)
-		expect(reading()):toBeCloseTo(0, 1e-6)
+		expect(smooth:peek()):toBeCloseTo(0, 1e-6)
 		dispose()
 	end)
 
 	it("stops completely when its owner is disposed", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose = world.runtime.mount(function()
-			local smooth = world.runtime.spring(function(use)
-				return use(target)
-			end, { period = 0.5 })
-			return world.create "Frame" {
-				Position = function(use)
-					return use(smooth)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose = mountSpring { period = 0.5 }
 		target:set(100)
 		world.settle()
 		dispose()
-
 		world.host.resetCounts()
 		stepFor(world, 1)
-		expect(world.host.counts().setProperty):toBe(0)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.counts().setProperty, world.host.counts().frameListeners }):toEqual { 0, 0 }
 	end)
 end)
 
 describe("reduced motion", function()
 	it("arrives at once while the policy says so, and animates again when it changes back", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
 		local reduced = Compose.cell(true)
-		local dispose, node = world.runtime.mount(function()
-			local smooth = world.runtime.spring(function(use)
-				return use(target)
-			end, { period = 0.2, damping = 1, reducedMotion = reduced })
-			return world.create "Frame" {
-				Position = function(use)
-					return use(smooth)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountSpring { period = 0.2, damping = 1, reducedMotion = reduced }
 		target:set(100)
 		world.settle()
-		expect(world.host.propertyOf(node, "Position")):toBe(100)
-		expect(world.host.counts().frameListeners):toBe(0)
-
+		expect({ world.host.propertyOf(node, "Position"), world.host.counts().frameListeners }):toEqual { 100, 0 }
 		reduced:set(false)
 		target:set(200)
 		world.settle()
@@ -582,61 +550,34 @@ describe("reduced motion", function()
 		local partway = numberValue(world.host.propertyOf(node, "Position"))
 		expect(partway):toBeGreaterThan(100)
 		expect(partway):toBeLessThan(200)
-
 		stepFor(world, 2)
 		expect(world.host.propertyOf(node, "Position")):toBe(200)
 		dispose()
 	end)
 
 	it("lands a spring that was already in flight when the policy turned on", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
 		local reduced = Compose.cell(false)
-		local dispose, node = world.runtime.mount(function()
-			local smooth = world.runtime.spring(function(use)
-				return use(target)
-			end, { period = 0.2, damping = 1, reducedMotion = reduced })
-			return world.create "Frame" {
-				Position = function(use)
-					return use(smooth)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountSpring { period = 0.2, damping = 1, reducedMotion = reduced }
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.05)
 		expect(world.host.propertyOf(node, "Position")):toBeLessThan(100)
-
 		reduced:set(true)
 		world.settle()
-		expect(world.host.propertyOf(node, "Position")):toBe(100)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.propertyOf(node, "Position"), world.host.counts().frameListeners }):toEqual { 100, 0 }
 		dispose()
 	end)
 
 	it("takes the policy from a tween as well", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose, node = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use)
-				return use(target)
-			end, {
-				seconds = 0.5,
-				reducedMotion = function()
-					return true
-				end,
-			})
-			return world.create "Frame" {
-				Position = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountTween {
+			seconds = 0.5,
+			reducedMotion = function()
+				return true
+			end,
+		}
 		target:set(50)
 		world.settle()
-		expect(world.host.propertyOf(node, "Position")):toBe(50)
+		expect(world.host.propertyOf(node, "Value")):toBe(50)
 		dispose()
 	end)
 
@@ -647,11 +588,7 @@ describe("reduced motion", function()
 				local smooth = Support.invoke(world.runtime.spring, function()
 					return 0
 				end, { reducedMotion = true })
-				return world.create "Frame" {
-					Position = function(use)
-						return use(smooth)
-					end,
-				}
+				return world.create "Frame" { Position = smooth }
 			end, world.root)
 		end):toThrow "animation/bad-reduced-motion"
 	end)
@@ -659,123 +596,64 @@ end)
 
 describe("runtime.tween", function()
 	it("follows its curve and lands exactly on the target", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose, node = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use: Compose.Use)
-				return use(target)
-			end, { seconds = 1, ease = Compose.easing.linear })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountTween { seconds = 1, ease = Compose.easing.linear }
 		target:set(100)
 		world.settle()
-
 		stepFor(world, 0.5)
 		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(50, 2)
-
 		stepFor(world, 0.6)
-		expect(world.host.propertyOf(node, "Value")):toBe(100)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 100, 0 }
 		dispose()
 	end)
 
 	it("restarts its curve from where it is when retargeted", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose, node = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = 1 })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountTween { seconds = 1 }
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.5)
 		local midway = numberValue(world.host.propertyOf(node, "Value"))
-
 		target:set(200)
 		world.settle()
-		stepFor(world, 1 / 60)
+		stepFor(world, FRAME)
 		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeGreaterThanOrEqual(midway)
 		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(midway + 10)
-
 		stepFor(world, 1.1)
 		expect(world.host.propertyOf(node, "Value")):toBe(200)
 		dispose()
 	end)
 
 	it("keeps a fixed duration across every retarget", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
-		local dispose, node = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = 1, ease = Compose.easing.linear })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountTween { seconds = 1, ease = Compose.easing.linear }
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.5)
-
 		target:set(200)
 		world.settle()
 		stepFor(world, 1 - FRAME)
 		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(200)
 		expect(world.host.counts().frameListeners):toBe(1)
 		stepFor(world, 2 * FRAME)
-		expect(world.host.propertyOf(node, "Value")):toBe(200)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 200, 0 }
 		dispose()
 	end)
 
 	it("samples a readable duration at each retarget and settles on that schedule", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
 		local duration = Compose.cell(1)
-		local dispose, node = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = duration, ease = Compose.easing.linear })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountTween { seconds = duration, ease = Compose.easing.linear }
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.5)
 		local midway = numberValue(world.host.propertyOf(node, "Value"))
 		expect(midway):toBeCloseTo(50, 2)
-
 		duration:set(0.25)
 		target:set(200)
 		world.settle()
-
 		stepFor(world, FRAME)
 		local resumed = numberValue(world.host.propertyOf(node, "Value"))
 		expect(resumed):toBeGreaterThanOrEqual(midway)
 		expect(resumed):toBeLessThan(midway + 15)
-
 		stepFor(world, 0.25)
-		expect(world.host.propertyOf(node, "Value")):toBe(200)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 200, 0 }
 		dispose()
 	end)
 
@@ -784,57 +662,35 @@ describe("runtime.tween", function()
 		local target = Compose.cell(0)
 		local eased: Compose.ReadOnlyValue<number>
 		local dispose, node = world.runtime.mount(function()
-			eased = world.runtime.tween(function(use)
-				return use(target)
-			end, {
+			eased = world.runtime.tween(readOf(target), {
 				seconds = function()
 					return math.abs(target:peek() - eased:peek()) / 400
 				end,
 				ease = Compose.easing.linear,
 			})
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
+			return world.create "Frame" { Value = readOf(eased) }
 		end, world.root)
-
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.25 - FRAME)
 		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(100)
 		stepFor(world, 2 * FRAME)
 		expect(world.host.propertyOf(node, "Value")):toBe(100)
-
 		target:set(300)
 		world.settle()
 		stepFor(world, 0.25)
 		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(200, 4)
 		stepFor(world, 0.3)
-		expect(world.host.propertyOf(node, "Value")):toBe(300)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 300, 0 }
 		dispose()
 	end)
 
 	it("does not depend on its duration readable", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
 		local duration = Compose.cell(1)
-		local dispose, node = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = duration, ease = Compose.easing.linear })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose, node = mountTween { seconds = duration, ease = Compose.easing.linear }
 		duration:set(0.5)
 		world.settle()
 		expect(world.host.counts().frameListeners):toBe(0)
-
 		duration:set(1)
 		target:set(100)
 		world.settle()
@@ -842,8 +698,7 @@ describe("runtime.tween", function()
 		duration:set(0.05)
 		world.settle()
 		stepFor(world, 0.25)
-		local threeQuarters = numberValue(world.host.propertyOf(node, "Value"))
-		expect(threeQuarters):toBeCloseTo(75, 2)
+		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(75, 2)
 		stepFor(world, 0.3)
 		expect(world.host.propertyOf(node, "Value")):toBe(100)
 		dispose()
@@ -856,30 +711,14 @@ describe("runtime.tween", function()
 				local eased = Support.invoke(world.runtime.tween, function()
 					return 0
 				end, { seconds = "fast" })
-				return world.create "Frame" {
-					Value = function(use)
-						return use(eased)
-					end,
-				}
+				return world.create "Frame" { Value = eased }
 			end, world.root)
 		end):toThrow "animation/bad-duration"
 	end)
 
 	it("refuses a readable duration that produces a non-positive length", function()
-		local world = Support.world()
-		local target = Compose.cell(0)
 		local duration = Compose.cell(0)
-		local dispose = world.runtime.mount(function()
-			local eased = world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = duration })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(eased)
-				end,
-			}
-		end, world.root)
-
+		local world, target, dispose = mountTween { seconds = duration }
 		expect(function()
 			target:set(100)
 			world.settle()
@@ -895,22 +734,11 @@ describe("codecs", function()
 
 	it("animates a typed multi-component value through spring, tween and ramp", function()
 		local world = Support.world()
-		local codec: Compose.Codec<Vector> = {
-			arity = 2,
-			encode = function(value: Vector, out: { number })
-				out[1], out[2] = value.x, value.y
-			end,
-			decode = function(components: { number }): Vector
-				return vector(components[1], components[2])
-			end,
-		}
-		local motion = world.runtime.motion(codec)
+		local motion = world.runtime.motion(vectorCodec())
 		local target = Compose.cell(vector(0, 0))
 		local owner = Compose.createOwner(world.runtime.reactor)
 		local spring, tween, ramp = Compose.withOwner(owner, function()
-			local function source(use: Compose.Use): Vector
-				return use(target)
-			end
+			local source = readOf(target)
 			return motion.spring(source, { period = 0.3 }),
 				motion.tween(source, { seconds = 0.5 }),
 				motion.ramp(vector(0, 0))
@@ -919,18 +747,11 @@ describe("codecs", function()
 		ramp.retarget(vector(6, 8), 0.5)
 		world.settle()
 		expect(world.host.counts().frameListeners):toBe(1)
-		for _ = 1, 15 do
-			world.host.step(FRAME)
-		end
+		stepFrames(world, 15)
 		expect(tween:peek().x):toBeCloseTo(1.5, 1e-6)
 		expect(ramp.value:peek().y):toBeCloseTo(4, 1e-6)
-		for _ = 1, 400 do
-			world.host.step(FRAME)
-		end
-		expect(spring:peek().x):toBe(3)
-		expect(spring:peek().y):toBe(4)
-		expect(tween:peek().y):toBe(4)
-		expect(ramp.value:peek().x):toBe(6)
+		stepFrames(world, 400)
+		expect({ spring:peek().x, spring:peek().y, tween:peek().y, ramp.value:peek().x }):toEqual { 3, 4, 4, 6 }
 		expect(world.host.counts().frameListeners):toBe(0)
 		Compose.owner.dispose(owner)
 		expect(world.host.liveNodes()):toBe(1)
@@ -938,29 +759,13 @@ describe("codecs", function()
 
 	it("normalizes published values without changing spring momentum", function()
 		local world = Support.world()
-		local codec: Compose.Codec<Vector> = {
-			arity = 2,
-			encode = function(value: Vector, out: { number })
-				out[1], out[2] = value.x, value.y
-			end,
-			decode = function(components: { number }): Vector
-				return vector(components[1], components[2])
-			end,
-			normalise = function(components: { number })
-				components[1] = math.clamp(components[1], 0, 1)
-			end,
-		}
-		local motion = world.runtime.motion(codec)
+		local motion = world.runtime.motion(vectorCodec(function(components: { number })
+			components[1] = math.clamp(components[1], 0, 1)
+		end))
 		local target = Compose.cell(vector(0, 0))
 		local dispose, node = world.runtime.mount(function()
-			local smooth = motion.spring(function(use)
-				return use(target)
-			end, { period = 0.3, damping = 0.2 })
-			return world.create "Frame" {
-				Value = function(use)
-					return use(smooth)
-				end,
-			}
+			local smooth = motion.spring(readOf(target), { period = 0.3, damping = 0.2 })
+			return world.create "Frame" { Value = readOf(smooth) }
 		end, world.root)
 		local state = Compose.createSpringState({ 0, 0 }, 2)
 		target:set(vector(1, 1))
@@ -982,11 +787,7 @@ describe("codecs", function()
 				local moved = Support.invoke(world.runtime.spring, function()
 					return "not animatable"
 				end)
-				return world.create "Frame" {
-					Value = function(use)
-						return use(moved)
-					end,
-				}
+				return world.create "Frame" { Value = moved }
 			end, world.root)
 		end):toThrow "animation/no-codec"
 	end)

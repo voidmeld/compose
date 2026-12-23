@@ -6,8 +6,8 @@ local Design = require "../src/design"
 local TestScene = require "../test-scene"
 
 local function stall(cards: Design.Library): Design.Document
-	local value = Design.document.new("Stall", cards, "Stack")
-	value = Design.document.setContract(value, cards, {
+	local doc = Design.document
+	local v = doc.setContract(doc.new("Stall", cards, "Stack"), cards, {
 		inputs = {
 			{
 				id = "season",
@@ -20,17 +20,11 @@ local function stall(cards: Design.Library): Design.Document
 		},
 		outputs = {},
 	})
-	local sign, awning, lamp
-	value, sign = Design.document.insert(value, cards, "n1", "Label")
-	value = Design.document.rename(value, cards, sign, "Sign")
-	value = Design.document.change(value, cards, sign, "text", { literal = "Fruit" })
-	value, awning = Design.document.insert(value, cards, "n1", "Label")
-	value = Design.document.rename(value, cards, awning, "Awning")
-	value = Design.document.change(value, cards, awning, "text", { literal = "Striped" })
-	value, lamp = Design.document.insert(value, cards, "n1", "Label")
-	value = Design.document.rename(value, cards, lamp, "Lamp")
-	value = Design.document.change(value, cards, lamp, "text", { literal = "Lit" })
-	return Design.document.showWhen(value, cards, lamp, "season", { "autumn", "winter" })
+	v = Cards.addNode(v, cards, "n1", "Label", "Sign", "text", { literal = "Fruit" })
+	v = Cards.addNode(v, cards, "n1", "Label", "Awning", "text", { literal = "Striped" })
+	local lamp
+	v, lamp = Cards.addNode(v, cards, "n1", "Label", "Lamp", "text", { literal = "Lit" })
+	return doc.showWhen(v, cards, lamp, "season", { "autumn", "winter" })
 end
 
 local function run(): string
@@ -38,7 +32,6 @@ local function run(): string
 	local runtime = Compose.createRuntime(test.adapter)
 	local cards = Cards.library(runtime)
 	local base = stall(cards)
-
 	local bakery = Design.variants.parse [[
 return {
 	schema = "compose-design-variant/1",
@@ -49,18 +42,17 @@ return {
 }
 ]]
 	local resolved = Design.variants.apply(base, bakery, cards)
-
-	local recorded = Design.variants.diff(base, resolved)
-	local module = Design.variants.emit(recorded)
-	local again = Design.variants.apply(base, Design.variants.parse(module), cards)
-	assert(Design.emit(again, cards) == Design.emit(resolved, cards), "a recorded variant rebuilds the same design")
-	assert(#module < #Design.emit(resolved, cards), "the variant module is smaller than the design it describes")
+	local module = Design.variants.emit(Design.variants.diff(base, resolved))
+	assert(
+		Design.emit(Design.variants.apply(base, Design.variants.parse(module), cards), cards)
+			== Design.emit(resolved, cards),
+		"variant round-trip mismatch"
+	)
+	assert(#module < #Design.emit(resolved, cards), "variant larger than design")
 
 	local function texts(document: Design.Document, season: string): string
 		local dispose, root = runtime.mount(function(): Compose.Node
-			local built = Design.render(document, cards, { inputs = { season = season } })
-			assert(type(built) == "table" or type(built) == "userdata")
-			return built
+			return Cards.render(document, cards, { inputs = { season = season } })
 		end, test.root)
 		local found: { string } = {}
 		for _, child in test.childrenOf(root) do

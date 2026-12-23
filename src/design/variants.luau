@@ -836,21 +836,22 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	return variant
 end
 
-local KEYS: { [string]: string } = {
-	schema = "string",
-	expect = "table",
-	name = "string",
-	previews = "table",
-	contract = "table",
-	state = "table",
-	sequences = "table",
-	typeImports = "table",
-	rootVariant = "table",
-	clear = "table",
-	remove = "table",
-	change = "table",
-	insert = "table",
-}
+local function schemaMap(spec: string, base: { [string]: string }?): { [string]: string }
+	local map: { [string]: string } = if base then table.clone(base) else {}
+	for _, entry in string.split(spec, ",") do
+		local colon = string.find(entry, ":", 1, true)
+		assert(colon)
+		map[string.sub(entry, 1, colon - 1)] = string.sub(entry, colon + 1)
+	end
+	return map
+end
+
+local KEYS =
+	schemaMap "schema:string,expect:table,name:string,previews:table,contract:table,state:table,sequences:table,typeImports:table,rootVariant:table,clear:table,remove:table,change:table,insert:table"
+local CHANGE_FIELDS = schemaMap "name:string,kind:string,props:table,unset:table,node:table,clear:table"
+local NODE_FIELDS =
+	schemaMap "when:string,whenIs:table,tags:table,bind:table,nameField:string,nameInput:string,hidden:boolean,locked:boolean,tagBinding:table,rowVariant:table,slot:string"
+local INSERTED_FIELDS = schemaMap("id:string,kind:string,name:string,props:table,children:table", NODE_FIELDS)
 
 local function tableOf(value: Literal?, message: string): Record
 	if value == nil then
@@ -858,6 +859,14 @@ local function tableOf(value: Literal?, message: string): Record
 	end
 	assert(type(value) == "table", message)
 	return value
+end
+
+local function known(record: Record, fields: { [string]: string }, what: string)
+	for key, value in record do
+		local wanted = if type(key) == "string" then fields[key] else nil
+		assert(wanted ~= nil, `{what} has no field {key}`)
+		assert(type(value) == wanted, `{what} field {key} is not a {wanted}`)
+	end
 end
 
 local function expandProps(props: Record)
@@ -883,41 +892,9 @@ local function compactProps(props: Record)
 	end
 end
 
-local CHANGE_FIELDS: { [string]: string } = {
-	name = "string",
-	kind = "string",
-	props = "table",
-	unset = "table",
-	node = "table",
-	clear = "table",
-}
-
-local INSERTED_FIELDS: { [string]: string } = {
-	id = "string",
-	kind = "string",
-	name = "string",
-	props = "table",
-	children = "table",
-	when = "string",
-	whenIs = "table",
-	tags = "table",
-	bind = "table",
-	nameField = "string",
-	nameInput = "string",
-	hidden = "boolean",
-	locked = "boolean",
-	tagBinding = "table",
-	rowVariant = "table",
-	slot = "string",
-}
-
 local function completeNode(current: Literal)
 	local node = tableOf(current, "A design variant inserts node records")
-	for key, value in node do
-		local wanted = if type(key) == "string" then INSERTED_FIELDS[key] else nil
-		assert(wanted ~= nil, `An inserted node has no field {key}`)
-		assert(type(value) == wanted, `Inserted node field {key} is not a {wanted}`)
-	end
+	known(node, INSERTED_FIELDS, "An inserted node")
 	assert(type(node.kind) == "string" and type(node.name) == "string", "An inserted node needs a kind and a name")
 	local props = tableOf(node.props, "An inserted node holds props in a table")
 	local children = tableOf(node.children, "An inserted node holds children in a list")
@@ -941,28 +918,6 @@ local function compactNode(current: Literal)
 	node.children = if next(children) == nil then nil else children
 	for _, child in children do
 		compactNode(child)
-	end
-end
-
-local NODE_FIELDS: { [string]: string } = {
-	when = "string",
-	whenIs = "table",
-	tags = "table",
-	bind = "table",
-	nameField = "string",
-	nameInput = "string",
-	hidden = "boolean",
-	locked = "boolean",
-	tagBinding = "table",
-	rowVariant = "table",
-	slot = "string",
-}
-
-local function known(record: Record, fields: { [string]: string }, what: string)
-	for key, value in record do
-		local wanted = if type(key) == "string" then fields[key] else nil
-		assert(wanted ~= nil, `{what} has no field {key}`)
-		assert(type(value) == wanted, `{what} field {key} is not a {wanted}`)
 	end
 end
 

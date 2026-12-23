@@ -5,21 +5,17 @@ local TestScene = require "../test-scene"
 
 type Layer = { id: string }
 
+local function idOf(item: Layer): string
+	return item.id
+end
+
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
-	local resourceCreates = 0
-	local focused = ""
+	local Host, resourceCreates, focused = runtime.constructors, 0, ""
 
 	local dispose, root = runtime.mount(function()
-		local actions = Compose.cell { { id = "hud" }, { id = "menu" } }
-		local focus = Compose.createFocusScope {
-			from = actions,
-			key = function(action: { id: string })
-				return action.id
-			end,
-		}
+		local focus = Compose.createFocusScope { from = Compose.cell { { id = "hud" }, { id = "menu" } }, key = idOf }
 		focused = focus.next() or ""
 
 		local pool = Compose.createPool {
@@ -34,35 +30,24 @@ local function run(): string
 		pool.acquire().release()
 		pool.acquire().release()
 
+		local function renderNode(item: Compose.ReadOnlyValue<Layer>)
+			return Host.Node {
+				Id = function(use)
+					return use(item).id
+				end,
+			}
+		end
 		return Host.Root {
 			Compose.LayerStack {
-				from = Compose.cell((function(value: { Layer }): { Layer }
-					return value
-				end) { { id = "world" }, { id = "overlay" } }),
-				key = function(layer: Layer)
-					return layer.id
-				end,
-				render = function(layer)
-					return Host.Node {
-						Id = function(use)
-							return use(layer).id
-						end,
-					}
-				end,
+				from = Compose.cell<<{ Layer }>> { { id = "world" }, { id = "overlay" } },
+				key = idOf,
+				render = renderNode,
 			},
 			Compose.MountBudget {
 				from = Compose.cell { { id = "near" }, { id = "far" } },
-				key = function(item: { id: string })
-					return item.id
-				end,
+				key = idOf,
 				mountsPerFrame = 2,
-				render = function(item)
-					return Host.Node {
-						Id = function(use)
-							return use(item).id
-						end,
-					}
-				end,
+				render = renderNode,
 			},
 		}
 	end, test.root)

@@ -17,6 +17,24 @@ local function expectClean(world: Support.World)
 	expect(Compose.outstandingMounts()):toBe(0)
 end
 
+local function expectDetached(world: Support.World, node: Compose.Node)
+	expect({ world.host.isAlive(node), world.host.parentOf(node) }):toEqual { true, nil }
+end
+
+local function resume(co: thread)
+	local ok, failure = coroutine.resume(co)
+	assert(ok, tostring(failure))
+end
+
+local function churnGarbage()
+	for _ = 1, 200 do
+		local garbage = table.create(4000)
+		for index = 1, 4000 do
+			garbage[index] = { index, index + 1 }
+		end
+	end
+end
+
 describe("ownership", function()
 	describe("owners", function()
 		it("releases a dependency-free watch callback while preserving its cleanup", function()
@@ -38,15 +56,8 @@ describe("ownership", function()
 					end)
 				end
 				local stop = register()
-				for _ = 1, 200 do
-					local garbage = table.create(4000)
-					for index = 1, 4000 do
-						garbage[index] = { index, index + 1 }
-					end
-				end
-				expect(weak[1]):toBe(nil)
-				expect(runs):toBe(1)
-				expect(released):toBe(0)
+				churnGarbage()
+				expect({ weak[1], runs, released }):toEqual { nil, 1, 0 }
 				stop()
 				stop()
 				Compose.owner.dispose(root)
@@ -85,12 +96,7 @@ describe("ownership", function()
 					else
 						Compose.owner.rollbackTo(root, checkpoint)
 					end
-					for _ = 1, 200 do
-						local garbage = table.create(4000)
-						for index = 1, 4000 do
-							garbage[index] = { index, index + 1 }
-						end
-					end
+					churnGarbage()
 					expect(weak[1]):toBe(nil)
 					release()
 					Compose.owner.dispose(root)
@@ -331,8 +337,7 @@ describe("ownership", function()
 				return world.create "Frame" { external }
 			end, world.root)
 			dispose()
-			expect(world.host.isAlive(external)):toBe(true)
-			expect(world.host.parentOf(external)):toBe(nil)
+			expectDetached(world, external)
 			expect(Compose.custodyOf(external)):toBe "borrowed"
 		end)
 
@@ -361,8 +366,7 @@ describe("ownership", function()
 				return world.create "Frame" { child, world.create "Row" {} }
 			end, world.root)
 			dispose()
-			expect(world.host.isAlive(child)):toBe(true)
-			expect(world.host.parentOf(child)):toBe(nil)
+			expectDetached(world, child)
 			expect(Compose.custodyOf(child)):toBe "owned"
 			Compose.owner.dispose(original)
 			expectClean(world)
@@ -384,8 +388,7 @@ describe("ownership", function()
 				return world.create "Frame" { world.create "Row" { child } }
 			end, world.root)
 			dispose()
-			expect(world.host.isAlive(child)):toBe(true)
-			expect(world.host.parentOf(child)):toBe(nil)
+			expectDetached(world, child)
 			expect(Compose.custodyOf(child)):toBe "owned"
 			Compose.owner.dispose(original)
 			other:dispose()
@@ -407,8 +410,7 @@ describe("ownership", function()
 					return world.create "Frame" { world.create "Row" { content } }
 				end, world.root)
 				dispose()
-				expect(world.host.isAlive(external)):toBe(true)
-				expect(world.host.parentOf(external)):toBe(nil)
+				expectDetached(world, external)
 				expect(world.host.liveNodes()):toBe(2)
 			end
 		end)
@@ -425,8 +427,7 @@ describe("ownership", function()
 					return world.create "Frame" { child, world.create "Row" {} }
 				end)
 			end):toThrow()
-			expect(world.host.isAlive(child)):toBe(true)
-			expect(world.host.parentOf(child)):toBe(nil)
+			expectDetached(world, child)
 			Compose.owner.dispose(owner)
 			expectClean(world)
 		end)
@@ -437,16 +438,18 @@ describe("ownership", function()
 			local child = Compose.withOwner(owner, function()
 				return world.create "Row" {}
 			end)
-			local function borrowChild(_mountPoint: Compose.MountPoint)
-				world.runtime.borrow(child)
-			end
 			expect(function()
 				Compose.withOwner(owner, function()
-					return world.create "Frame" { child, borrowChild, false }
+					return world.create "Frame" {
+						child,
+						function(_mountPoint: Compose.MountPoint)
+							world.runtime.borrow(child)
+						end,
+						false,
+					}
 				end)
 			end):toThrow()
-			expect(world.host.isAlive(child)):toBe(true)
-			expect(world.host.parentOf(child)):toBe(nil)
+			expectDetached(world, child)
 			expect(Compose.custodyOf(child)):toBe "borrowed"
 			Compose.owner.dispose(owner)
 			expect(world.host.isAlive(child)):toBe(true)
@@ -466,24 +469,21 @@ describe("ownership", function()
 					return world.create "Frame" { first, second, false }
 				end)
 			end):toThrow()
-			expect(world.host.isAlive(first)):toBe(true)
-			expect(world.host.parentOf(first)):toBe(nil)
+			expectDetached(world, first)
 			Compose.owner.dispose(owner)
 			expectClean(world)
 		end)
 
 		it("continues releasing static attachments after one detachment fails", function()
 			local world = Support.world()
-			local first = world.host.makeNode "First"
-			local second = world.host.makeNode "Second"
+			local first, second = world.host.makeNode "First", world.host.makeNode "Second"
 			local dispose = world.runtime.mount(function()
 				return world.create "Frame" { first, second }
 			end, world.root)
 			world.host.resetCounts()
 			world.host.failNext("removeChild", 1)
 			expect(dispose):toThrow()
-			expect(world.host.isAlive(first)):toBe(true)
-			expect(world.host.parentOf(first)):toBe(nil)
+			expectDetached(world, first)
 			expect(world.host.counts().removeChild):toBe(2)
 		end)
 
@@ -500,8 +500,7 @@ describe("ownership", function()
 			expect(world.host.parentOf(external)):toBe(second)
 			expect(world.host.childrenOf(second)):toEqual { external }
 			disposeSecond()
-			expect(world.host.isAlive(external)):toBe(true)
-			expect(world.host.parentOf(external)):toBe(nil)
+			expectDetached(world, external)
 		end)
 
 		it("preserves borrowed children when a later property or child insertion fails", function()
@@ -513,8 +512,7 @@ describe("ownership", function()
 					return world.create "Frame" { external, world.create "Row" {} }
 				end, world.root)
 			end):toThrow()
-			expect(world.host.isAlive(external)):toBe(true)
-			expect(world.host.parentOf(external)):toBe(nil)
+			expectDetached(world, external)
 			expect(world.host.liveNodes()):toBe(2)
 		end)
 
@@ -764,8 +762,7 @@ describe("ownership", function()
 					local open, tab, projection = Compose.cell(false), Compose.cell "table", Compose.cell(1)
 					local allocated, released = 0, 0
 					local function nested(body: () -> ())
-						local ok, failure = coroutine.resume(coroutine.create(body))
-						assert(ok, tostring(failure))
+						resume(coroutine.create(body))
 					end
 					local function signal(body: () -> ())
 						local callback = coroutine.create(function()
@@ -774,11 +771,9 @@ describe("ownership", function()
 								nested(body)
 							end)
 						end)
-						local ok, failure = coroutine.resume(callback)
-						assert(ok, tostring(failure))
+						resume(callback)
 						Compose.withOwner(newer, function()
-							local resumed, cause = coroutine.resume(callback)
-							assert(resumed, tostring(cause))
+							resume(callback)
 						end)
 					end
 					local function content(kind: string): Compose.Node
@@ -914,18 +909,13 @@ describe("ownership", function()
 					end))
 				end)
 			end)
-			local ok, failure = coroutine.resume(callback)
-			assert(ok, tostring(failure))
+			resume(callback)
 			Compose.withOwner(newer, function()
-				local resumed, cause = coroutine.resume(callback)
-				assert(resumed, tostring(cause))
+				resume(callback)
 			end)
 			Compose.owner.dispose(older)
 			Compose.owner.dispose(newer)
-			expect(childOk):toBe(true)
-			expect(childCause):toBe(nil)
-			expect(world.host.isAlive(assert(node))):toBe(true)
-			expect(releases):toBe(0)
+			expect({ childOk, childCause, world.host.isAlive(assert(node)), releases }):toEqual { true, nil, true, 0 }
 			source:set(2)
 			expect(releases):toBe(1)
 			Compose.owner.dispose(watcher)
@@ -965,11 +955,9 @@ describe("ownership", function()
 					end)
 				end)
 				local function notify()
-					local ok, failure = coroutine.resume(callback)
-					assert(ok, tostring(failure))
+					resume(callback)
 					Compose.withOwner(newer, function()
-						local resumed, cause = coroutine.resume(callback)
-						assert(resumed, tostring(cause))
+						resume(callback)
 					end)
 				end
 				if binding ~= mode then
@@ -985,20 +973,22 @@ describe("ownership", function()
 				Compose.owner.dispose(older)
 				Compose.owner.dispose(newer)
 				if binding == "unbound" then
-					expect(childOk):toBe(false)
+					expect({ childOk, node, releases }):toEqual { false, nil, 0 }
 					expect(tostring(childCause)):toContain "owner/no-active-owner"
 					expect(tostring(childCause)):toContain "bindOwner"
-					expect(node):toBe(nil)
-					expect(releases):toBe(0)
 				else
-					expect(childOk):toBe(true)
-					expect(afterOlder):toBe(1)
-					expect(releases):toBe(1)
-					expect(world.host.isAlive(assert(node))):toBe(false)
+					expect({ childOk, afterOlder, releases, world.host.isAlive(assert(node)) }):toEqual {
+						true,
+						1,
+						1,
+						false,
+					}
 				end
-				expect(world.host.isAlive(borrowed)):toBe(true)
-				expect(world.host.liveSubscriptions()):toBe(0)
-				expect(Compose.outstandingMounts()):toBe(0)
+				expect({ world.host.isAlive(borrowed), world.host.liveSubscriptions(), Compose.outstandingMounts() }):toEqual {
+					true,
+					0,
+					0,
+				}
 			end)
 		end
 
@@ -1021,31 +1011,32 @@ describe("ownership", function()
 					return node
 				end, world.root)
 			end)
-			local ok, failure = coroutine.resume(mounting)
-			assert(ok, tostring(failure))
+			resume(mounting)
 			local owner = Compose.createOwner(world.runtime.reactor)
 			local pulse = Compose.cell(0)
 			Compose.owner.watch(owner, function(use)
 				if use(pulse) == 0 then
-					local resumed, cause = coroutine.resume(mounting)
-					assert(resumed, tostring(cause))
+					resume(mounting)
 				end
 			end)
 			pulse:set(1)
 			Compose.owner.dispose(owner)
-			local retained = world.host.isAlive(assert(node))
-			local retainedSubscriptions = world.host.liveSubscriptions()
-			local prematureReleases = releases
+			local before = { world.host.isAlive(assert(node)), world.host.liveSubscriptions(), releases }
 			local release = required(dispose)
 			release()
 			release()
-			expect(retained):toBe(true)
-			expect(retainedSubscriptions):toBe(1)
-			expect(prematureReleases):toBe(0)
-			expect(releases):toBe(1)
-			expect(world.host.isAlive(borrowed)):toBe(true)
-			expect(world.host.liveSubscriptions()):toBe(0)
-			expect(Compose.outstandingMounts()):toBe(0)
+			expect(before):toEqual { true, 1, 0 }
+			expect({
+				releases,
+				world.host.isAlive(borrowed),
+				world.host.liveSubscriptions(),
+				Compose.outstandingMounts(),
+			}):toEqual {
+				1,
+				true,
+				0,
+				0,
+			}
 		end)
 
 		it("contains a suspended reactive body without lending its run to an independent mount", function()
@@ -1063,21 +1054,17 @@ describe("ownership", function()
 					end
 				end)
 			end)
-			local ok, failure = coroutine.resume(watching)
-			assert(ok, tostring(failure))
+			resume(watching)
 			local dispose = world.runtime.mount(function()
 				return world.create "Frame" {}
 			end, world.root)
 			local mountsBefore = Compose.outstandingMounts()
-			ok, failure = coroutine.resume(watching)
-			assert(ok, tostring(failure))
+			resume(watching)
 			pulse:set(1)
 			local mountsAfter = Compose.outstandingMounts()
 			Compose.owner.dispose(owner)
 			dispose()
-			expect(mountsBefore):toBe(1)
-			expect(mountsAfter):toBe(1)
-			expect(released):toBe(1)
+			expect({ mountsBefore, mountsAfter, released }):toEqual { 1, 1, 1 }
 			expectClean(world)
 		end)
 
@@ -1089,8 +1076,7 @@ describe("ownership", function()
 					coroutine.yield()
 				end)
 			end)
-			local ok, failure = coroutine.resume(external)
-			assert(ok, tostring(failure))
+			resume(external)
 			local watcher = Compose.createOwner(world.runtime.reactor)
 			local nested = Compose.owner.createChild(watcher)
 			local pulse = Compose.cell(0)
@@ -1111,22 +1097,15 @@ describe("ownership", function()
 					end)
 				end)
 			end)
-			ok, failure = coroutine.resume(watching)
-			assert(ok, tostring(failure))
-			ok, failure = coroutine.resume(external)
-			assert(ok, tostring(failure))
-			ok, failure = coroutine.resume(watching)
-			assert(ok, tostring(failure))
+			resume(watching)
+			resume(external)
+			resume(watching)
 			pulse:set(1)
-			local nestedBeforeDisposal = nestedReleases
-			local runBeforeDisposal = runReleases
+			local nestedBeforeDisposal, runBeforeDisposal = nestedReleases, runReleases
 			Compose.owner.dispose(watcher)
 			Compose.owner.dispose(watcher)
 			Compose.owner.dispose(unrelated)
-			expect(nestedBeforeDisposal):toBe(0)
-			expect(runBeforeDisposal):toBe(1)
-			expect(nestedReleases):toBe(1)
-			expect(runReleases):toBe(1)
+			expect({ nestedBeforeDisposal, runBeforeDisposal, nestedReleases, runReleases }):toEqual { 0, 1, 1, 1 }
 			expectClean(world)
 		end)
 

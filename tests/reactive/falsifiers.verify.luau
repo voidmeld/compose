@@ -11,6 +11,31 @@ local function domain()
 	return reactor, Compose.createOwner(reactor)
 end
 
+local function resume(co: thread)
+	local ok, failure = coroutine.resume(co)
+	assert(ok, tostring(failure))
+end
+
+local function edgesOf(cell: unknown): number
+	local total = 0
+	local edge = (Support.record(cell)).first
+	while edge ~= nil do
+		total += 1
+		edge = (Support.record(edge))[4]
+	end
+	return total
+end
+
+local function nonEmptyFormula(label: Compose.Value<string>)
+	return Compose.formula(function(use)
+		local value = use(label)
+		if value == "" then
+			error "empty label"
+		end
+		return value
+	end)
+end
+
 local function cellAsReadable<T>(value: Compose.ReadOnlyValue<T>): Compose.ReadOnlyValue<T>
 	return value
 end
@@ -46,10 +71,7 @@ describe("falsifiers", function()
 			started = true
 			read = use
 			for _ = 1, 2 do
-				local ok, failure = coroutine.resume(worker)
-				if not ok then
-					error(failure, 0)
-				end
+				resume(worker)
 			end
 		end)
 		expect(seen):toBe(10)
@@ -162,12 +184,10 @@ describe("falsifiers", function()
 			local reading = coroutine.create(function()
 				seen = outer:peek()
 			end)
-			local ok, failure = coroutine.resume(reading)
-			assert(ok, tostring(failure))
+			resume(reading)
 			expect(coroutine.status(reading)):toBe "suspended"
 			expect(independent:peek()):toBe(30)
-			ok, failure = coroutine.resume(reading)
-			assert(ok, tostring(failure))
+			resume(reading)
 			expect(seen):toBe(14)
 			suspend = false
 			source:set(3)
@@ -223,17 +243,14 @@ describe("falsifiers", function()
 					coroutine.yield()
 				end)
 			end)
-			local ok, failure = coroutine.resume(watching)
-			assert(ok, tostring(failure))
+			resume(watching)
 			assert(read ~= nil)
 			local readOk, readFailure = pcall(read, source)
 			local cleanupOk, cleanupFailure = pcall(Compose.cleanup, function() end)
-			ok, failure = coroutine.resume(watching)
-			assert(ok, tostring(failure))
+			resume(watching)
 			Compose.owner.dispose(owner)
-			expect(readOk):toBe(false)
+			expect({ readOk, cleanupOk }):toEqual { false, false }
 			expect(tostring(readFailure)):toContain "reactive/no-evaluation"
-			expect(cleanupOk):toBe(false)
 			expect(tostring(cleanupFailure)):toContain "owner/no-active-owner"
 		end)
 
@@ -258,21 +275,15 @@ describe("falsifiers", function()
 					seen = use(source)
 				end)
 			end)
-			local ok, failure = coroutine.resume(failed)
-			assert(ok, tostring(failure))
-			ok, failure = coroutine.resume(surviving)
-			assert(ok, tostring(failure))
+			resume(failed)
+			resume(surviving)
 			local failedOk, failedCause = coroutine.resume(failed)
 			local survived, survivorFailure = coroutine.resume(surviving)
 			source:set(7)
 			Compose.owner.dispose(first)
 			Compose.owner.dispose(second)
-			expect(failedOk):toBe(false)
+			expect({ failedOk, survived, survivorFailure, seen, runs }):toEqual { false, true, nil, 7, 2 }
 			expect(tostring(failedCause)):toContain "independent_body_failure"
-			expect(survived):toBe(true)
-			expect(survivorFailure):toBe(nil)
-			expect(seen):toBe(7)
-			expect(runs):toBe(2)
 		end)
 	end)
 
@@ -599,18 +610,11 @@ describe("falsifiers", function()
 		it("writes the recovered value after a rejected input", function()
 			local world = Support.world()
 			local label = Compose.cell "New"
-			local text = Compose.formula(function(use)
-				local value = use(label)
-				if value == "" then
-					error "empty label"
-				end
-				return value
-			end)
+			local text = nonEmptyFormula(label)
 			local dispose, node = world.runtime.mount(function()
 				return world.create "Frame" { Text = text }
 			end, world.root)
 			expect(world.host.propertyOf(node, "Text")):toBe "New"
-
 			pcall(function()
 				label:set ""
 				world.settle()
@@ -624,13 +628,7 @@ describe("falsifiers", function()
 		it("writes the recovered value through a derived formula binding", function()
 			local world = Support.world()
 			local label = Compose.cell "New"
-			local checked = Compose.formula(function(use)
-				local value = use(label)
-				if value == "" then
-					error "empty label"
-				end
-				return value
-			end)
+			local checked = nonEmptyFormula(label)
 			local shown = Compose.formula(function(use)
 				return "[" .. use(checked) .. "]"
 			end)
@@ -642,58 +640,47 @@ describe("falsifiers", function()
 					end,
 				}
 			end, world.root)
-
 			pcall(function()
 				label:set ""
 				world.settle()
 			end)
 			label:set "Ready"
 			world.settle()
-			expect(world.host.propertyOf(node, "Text")):toBe "[Ready]"
-			expect(world.host.propertyOf(node, "Title")):toBe "Ready"
+			expect({ world.host.propertyOf(node, "Text"), world.host.propertyOf(node, "Title") }):toEqual {
+				"[Ready]",
+				"Ready",
+			}
 			dispose()
 		end)
 	end)
 
-	describe("cleanup inside an owner watch", function()
-		it("releases each run's cleanup before the next run and on disposal", function()
-			local _, owner = domain()
-			local source = Compose.cell(0)
-			local released: { number } = {}
-			Compose.owner.watch(owner, function(use)
-				local value = use(source)
-				Compose.cleanup(function()
-					table.insert(released, value)
-				end)
-			end)
-			source:set(1)
-			source:set(2)
-			expect(released):toEqual { 0, 1 }
-			Compose.owner.dispose(owner)
-			expect(released):toEqual { 0, 1, 2 }
-		end)
-	end)
-
-	describe("cleanup inside a watch", function()
-		it("releases each run's cleanup before the next run and on disposal", function()
-			local _, owner = domain()
-			local source = Compose.cell(0)
-			local released: { number } = {}
-			Compose.withOwner(owner, function()
-				Compose.watch(function(use)
+	for _, scoped in { false, true } do
+		describe(if scoped then "cleanup inside a watch" else "cleanup inside an owner watch", function()
+			it("releases each run's cleanup before the next run and on disposal", function()
+				local _, owner = domain()
+				local source = Compose.cell(0)
+				local released: { number } = {}
+				local function body(use: Compose.Use)
 					local value = use(source)
 					Compose.cleanup(function()
 						table.insert(released, value)
 					end)
-				end)
+				end
+				if scoped then
+					Compose.withOwner(owner, function()
+						Compose.watch(body)
+					end)
+				else
+					Compose.owner.watch(owner, body)
+				end
+				source:set(1)
+				source:set(2)
+				expect(released):toEqual { 0, 1 }
+				Compose.owner.dispose(owner)
+				expect(released):toEqual { 0, 1, 2 }
 			end)
-			source:set(1)
-			source:set(2)
-			expect(released):toEqual { 0, 1 }
-			Compose.owner.dispose(owner)
-			expect(released):toEqual { 0, 1, 2 }
 		end)
-	end)
+	end
 
 	describe("a boundary around a raising property formula", function()
 		it("owns directive branches and fallbacks without retaining guard scopes on retry", function()
@@ -754,13 +741,7 @@ describe("falsifiers", function()
 		it("renders the fallback when a bound formula raises after mount", function()
 			local world = Support.world()
 			local label = Compose.cell "New"
-			local text = Compose.formula(function(use)
-				local value = use(label)
-				if value == "" then
-					error "empty label"
-				end
-				return value
-			end)
+			local text = nonEmptyFormula(label)
 			local reported: unknown = nil
 			local dispose, root = world.runtime.mount(function()
 				return world.create "Frame" {
@@ -772,13 +753,11 @@ describe("falsifiers", function()
 					end),
 				}
 			end, world.root)
-
 			label:set ""
 			world.settle()
 			expect(tostring(reported)):toContain "empty label"
 			local children = world.host.childrenOf(root)
-			expect(#children):toBe(1)
-			expect(world.host.kindOf(children[1])):toBe "Frame"
+			expect({ #children, world.host.kindOf(children[1]) }):toEqual { 1, "Frame" }
 			dispose()
 		end)
 	end)
@@ -1261,18 +1240,7 @@ describe("falsifiers", function()
 		it("returns every edge when a subtree is released", function()
 			local reactor, root = domain()
 			local count = Compose.cell(0)
-
-			local function edges(): number
-				local total = 0
-				local edge = (Support.record(count)).first
-				while edge ~= nil do
-					total += 1
-					edge = (Support.record(edge))[4]
-				end
-				return total
-			end
-
-			expect(edges()):toBe(0)
+			expect(edgesOf(count)):toBe(0)
 			local owners = {}
 			for index = 1, 50 do
 				local child = Compose.owner.createChild(root)
@@ -1281,46 +1249,30 @@ describe("falsifiers", function()
 					use(count)
 				end)
 			end
-			expect(edges()):toBe(50)
-
+			expect(edgesOf(count)):toBe(50)
 			for index = 1, 25 do
 				Compose.owner.dispose(owners[index])
 			end
-			expect(edges()):toBe(25)
-
+			expect(edgesOf(count)):toBe(25)
 			Compose.owner.dispose(root)
-			expect(edges()):toBe(0)
-
+			expect(edgesOf(count)):toBe(0)
 			count:set(1)
 			Compose.reactor.settle(reactor)
-			expect(edges()):toBe(0)
+			expect(edgesOf(count)):toBe(0)
 		end)
 
 		it("does not grow edges when a body re-reads the same shape", function()
 			local reactor, owner = domain()
-			local a = Compose.cell(1)
-			local b = Compose.cell(2)
+			local a, b = Compose.cell(1), Compose.cell(2)
 			Compose.owner.watch(owner, function(use)
 				use(a)
 				use(b)
 			end)
-
-			local function edgesOf(cell: unknown): number
-				local total = 0
-				local edge = (Support.record(cell)).first
-				while edge ~= nil do
-					total += 1
-					edge = (Support.record(edge))[4]
-				end
-				return total
-			end
-
 			for step = 1, 40 do
 				a:set(step)
 				Compose.reactor.settle(reactor)
 			end
-			expect(edgesOf(a)):toBe(1)
-			expect(edgesOf(b)):toBe(1)
+			expect({ edgesOf(a), edgesOf(b) }):toEqual { 1, 1 }
 			Compose.owner.dispose(owner)
 		end)
 	end)
