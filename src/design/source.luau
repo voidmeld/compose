@@ -619,8 +619,14 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			rowItemTypes[template.id] = known
 			return known
 		end
-		local found = provided or (if from then fieldsOf(from) else nil)
-		if found == nil or #found == 0 then
+		local found: { Types.ItemField }? = if provided ~= nil
+			then provided
+			elseif from ~= nil then fieldsOf(from)
+			else nil
+		if found == nil then
+			return nil
+		end
+		if #found == 0 then
 			return nil
 		end
 		local name = unique(if provided then "RepeatedItem" else rowBase(template) .. "Item")

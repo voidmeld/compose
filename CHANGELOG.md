@@ -3,6 +3,10 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.10.1
+
+- Narrowed `found` in `src/design/source.luau` for clean strict typechecking under both `luau-lsp` 1.70.1 and 1.71.0.
+
 ## 0.10.0
 
 - Eliminated per-frame closure allocations and enabled `--!native` on `timeline`, `sequence`, `clock`, and `settled` (`sequence/one-track` p50 2.145 µs → 1.280 µs, `settled/changing` 0.520 µs → 0.435 µs, `clock/one-second` 0.435 µs → 0.395 µs).
