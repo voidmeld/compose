@@ -5,13 +5,18 @@ local StructureTypes = require "../types"
 local Owners = require "../ownership/owner"
 local Block = require("../runtime/children").block
 local Children = require "../runtime/children"
-local Diagnostics = require "../diagnostics"
 local Dynamic = require "../dynamic"
 local Host = require "../host"
 local Support = require "./support"
 local Types = require "../reactive/types"
 local longestIncreasingSubsequence = require "./lis"
 local cellModule = require "../reactive/cell"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 
 export type Render<V, K, S> = (value: Types.ReadOnlyValue<V>, second: Types.ReadOnlyValue<S>, key: K) -> Host.Node
 
@@ -137,7 +142,7 @@ local function keyedRows<V, K, S>(
 		end
 
 		local function duplicate(index: number, earlier: number): never
-			return Diagnostics.raise("structure/duplicate-key", "two items in a keyed collection share a key", {
+			return diagnostics().raise("structure/duplicate-key", "two items in a keyed collection share a key", {
 				index = index,
 				detail = ("the same key is also used at index %d"):format(earlier),
 				contract = "keys identify rows across updates, so they must be unique within one update",

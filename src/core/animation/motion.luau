@@ -4,7 +4,6 @@
 local CoreTypes = require "../types"
 local Ramp = require "./ramp"
 local Codec = require "./codec"
-local Diagnostics = require "../diagnostics"
 local Dynamic = require "../dynamic"
 local Easing = require "./easing"
 local Host = require "../host"
@@ -13,8 +12,14 @@ local Spring = require "./spring"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 local watchModule = require "../reactive/watch"
-local Nodes = require "../reactive/node"
+local Nodes = require("../reactive/graph").nodes
 local Reactor = require "../reactive/reactor"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 
 export type ReducedMotion = CoreTypes.ReducedMotion
 
@@ -46,7 +51,7 @@ local function running<V>(value: Types.ReadOnlyValue<V>): Types.ReadOnlyValue<bo
 	local node = Nodes.asValueNode(value)
 	local activity = if node ~= nil then node.activity else nil
 	if activity == nil then
-		return Diagnostics.raise("animation/not-animated", "running needs an animated value", {
+		return diagnostics().raise("animation/not-animated", "running needs an animated value", {
 			expected = "a spring, tween or ramp value",
 		})
 	end
@@ -62,7 +67,7 @@ end
 local function framesOf(host: Host.Host, primitive: string): Host.Frames
 	local frames = host.frames
 	if frames == nil then
-		return Diagnostics.raise("animation/no-frames", ("host %q cannot drive %s"):format(host.name, primitive), {
+		return diagnostics().raise("animation/no-frames", ("host %q cannot drive %s"):format(host.name, primitive), {
 			contract = "animation needs a frame loop, which is the host frames capability",
 			fix = "implement host.frames.onFrame and host.frames.now, or animate outside Compose",
 		})
@@ -84,12 +89,12 @@ local function policyOf(value: ReducedMotion?, primitive: string): Types.Body<bo
 		end
 	end
 	error(
-		Diagnostics.format(
+		diagnostics().format(
 			"animation/bad-reduced-motion",
 			("%s cannot read this reduced motion policy"):format(primitive),
 			{
 				key = "reducedMotion",
-				actual = Diagnostics.describe(value),
+				actual = diagnostics().describe(value),
 				expected = "a cell, a formula or a body returning a boolean",
 				contract = "the policy is read reactively, because the setting changes while the application runs",
 			}
@@ -298,7 +303,7 @@ local function createMotion<T>(
 				return
 			end
 			if Host.typeNameOf(host, wanted) ~= typeName then
-				return Diagnostics.raise(
+				return diagnostics().raise(
 					"animation/type-changed",
 					("%s was given a different type mid-flight"):format(primitive),
 					{
@@ -333,7 +338,7 @@ local function createMotion<T>(
 			if duration then
 				local seconds = duration()
 				if type(seconds) ~= "number" or seconds <= 0 then
-					return Diagnostics.raise(
+					return diagnostics().raise(
 						"animation/bad-duration",
 						"a tween's duration source produced a bad length",
 						{
@@ -375,7 +380,7 @@ local function createMotion<T>(
 		local period = if options ~= nil and options.period ~= nil then options.period else DEFAULT_PERIOD
 		local damping = if options ~= nil and options.damping ~= nil then options.damping else DEFAULT_DAMPING
 		if period <= 0 then
-			return Diagnostics.raise("animation/bad-period", "a spring needs a positive period", {
+			return diagnostics().raise("animation/bad-period", "a spring needs a positive period", {
 				actual = tostring(period),
 				expected = "seconds for one undamped oscillation, e.g. 0.4",
 			})
@@ -398,7 +403,7 @@ local function createMotion<T>(
 		if type(wanted) == "number" then
 			settings[2] = wanted
 			if wanted <= 0 then
-				return Diagnostics.raise("animation/bad-duration", "a tween needs a positive duration", {
+				return diagnostics().raise("animation/bad-duration", "a tween needs a positive duration", {
 					actual = tostring(wanted),
 					expected = "seconds, e.g. 0.25",
 				})
@@ -416,7 +421,7 @@ local function createMotion<T>(
 				return wanted:peek()
 			end
 		else
-			return Diagnostics.raise(
+			return diagnostics().raise(
 				"animation/bad-duration",
 				"a tween duration must be seconds or a source of seconds",
 				{
@@ -593,8 +598,8 @@ local function createScalarMotion(
 
 	local function requireNumber(wanted: unknown): number
 		if type(wanted) ~= "number" then
-			return Diagnostics.raise("animation/no-codec", "numeric motion requires a number", {
-				actual = Diagnostics.describe(wanted),
+			return diagnostics().raise("animation/no-codec", "numeric motion requires a number", {
+				actual = diagnostics().describe(wanted),
 				fix = "select runtime.motion(codec) for another value type",
 			})
 		end
@@ -643,7 +648,7 @@ local function createScalarMotion(
 				return
 			end
 			if Host.typeNameOf(host, wanted) ~= typeName then
-				return Diagnostics.raise(
+				return diagnostics().raise(
 					"animation/type-changed",
 					("%s was given a different type mid-flight"):format(primitive),
 					{
@@ -675,7 +680,7 @@ local function createScalarMotion(
 			if dynamicDuration then
 				local seconds = dynamicDuration()
 				if type(seconds) ~= "number" or seconds <= 0 then
-					return Diagnostics.raise(
+					return diagnostics().raise(
 						"animation/bad-duration",
 						"a tween's duration source produced a bad length",
 						{
@@ -717,7 +722,7 @@ local function createScalarMotion(
 		local period = if options ~= nil and options.period ~= nil then options.period else DEFAULT_PERIOD
 		local damping = if options ~= nil and options.damping ~= nil then options.damping else DEFAULT_DAMPING
 		if period <= 0 then
-			return Diagnostics.raise("animation/bad-period", "a spring needs a positive period", {
+			return diagnostics().raise("animation/bad-period", "a spring needs a positive period", {
 				actual = tostring(period),
 				expected = "seconds for one undamped oscillation, e.g. 0.4",
 			})
@@ -744,7 +749,7 @@ local function createScalarMotion(
 		if type(wanted) == "number" then
 			durationSeconds = wanted
 			if wanted <= 0 then
-				return Diagnostics.raise("animation/bad-duration", "a tween needs a positive duration", {
+				return diagnostics().raise("animation/bad-duration", "a tween needs a positive duration", {
 					actual = tostring(wanted),
 					expected = "seconds, e.g. 0.25",
 				})
@@ -762,7 +767,7 @@ local function createScalarMotion(
 				return wanted:peek()
 			end
 		else
-			return Diagnostics.raise(
+			return diagnostics().raise(
 				"animation/bad-duration",
 				"a tween duration must be seconds or a source of seconds",
 				{

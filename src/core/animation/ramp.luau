@@ -2,10 +2,15 @@
 
 local CoreTypes = require "../types"
 local Reactors = require "../reactive/reactor"
-local Diagnostics = require "../diagnostics"
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 
 export type Options = CoreTypes.RampOptions
 
@@ -43,8 +48,8 @@ local function createRamps<T>(
 			value = value,
 			retarget = function(next: T, duration: number)
 				if type(duration) ~= "number" or duration ~= duration or duration == math.huge then
-					return Diagnostics.raise("ramp/invalid-seconds", "a ramp needs a finite duration", {
-						actual = Diagnostics.describe(duration),
+					return diagnostics().raise("ramp/invalid-seconds", "a ramp needs a finite duration", {
+						actual = diagnostics().describe(duration),
 						expected = "seconds; zero or less jumps to the target at once",
 					})
 				end

@@ -964,28 +964,23 @@ local function makeFormulaRefresh(
 		current.consumer = self
 		current.reads = 0
 		local incoming: unknown
-		local reads: number
 		if body == nil then
 			incoming = none(use)
-			reads = current.reads or 0
-		elseif deps ~= nil then
-			local vers = self.vers
-			if vers ~= nil and (self.depCount or 0) >= 8 and not validationState.validating and dirtyRouters == 0 then
-				incoming, reads = runFastFormula(body, deps, vers, current)
-			elseif validationState.validating then
-				incoming = Evaluation.call(body, use)
-				reads = current.reads or 0
-			else
-				incoming = body(use)
-				reads = current.reads or 0
-			end
 		elseif validationState.validating then
 			incoming = Evaluation.call(body, use)
-			reads = current.reads or 0
+		elseif deps ~= nil and dirtyRouters == 0 and (self.depCount or 0) >= 8 then
+			local vers = self.vers
+			if vers ~= nil then
+				local fastReads
+				incoming, fastReads = runFastFormula(body, deps, vers, current)
+				current.reads = fastReads
+			else
+				incoming = body(use)
+			end
 		else
 			incoming = body(use)
-			reads = current.reads or 0
 		end
+		local reads = current.reads or 0
 		current.consumer = prevConsumer
 		current.reads = prevReads
 		if deps ~= nil then
@@ -1004,23 +999,17 @@ local function makeFormulaRefresh(
 			statsOn.recorder.recompute(self)
 		end
 		local prior = self.value
+		local equals = self.equals
 		local unchanged: boolean
-		if self.kind == 1 then
+		if equals == nil then
 			unchanged = if validationState.validating
 				then Evaluation.call(defaultEquals, prior, incoming)
 				else prior == incoming
 		else
-			local equals = self.equals
-			if equals == nil then
-				unchanged = if validationState.validating
-					then Evaluation.call(defaultEquals, prior, incoming)
-					else prior == incoming
-			else
-				local previousCache = self.cache
-				unchanged = previousCache ~= nil and Evaluation.call(compare, equals, prior, incoming)
-				if previousCache == nil then
-					Dynamic.cache(self, incoming)
-				end
+			local previousCache = self.cache
+			unchanged = previousCache ~= nil and Evaluation.call(compare, equals, prior, incoming)
+			if previousCache == nil then
+				Dynamic.cache(self, incoming)
 			end
 		end
 		if unchanged then

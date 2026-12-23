@@ -5,7 +5,7 @@ local Owner = require "./ownership/owner"
 local Diagnostics = require "./diagnostics"
 local Dynamic = require "./dynamic"
 local Graph = require "./reactive/graph"
-local Nodes = require "./reactive/node"
+local Nodes = Graph.nodes
 local Types = require "./reactive/types"
 type Projection = Types.Node
 
