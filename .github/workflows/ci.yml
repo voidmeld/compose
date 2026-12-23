@@ -133,6 +133,102 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  library-benchmarks:
+    name: Library benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BENCHMARKS_REPOSITORY: voidmeld/luau-library-benchmarks
+      BENCHMARKS_REF: 9b7b9bb67a70a838a1ae3c425a421c2213ee386d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: compose
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.BENCHMARKS_REPOSITORY }}
+          ref: ${{ env.BENCHMARKS_REF }}
+          path: benchmarks
+          persist-credentials: false
+      - name: Install Rokit
+        run: |
+          curl --fail --location --silent --show-error https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip --output "$RUNNER_TEMP/rokit.zip"
+          echo "951a7f3ec3d2a5e021fd1867d32f69f010ee4c2927f644b759578afc59c65fc0  $RUNNER_TEMP/rokit.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/rokit.zip" -d "$RUNNER_TEMP/rokit"
+          "$RUNNER_TEMP/rokit/rokit" self-install
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+      - name: Install pinned tools
+        working-directory: benchmarks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rokit authenticate github --token "$GH_TOKEN" --skip-verify
+          trap 'rokit authenticate github --remove' EXIT
+          rokit install --no-trust-check
+          rokit authenticate github --remove
+          trap - EXIT
+          unset GH_TOKEN
+      - name: Install benchmark packages
+        working-directory: benchmarks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          lute setup
+          lute pkg install --vendor --locked
+      - name: Resolve comparison base
+        id: comparison-base
+        working-directory: compose
+        env:
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+        run: |
+          base_sha=$(git rev-parse --verify "$COMPARE_BASE^{commit}")
+          echo "sha=$base_sha" >> "$GITHUB_OUTPUT"
+      - name: Stage base and candidate Compose trees
+        env:
+          BASE_SHA: ${{ steps.comparison-base.outputs.sha }}
+        run: |
+          set -euo pipefail
+          key=$(sed -n 's/^    compose = "\(compose@[^"]*\)",$/\1/p' benchmarks/pkg.lock.luau)
+          test -n "$key"
+          echo "COMPOSE_PACKAGE=benchmarks/.lpm/$key" >> "$GITHUB_ENV"
+          for tree in base candidate; do
+            mkdir -p "$RUNNER_TEMP/compose-$tree"
+          done
+          git -C compose archive "$BASE_SHA" src LICENSE | tar -x -C "$RUNNER_TEMP/compose-base"
+          git -C compose archive HEAD src LICENSE | tar -x -C "$RUNNER_TEMP/compose-candidate"
+          rm -rf "benchmarks/.lpm/$key"
+          mkdir -p benchmarks/.scratch/ci
+          cp compose/.github/library-benchmarks/check.luau benchmarks/.scratch/ci/check.luau
+      - name: Check plain and Compose parity
+        working-directory: benchmarks
+        run: |
+          ln -sfn "$RUNNER_TEMP/compose-candidate" "$GITHUB_WORKSPACE/$COMPOSE_PACKAGE"
+          lute run .scratch/ci/check.luau parity
+      - name: Check Compose for regressions against the base
+        working-directory: benchmarks
+        run: |
+          set -euo pipefail
+          mkdir -p build/library-benchmarks
+          for round in 1 2 3; do
+            for tree in base candidate; do
+              ln -sfn "$RUNNER_TEMP/compose-$tree" "$GITHUB_WORKSPACE/$COMPOSE_PACKAGE"
+              lute run .scratch/ci/check.luau measure "build/library-benchmarks/$tree-$round.txt"
+            done
+          done
+          lute run .scratch/ci/check.luau compare \
+            build/library-benchmarks/base-1.txt,build/library-benchmarks/base-2.txt,build/library-benchmarks/base-3.txt \
+            build/library-benchmarks/candidate-1.txt,build/library-benchmarks/candidate-2.txt,build/library-benchmarks/candidate-3.txt
+      - name: Retain benchmark evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: library-benchmarks-evidence
+          path: benchmarks/build/library-benchmarks/
+          if-no-files-found: ignore
+          retention-days: 3
+
   publish-performance:
     name: Publish performance
     needs: [paired-perf]
@@ -207,7 +303,7 @@ jobs:
 
   gate:
     name: Gate
-    needs: [repository, paired-perf]
+    needs: [repository, paired-perf, library-benchmarks]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -215,6 +311,8 @@ jobs:
         env:
           SUITE_RESULT: ${{ needs.repository.result }}
           PERFORMANCE_RESULT: ${{ needs.paired-perf.result }}
+          BENCHMARKS_RESULT: ${{ needs.library-benchmarks.result }}
         run: |
           test "$SUITE_RESULT" = success
           test "$PERFORMANCE_RESULT" = success
+          test "$BENCHMARKS_RESULT" = success

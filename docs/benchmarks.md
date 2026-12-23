@@ -22,10 +22,11 @@ Pushes to `main` publish candidate medians/p95 and trends to `perf-results` via 
 
 ## Required CI comparison
 
-The `Gate` check runs `Repository suite` (up to 8 workers, 1 per 2 GiB after 2 GiB reserve) and 6 concurrent `Paired performance` shards on Ubuntu runners.
+The `Gate` check runs `Repository suite` (up to 8 workers, 1 per 2 GiB after 2 GiB reserve), 6 concurrent `Paired performance` shards and `Library benchmarks` on Ubuntu runners.
 
 - **Paired timing**: each shard runs `--shard i/6` of `--suite all` for 3 alternating rounds (base/candidate, candidate/base, base/candidate), extending to 6 rounds on persistent regression. Both revisions use candidate tools/benchmarks and their own `src` and `authoring`. A persistent regression must exceed 50% and 5 us in every round and pooled samples. Missing/renamed measurements or failed/unsupported runs fail the check.
 - **Retained heap**: measured in a fresh worker per entry outside timing using `gc-witness-low-water/2` (up to 4 warmup lifecycles until teardown stabilizes within 1 KiB, then mounted and teardown endpoints above a live warmed host fixture). Persistent regression threshold: > 5% and > 64 KiB in every round and pooled median. Verified with a `cold-mount-100` 4 MiB planted-allocation control.
+- **Library benchmarks**: checks out the pinned public [luau-library-benchmarks](https://github.com/voidmeld/luau-library-benchmarks) commit, swaps its `.lpm` Compose package for the base and candidate `src` trees, and runs [`.github/library-benchmarks/check.luau`](../.github/library-benchmarks/check.luau) in like-for-like mode. Every scene-composition workload must match the `plain` lane's observable tree. Three alternating base/candidate rounds then measure Compose time per `plain` and mounted heap for 11 gated workloads; a regression must exceed 10% time or 5% + 16 KiB heap over the base median and the highest base round. Failed runs upload `library-benchmarks-evidence`.
 - **Evidence & calibration**: failed shards upload `performance-evidence-shard<n>` (retained 3 days). Timing allows up to 2 calibration retries (drift ceiling 25%, 100% in `--paired-round`), logged in `calibration-attempts.tsv`. Optional `lute run bench/calibration.luau` captures diagnostic CPU samples outside CI.
 
 ## Suite execution and output

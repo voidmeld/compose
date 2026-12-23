@@ -25,6 +25,7 @@ describe("start-up work", function()
 			"src/core/ownership/types.luau",
 			"src/core/reactive/cell.luau",
 			"src/core/reactive/evaluation.luau",
+			"src/core/reactive/formula.luau",
 			"src/core/reactive/graph.luau",
 			"src/core/reactive/reactor.luau",
 			"src/core/reactive/types.luau",

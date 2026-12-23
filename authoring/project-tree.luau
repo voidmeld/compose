@@ -98,8 +98,10 @@ local function validateMount(m: Mount, i: number)
 end
 
 local function refuseBareRelativeRequires(mounts: { Mount }?)
-	for _, m in mounts or {} do
-		for _, req in m.requires or {} do
+	local listed: { Mount } = mounts or {}
+	for _, m in listed do
+		local requires: { string } = m.requires or {}
+		for _, req in requires do
 			if startsWith(req, "./") or startsWith(req, "../") then
 				fail("bare-relative-require", ("mount %q requires %q by relative path"):format(mountLabel(m), req), {
 					key = req,

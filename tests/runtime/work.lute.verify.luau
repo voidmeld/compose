@@ -8,9 +8,9 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local RECORDED: { [string]: Work.Cost } = {
 	["animate-many"] = { steps = 19297, created = 3 },
-	["rows-create"] = { steps = 15166, created = 1073 },
+	["rows-create"] = { steps = 15165, created = 1070 },
 	["rows-swap"] = { steps = 744, created = 0 },
-	["start-up"] = { steps = 60, created = 444 },
+	["start-up"] = { steps = 65, created = 455 },
 	["teardown"] = { steps = 8686, created = 8 },
 	["value-per-frame"] = { steps = 35162, created = 0 },
 }

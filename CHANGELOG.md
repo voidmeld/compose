@@ -3,6 +3,19 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.11.0
+
+- `Compose.formula` loads with Compose instead of on first use, so a screen that derives a value no longer charges the formula module to its own retained heap. Start-up loads one more module (`src/core/reactive/formula.luau`); in luau-library-benchmarks like-for-like runs, `derived-diamond` mounted heap falls from 34 KiB to 22 KiB and `derived-chain-100` from 118 KiB to 107 KiB, while `library-load` grows by 7 KiB.
+- `formula`, `keyed`, `show`, motion, codecs and ramps load diagnostics only when they raise one, which removes about 6 KiB from every screen that uses them.
+- The formula refresh path is shorter: `refreshInner` compiles to 384 instruction words instead of 434, with one dispatch for validation, the dense-read path and plain calls, and one equality branch.
+- A new required `Library benchmarks` CI job checks plain and Compose parity on every luau-library-benchmarks scene-composition workload and fails on a time or heap regression against the base. See [required CI comparison](docs/benchmarks.md#required-ci-comparison).
+- Compose type-checks without errors under luau-lsp `1.70.1` again, as well as `1.71.0`: `authoring/project-tree.luau` names the mount and request lists it iterates, and a scheduler spec reads its cancel handle through a typed field.
+- Updated development dependency to Verify 0.23.0.
+
+### Migration
+
+Nothing is required. Every public name, type and result is unchanged.
+
 ## 0.10.2
 
 - Updated development dependency to Verify 0.22.1.

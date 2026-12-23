@@ -262,14 +262,15 @@ describe("owner scheduler", function()
 	it("skips a due sibling cancelled by an earlier task in the same frame", function()
 		withScheduler(function(world, scheduler)
 			local ran: { string } = {}
-			local cancelSecond: (() -> boolean)? = nil
+			local second: { cancel: (() -> boolean)? } = {}
 			scheduler.after(0.05, function()
 				table.insert(ran, "first")
-				if cancelSecond ~= nil then
-					cancelSecond()
+				local cancel = second.cancel
+				if cancel ~= nil then
+					cancel()
 				end
 			end)
-			cancelSecond = scheduler.after(0.05, function()
+			second.cancel = scheduler.after(0.05, function()
 				table.insert(ran, "second")
 			end)
 			step(world, 0.1)

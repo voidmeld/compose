@@ -1,13 +1,18 @@
 --!strict
 --!native
 
-local Diagnostics = require "../diagnostics"
 local Dynamic = require "../dynamic"
 local Graph = require "./graph"
-local Nodes = require "./node"
+local Nodes = Graph.nodes
 local Types = require "./types"
 local cellModule = require "./cell"
 local Owner = require "../ownership/owner"
+local diagnosticsModule: typeof(require "../diagnostics")? = nil
+local function diagnostics(): typeof(require "../diagnostics")
+	local loaded = diagnosticsModule or require "../diagnostics"
+	diagnosticsModule = loaded
+	return loaded
+end
 
 type Node = Types.Node
 
@@ -16,7 +21,7 @@ local RELEASED = 4
 local detachers = Nodes.detachers
 
 local function disposed(): never
-	return Diagnostics.raise("reactive/disposed-formula", "a disposed formula cannot be read", {
+	return diagnostics().raise("reactive/disposed-formula", "a disposed formula cannot be read", {
 		contract = "formula disposal permanently releases its dependencies",
 		fix = "keep reads within the formula lifetime, or create a new formula",
 	})
@@ -46,7 +51,7 @@ function FORMULA.peek(self: Node): unknown
 end
 
 local function readOnly(_self: unknown): ()
-	return Diagnostics.raise("reactive/read-only", "a formula cannot be set", {
+	return diagnostics().raise("reactive/read-only", "a formula cannot be set", {
 		contract = "a formula derives its value from what it reads",
 		fix = "set a cell the formula reads, or use a cell instead",
 	})

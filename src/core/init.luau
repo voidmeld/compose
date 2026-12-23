@@ -41,7 +41,7 @@ local RuntimeModule = require "@self/runtime"
 local Types = require "@self/reactive/types"
 local cellModule = require "@self/reactive/cell"
 local nodes = require "@self/ownership/nodes"
-local formulaModule: typeof(require "@self/reactive/formula")? = nil
+local formulaModule = require "@self/reactive/formula"
 local reactorModule = require "@self/reactive/reactor"
 local watchModule = require "@self/reactive/watch"
 local Evaluation = require "@self/reactive/evaluation"
@@ -470,9 +470,7 @@ local function inspectData(report: Types.InspectReport): Types.InspectData
 end
 
 local function formula<T>(body: Types.Body<T>, equals: Types.Equals<T>?): Types.Value<T>
-	local loaded = formulaModule or require "@self/reactive/formula"
-	formulaModule = loaded
-	return loaded(body, equals, Active.current())
+	return formulaModule(body, equals, Active.current())
 end
 
 local formatDiagnostic: typeof(require("@self/diagnostics").format) = function(code, summary, fields)
@@ -702,7 +700,7 @@ return {
 	labelOf = nodes.labelOf,
 
 	createRuntime = RuntimeModule.createRuntime,
-	version = "0.10.2",
+	version = "0.11.0",
 	event = Props.event,
 	group = Props.group,
 	property = Props.property,
