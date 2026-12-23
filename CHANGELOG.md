@@ -3,6 +3,10 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.10.2
+
+- Updated development dependency to Verify 0.22.1.
+
 ## 0.10.1
 
 - Narrowed `found` in `src/design/source.luau` for clean strict typechecking under both `luau-lsp` 1.70.1 and 1.71.0.
