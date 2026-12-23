@@ -23,9 +23,26 @@ end
 
 local world: Support.World
 
+local function view(offset: number, size: number, offsetRevision: number?)
+	return Compose.cell<<Compose.OrderedCollectionViewport>> {
+		offset = offset,
+		size = size,
+		offsetRevision = offsetRevision,
+	}
+end
+
+local function layoutCell(value: Compose.OrderedCollectionLayout)
+	return Compose.cell<<Compose.OrderedCollectionLayout>>(value)
+end
+
+local function measuredCell(value: { [string]: number }?)
+	return Compose.cell<<{ [string]: number }>>(value or {})
+end
+
 local function mount(options: {
-	count: number,
-	mode: Compose.OrderedCollectionMode,
+	count: number?,
+	from: (Compose.ReadOnlyValue<{ Row }> | Compose.Body<{ Row }>)?,
+	mode: Compose.OrderedCollectionMode?,
 	viewport: Compose.Value<Compose.OrderedCollectionViewport>?,
 	layout: (
 		Compose.OrderedCollectionLayout
@@ -37,34 +54,41 @@ local function mount(options: {
 	measured: Compose.Value<{ [string]: number }>?,
 	status: Compose.Value<Compose.OrderedCollectionStatus>?,
 	controls: Compose.OrderedCollectionControls<string>?,
+	render: ((Compose.ReadOnlyValue<Row>, Compose.ReadOnlyValue<Compose.Placement>, string) -> Compose.Node)?,
+	recycle: ((
+		Compose.ReadOnlyValue<Row>,
+		Compose.ReadOnlyValue<Compose.Placement>,
+		Compose.ReadOnlyValue<string>
+	) -> Compose.Node)?,
 })
-	local items = Compose.cell(rows(options.count))
+	local items = Compose.cell(rows(options.count or 0))
+	local defaultLayout: Compose.OrderedCollectionLayout = { itemSize = 10 }
 	local dispose, root = world.runtime.mount(function()
 		return world.create "Frame" {
 			Compose.OrderedCollection {
-				from = items,
+				from = options.from or items,
 				key = idOf,
 				mode = options.mode,
 				viewport = options.viewport,
-				layout = options.layout
-					or (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-						return value
-					end) { itemSize = 10 },
+				layout = options.layout or defaultLayout,
 				overscan = options.overscan,
 				follow = options.follow,
 				measured = options.measured,
 				status = options.status,
 				controls = options.controls,
-				render = function(value, placement)
-					return world.create "Row" {
-						Id = function(use)
-							return use(value).id
-						end,
-						Offset = function(use)
-							return use(placement).offset
-						end,
-					}
-				end,
+				render = if options.recycle
+					then nil
+					else options.render or function(value, placement)
+						return world.create "Row" {
+							Id = function(use)
+								return use(value).id
+							end,
+							Offset = function(use)
+								return use(placement).offset
+							end,
+						}
+					end,
+				recycle = options.recycle,
 			},
 		}
 	end, world.root)
@@ -110,59 +134,43 @@ describe("OrderedCollection recycle", function()
 		finish()
 	end)
 
-	local function mountRecycled(
-		items: Compose.Value<{ Row }>,
-		viewport: Compose.Value<Compose.OrderedCollectionViewport>
-	)
+	local function mountRecycled(count: number, offset: number, size: number)
 		local renders = 0
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Frame" {
-				Compose.OrderedCollection {
-					from = items,
-					key = idOf,
-					mode = "windowed",
-					viewport = viewport,
-					layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-						return value
-					end) { itemSize = 10 },
-					overscan = 0,
-					recycle = function(value, placement, key)
-						renders += 1
-						return world.create "Row" {
-							Id = function(use)
-								return use(value).id
-							end,
-							Key = function(use)
-								return use(key)
-							end,
-							Offset = function(use)
-								return use(placement).offset
-							end,
-						}
+		local viewport = view(offset, size)
+		local dispose, root, items = mount {
+			count = count,
+			mode = "windowed",
+			viewport = viewport,
+			overscan = 0,
+			recycle = function(value, placement, key)
+				renders += 1
+				return world.create "Row" {
+					Id = function(use)
+						return use(value).id
 					end,
-				},
-			}
-		end, world.root)
-		return dispose, root, function(): number
+					Key = function(use)
+						return use(key)
+					end,
+					Offset = function(use)
+						return use(placement).offset
+					end,
+				}
+			end,
+		}
+		return dispose, root, items, viewport, function(): number
 			return renders
 		end
 	end
 
 	it("reuses mounted rows when the window scrolls to new keys", function()
-		local items = Compose.cell(rows(500))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-		local viewport = Compose.cell(initialViewport)
-		local dispose, root, renders = mountRecycled(items, viewport)
+		local dispose, root, _, viewport, renders = mountRecycled(500, 0, 30)
 		local before = world.host.childrenOf(root)
 		expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
 		expect(renders()):toBe(3)
-		viewport:set((function(value: Compose.OrderedCollectionViewport): Compose.OrderedCollectionViewport
-			return value
-		end) { offset = 2000, size = 30 })
+		viewport:set { offset = 2000, size = 30 }
 		expect(idsOf(root)):toEqual { "r201", "r202", "r203" }
 		expect(renders()):toBe(3)
-		local after = world.host.childrenOf(root)
-		for _, node in after do
+		for _, node in world.host.childrenOf(root) do
 			expect(table.find(before, node) ~= nil):toBe(true)
 			expect(world.host.propertyOf(node, "Key")):toBe(world.host.propertyOf(node, "Id"))
 		end
@@ -170,10 +178,7 @@ describe("OrderedCollection recycle", function()
 	end)
 
 	it("reuses surplus rows when fractional scrolling alternates the visible count", function()
-		local items = Compose.cell(rows(500))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-		local viewport = Compose.cell(initialViewport)
-		local dispose, root, renders = mountRecycled(items, viewport)
+		local dispose, root, _, viewport, renders = mountRecycled(500, 0, 30)
 		for offset = 5, 205, 5 do
 			viewport:set { offset = offset, size = 30 }
 			world.settle()
@@ -189,19 +194,14 @@ describe("OrderedCollection recycle", function()
 	end)
 
 	it("bounds spare recycled rows by the retained count and releases them for an empty window", function()
-		local items = Compose.cell(rows(500))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 100 }
-		local viewport = Compose.cell(initialViewport)
-		local dispose, root, renders = mountRecycled(items, viewport)
+		local dispose, root, items, viewport, renders = mountRecycled(500, 0, 100)
 		expect(renders()):toBe(10)
 		viewport:set { offset = 0, size = 20 }
 		world.settle()
-		expect(#world.host.childrenOf(root)):toBe(2)
-		expect(world.host.liveNodes()):toBe(6)
+		expect({ #world.host.childrenOf(root), world.host.liveNodes() }):toEqual { 2, 6 }
 		viewport:set { offset = 0, size = 40 }
 		world.settle()
-		expect(#world.host.childrenOf(root)):toBe(4)
-		expect(renders()):toBe(10)
+		expect({ #world.host.childrenOf(root), renders() }):toEqual { 4, 10 }
 		items:set {}
 		world.settle()
 		expect(world.host.childrenOf(root)):toEqual {}
@@ -215,30 +215,20 @@ describe("OrderedCollection recycle", function()
 	end)
 
 	it("releases spare row resources when their key leaves the source", function()
-		local items = Compose.cell(rows(3))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-		local viewport = Compose.cell(initialViewport)
+		local viewport = view(0, 30)
 		local released: { string } = {}
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Frame" {
-				Compose.OrderedCollection {
-					from = items,
-					key = idOf,
-					mode = "windowed",
-					viewport = viewport,
-					layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-						return value
-					end) { itemSize = 10 },
-					overscan = 0,
-					recycle = function(value, _placement, key: Compose.ReadOnlyValue<string>)
-						Compose.cleanup(function()
-							table.insert(released, key:peek())
-						end)
-						return world.create "Row" { Id = Compose.map(value, idOf) }
-					end,
-				},
-			}
-		end, world.root)
+		local dispose, root, items = mount {
+			count = 3,
+			mode = "windowed",
+			viewport = viewport,
+			overscan = 0,
+			recycle = function(value, _placement, key: Compose.ReadOnlyValue<string>)
+				Compose.cleanup(function()
+					table.insert(released, key:peek())
+				end)
+				return world.create "Row" { Id = Compose.map(value, idOf) }
+			end,
+		}
 		local original = items:peek()
 		viewport:set { offset = 0, size = 20 }
 		expect(idsOf(root)):toEqual { "r1", "r2" }
@@ -254,19 +244,14 @@ describe("OrderedCollection recycle", function()
 	end)
 
 	it("keeps a row for a key that stays in the window", function()
-		local items = Compose.cell(rows(500))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-		local viewport = Compose.cell(initialViewport)
-		local dispose, root, renders = mountRecycled(items, viewport)
+		local dispose, root, _, viewport, renders = mountRecycled(500, 0, 30)
 		local second
 		for _, node in world.host.childrenOf(root) do
 			if world.host.propertyOf(node, "Id") == "r2" then
 				second = node
 			end
 		end
-		viewport:set((function(value: Compose.OrderedCollectionViewport): Compose.OrderedCollectionViewport
-			return value
-		end) { offset = 10, size = 30 })
+		viewport:set { offset = 10, size = 30 }
 		expect(idsOf(root)):toEqual { "r2", "r3", "r4" }
 		for _, node in world.host.childrenOf(root) do
 			if world.host.propertyOf(node, "Id") == "r2" then
@@ -278,16 +263,12 @@ describe("OrderedCollection recycle", function()
 	end)
 
 	it("recycles the same bounded rows through repeated forward and backward scroll passes", function()
-		local items = Compose.cell(rows(500))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-		local viewport = Compose.cell(initialViewport)
-		local dispose, root, renders = mountRecycled(items, viewport)
+		local dispose, root, _, viewport, renders = mountRecycled(500, 0, 30)
 		local before = table.clone(world.host.childrenOf(root))
 		world.host.resetCounts()
 		for _, direction in { 1, -1 } do
 			for step = 0, 40 do
-				local offset = if direction == 1 then step * 10 else (40 - step) * 10
-				viewport:set { offset = offset, size = 30 }
+				viewport:set { offset = if direction == 1 then step * 10 else (40 - step) * 10, size = 30 }
 				world.settle()
 				expect(renders()):toBe(3)
 				for _, node in world.host.childrenOf(root) do
@@ -296,17 +277,13 @@ describe("OrderedCollection recycle", function()
 				end
 			end
 		end
-		expect(world.host.counts().createNode):toBe(0)
-		expect(world.host.counts().destroyNode):toBe(0)
+		expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 0, 0 }
 		dispose()
 		expect(world.host.liveNodes()):toBe(1)
 	end)
 
 	it("reuses every row when the order reverses", function()
-		local items = Compose.cell(rows(3))
-		local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-		local viewport = Compose.cell(initialViewport)
-		local dispose, root, renders = mountRecycled(items, viewport)
+		local dispose, root, items, _, renders = mountRecycled(3, 0, 30)
 		local reversed = table.clone(items:peek())
 		table.sort(reversed, function(a: Row, b: Row): boolean
 			return a.id > b.id
@@ -477,70 +454,59 @@ describe("OrderedCollection", function()
 		end)
 
 		it("mounts only what the viewport covers in windowed mode", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local dispose, root = mount { count = 500, mode = "windowed", viewport = viewport }
+			local dispose, root = mount { count = 500, mode = "windowed", viewport = view(0, 30) }
 			expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
 			dispose()
 		end)
 
-		it("refuses windowed mode without a viewport, where the mistake was made", function()
-			expect(function()
-				world.runtime.mount(function()
-					return world.create "Frame" {
-						Compose.OrderedCollection {
-							from = Compose.cell(rows(3)),
-							mode = "windowed",
-							render = function()
-								return world.create "Row" {}
-							end,
-						},
-					}
-				end, world.root)
-			end):toThrow "collection/no-viewport"
-		end)
-
-		it("names a mode it does not have rather than guessing one", function()
-			expect(function()
-				world.runtime.mount(function()
-					return world.create "Frame" {
-						Support.invoke(Compose.OrderedCollection, {
-							from = Compose.cell(rows(3)),
-							mode = "virtual",
-							render = function()
-								return world.create "Row" {}
-							end,
-						}),
-					}
-				end, world.root)
-			end):toThrow "collection/unknown-mode"
-		end)
+		for _, case in
+			{
+				{
+					name = "refuses windowed mode without a viewport, where the mistake was made",
+					options = { mode = "windowed" },
+					problem = "collection/no-viewport",
+				},
+				{
+					name = "names a mode it does not have rather than guessing one",
+					options = { mode = "virtual" },
+					problem = "collection/unknown-mode",
+				},
+			}
+		do
+			it(case.name, function()
+				local options: { [string]: unknown } = table.clone(case.options)
+				options.from = Compose.cell(rows(3))
+				options.render = function()
+					return world.create "Row" {}
+				end
+				expect(function()
+					world.runtime.mount(function()
+						return world.create "Frame" { Support.invoke(Compose.OrderedCollection, options) }
+					end, world.root)
+				end):toThrow(case.problem)
+			end)
+		end
 	end)
 
 	describe("scrolling", function()
 		it("keeps the rows that stayed visible instead of rebuilding them", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
+			local viewport = view(0, 30)
 			local dispose, root = mount { count = 100, mode = "windowed", viewport = viewport }
 			expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
-
 			local second = world.host.childrenOf(root)[2]
 			expect(world.host.propertyOf(second, "Offset")):toBe(10)
 			world.host.resetCounts()
 			viewport:set { offset = 10, size = 30 }
 			world.settle()
-
 			expect(idsOf(root)):toEqual { "r2", "r3", "r4" }
 			expect(world.host.childrenOf(root)[1]):toBe(second)
 			expect(world.host.propertyOf(second, "Offset")):toBe(10)
-			expect(world.host.counts().createNode):toBe(1)
-			expect(world.host.counts().destroyNode):toBe(1)
+			expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 1, 1 }
 			dispose()
 		end)
 
 		it("mounts nothing at all when the viewport does not move", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
+			local viewport = view(0, 30)
 			local dispose = mount { count = 100, mode = "windowed", viewport = viewport }
 			world.host.resetCounts()
 			viewport:set { offset = 0, size = 30 }
@@ -550,9 +516,7 @@ describe("OrderedCollection", function()
 		end)
 
 		it("retains overscan rows on both sides", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 50, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local dispose, root = mount { count = 100, mode = "windowed", viewport = viewport, overscan = 2 }
+			local dispose, root = mount { count = 100, mode = "windowed", viewport = view(50, 30), overscan = 2 }
 			expect(idsOf(root)):toEqual { "r4", "r5", "r6", "r7", "r8", "r9", "r10" }
 			dispose()
 		end)
@@ -560,16 +524,8 @@ describe("OrderedCollection", function()
 
 	describe("grids", function()
 		it("wraps into rows and retains whole rows", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 20 }
-			local viewport = Compose.cell(initialViewport)
-			local dispose, root = mount {
-				count = 40,
-				mode = "windowed",
-				viewport = viewport,
-				layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-					return value
-				end) { kind = "grid", columns = 4, itemSize = 10, crossSize = 10 },
-			}
+			local grid: Compose.OrderedCollectionLayout = { kind = "grid", columns = 4, itemSize = 10, crossSize = 10 }
+			local dispose, root = mount { count = 40, mode = "windowed", viewport = view(0, 20), layout = grid }
 			expect(#idsOf(root)):toBe(8)
 			dispose()
 		end)
@@ -582,39 +538,29 @@ describe("OrderedCollection", function()
 					then "rejects a pending permutation offset with an unchanged explicit report"
 					else "keeps a pending permutation offset without an explicit report",
 				function()
-					local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 20 }
-					local viewport = Compose.cell(initialViewport)
-					local status = Support.orderedStatus()
+					local viewport, status = view(0, 20), Support.orderedStatus()
 					local dispose, root, items =
 						mount { count = 10, mode = "windowed", viewport = viewport, status = status }
 					local reordered = rows(10)
-					local first = assert(table.remove(reordered, 1))
-					table.insert(reordered, 6, first)
+					table.insert(reordered, 6, assert(table.remove(reordered, 1)))
 					items:set(reordered)
 					world.settle()
 					expect(status:peek().desiredOffset):toBe(50)
 					expect(idsOf(root)):toEqual { "r1", "r7" }
-					viewport:set { offset = 0, size = 20, offsetRevision = if explicit then 1 else nil }
+					local revision = if explicit then 1 else nil
+					viewport:set { offset = 0, size = 20, offsetRevision = revision }
 					world.settle()
 					expect(viewport:peek().offset):toBe(0)
-					if explicit then
-						expect(status:peek().desiredOffset):toBeNil()
-						expect(idsOf(root)):toEqual { "r2", "r3" }
-					else
-						expect(status:peek().desiredOffset):toBe(50)
-						expect(idsOf(root)):toEqual { "r1", "r7" }
-					end
-					viewport:set { offset = 0, size = 30, offsetRevision = if explicit then 1 else nil }
+					expect(status:peek().desiredOffset):toBe(if explicit then nil else 50)
+					expect(idsOf(root)):toEqual(if explicit then { "r2", "r3" } else { "r1", "r7" })
+					viewport:set { offset = 0, size = 30, offsetRevision = revision }
 					world.settle()
+					expect(status:peek().desiredOffset):toBe(if explicit then nil else 50)
+					expect(idsOf(root)):toEqual(if explicit then { "r2", "r3", "r4" } else { "r1", "r7", "r8" })
 					if explicit then
-						expect(status:peek().desiredOffset):toBeNil()
-						expect(idsOf(root)):toEqual { "r2", "r3", "r4" }
 						items:set(rows(10))
 						world.settle()
 						expect(status:peek().desiredOffset):toBe(10)
-					else
-						expect(status:peek().desiredOffset):toBe(50)
-						expect(idsOf(root)):toEqual { "r1", "r7", "r8" }
 					end
 					dispose()
 				end
@@ -622,14 +568,11 @@ describe("OrderedCollection", function()
 		end
 
 		it("honors an unchanged explicit offset in the same batch as a permutation", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 20, offsetRevision = 1 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local viewport, status = view(0, 20, 1), Support.orderedStatus()
 			local dispose, root, items = mount { count = 10, mode = "windowed", viewport = viewport, status = status }
 			world.batch(function()
 				local reordered = rows(10)
-				local first = assert(table.remove(reordered, 1))
-				table.insert(reordered, 6, first)
+				table.insert(reordered, 6, assert(table.remove(reordered, 1)))
 				items:set(reordered)
 				viewport:set { offset = 0, size = 20, offsetRevision = 2 }
 			end)
@@ -640,20 +583,12 @@ describe("OrderedCollection", function()
 		end)
 
 		it("settles a formula-driven reflow with an adapter acknowledging the requested offset", function()
-			local columns = Compose.cell(2)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 22, size = 10 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local columns, viewport, status = Compose.cell(2), view(22, 10), Support.orderedStatus()
 			local layout = Compose.formula(function(use): Compose.OrderedCollectionLayout
 				return { kind = "grid", columns = use(columns), itemSize = 10 }
 			end)
-			local dispose, root = mount {
-				count = 30,
-				mode = "windowed",
-				viewport = viewport,
-				status = status,
-				layout = layout,
-			}
+			local dispose, root =
+				mount { count = 30, mode = "windowed", viewport = viewport, status = status, layout = layout }
 			local anchor = world.host.childrenOf(root)[1]
 			local adapterOwner = Compose.createOwner()
 			Compose.owner.watch(adapterOwner, function(use)
@@ -664,9 +599,11 @@ describe("OrderedCollection", function()
 			end)
 			columns:set(3)
 			world.settle()
-			expect(viewport:peek().offset):toBe(12)
-			expect(status:peek().desiredOffset):toBeNil()
-			expect(world.host.childrenOf(root)[2]):toBe(anchor)
+			expect({ viewport:peek().offset, status:peek().desiredOffset, world.host.childrenOf(root)[2] }):toEqual {
+				12,
+				nil,
+				anchor,
+			}
 			expect(idsOf(root)):toEqual { "r4", "r5", "r6", "r7", "r8", "r9" }
 			Compose.owner.dispose(adapterOwner)
 			dispose()
@@ -675,18 +612,9 @@ describe("OrderedCollection", function()
 		end)
 
 		it("clamps a removed anchor and clears an empty window", function()
-			local initialLayout: Compose.OrderedCollectionLayout = { itemSize = 10 }
-			local layout = Compose.cell(initialLayout)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 82, size = 10 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
-			local dispose, root, items = mount {
-				count = 20,
-				mode = "windowed",
-				viewport = viewport,
-				status = status,
-				layout = layout,
-			}
+			local layout, viewport, status = layoutCell { itemSize = 10 }, view(82, 10), Support.orderedStatus()
+			local dispose, root, items =
+				mount { count = 20, mode = "windowed", viewport = viewport, status = status, layout = layout }
 			world.batch(function()
 				layout:set { itemSize = 20 }
 				items:set(rows(2))
@@ -696,19 +624,14 @@ describe("OrderedCollection", function()
 			expect(idsOf(root)):toEqual { "r2" }
 			items:set {}
 			world.settle()
-			expect(status:peek().desiredOffset):toBe(0)
-			expect(status:peek().extent):toBe(0)
+			expect({ status:peek().desiredOffset, status:peek().extent }):toEqual { 0, 0 }
 			expect(idsOf(root)):toEqual {}
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)
 
 		it("cancels an unacknowledged end request when reflow restores the reported end", function()
-			local initialLayout: Compose.OrderedCollectionLayout = { itemSize = 10 }
-			local layout = Compose.cell(initialLayout)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 80, size = 20 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local layout, viewport, status = layoutCell { itemSize = 10 }, view(80, 20), Support.orderedStatus()
 			local dispose, root = mount {
 				count = 10,
 				mode = "windowed",
@@ -722,28 +645,22 @@ describe("OrderedCollection", function()
 			expect(status:peek().desiredOffset):toBe(180)
 			layout:set { itemSize = 10 }
 			world.settle()
-			expect(status:peek().desiredOffset):toBeNil()
-			expect(status:peek().following):toBe(true)
+			expect({ status:peek().desiredOffset, status:peek().following }):toEqual { nil, true }
 			expect(idsOf(root)):toEqual { "r9", "r10" }
 			dispose()
 		end)
 
 		it("keeps the placements of a uniform layout when only the list changes", function()
-			local items = Compose.cell(rows(6))
 			local controls: Compose.OrderedCollectionControls<string> = {}
-			local dispose = world.runtime.mount(function()
-				return world.runtime.constructors.Frame {
-					Compose.OrderedCollection {
-						from = items,
-						key = idOf,
-						layout = { kind = "grid", columns = 2, itemSize = 10, crossSize = 20 },
-						controls = controls,
-						render = function()
-							return world.runtime.constructors.Row {}
-						end,
-					},
-				}
-			end, world.root)
+			local grid: Compose.OrderedCollectionLayout = { kind = "grid", columns = 2, itemSize = 10, crossSize = 20 }
+			local dispose, _, items = mount {
+				count = 6,
+				layout = grid,
+				controls = controls,
+				render = function()
+					return world.runtime.constructors.Row {}
+				end,
+			}
 			local placementOf = assert(controls.placementOf)
 			local third = placementOf(3)
 			items:set(rows(8))
@@ -762,71 +679,55 @@ describe("OrderedCollection", function()
 		end)
 
 		it("leaves a row alone when a recomputed placement equals the one it holds", function()
-			local initialLayout: Compose.OrderedCollectionLayout =
-				{ kind = "grid", columns = 2, itemSize = 10, crossSize = 20 }
-			local layout = Compose.cell(initialLayout)
+			local layout = layoutCell { kind = "grid", columns = 2, itemSize = 10, crossSize = 20 }
 			local held: { [string]: Compose.Placement } = {}
 			local runs = 0
-			local dispose = world.runtime.mount(function()
-				return world.runtime.constructors.Frame {
-					Compose.OrderedCollection {
-						from = Compose.cell(rows(6)),
-						key = idOf,
-						layout = layout,
-						render = function(_, placement, key)
-							return world.runtime.constructors.Row {
-								Placement = function(use)
-									runs += 1
-									local current = use(placement)
-									held[key] = current
-									return current
-								end,
-							}
+			local dispose = mount {
+				count = 6,
+				layout = layout,
+				render = function(_, placement, key)
+					return world.runtime.constructors.Row {
+						Placement = function(use)
+							runs += 1
+							local current = use(placement)
+							held[key] = current
+							return current
 						end,
-					},
-				}
-			end, world.root)
+					}
+				end,
+			}
 			local first = table.clone(held)
 			expect(runs):toBe(6)
 			layout:set { kind = "grid", columns = 2, itemSize = 10, crossSize = 20 }
 			world.settle()
-			expect(runs):toBe(6)
-			expect(held.r5):toBe(first.r5)
+			expect({ runs, held.r5 }):toEqual { 6, first.r5 }
 			layout:set { kind = "grid", columns = 2, itemSize = 10, crossSize = 24 }
 			world.settle()
-			expect(runs):toBe(12)
-			expect(held.r5.crossSize):toBe(24)
+			expect({ runs, held.r5.crossSize }):toEqual { 12, 24 }
 			dispose()
 		end)
 
 		it("reflows retained nodes and their component state from a layout cell", function()
-			local initialLayout: Compose.OrderedCollectionLayout =
-				{ kind = "grid", columns = 2, itemSize = 10, crossSize = 20 }
-			local layout = Compose.cell(initialLayout)
+			local layout = layoutCell { kind = "grid", columns = 2, itemSize = 10, crossSize = 20 }
 			local status = Support.orderedStatus()
 			local states: { [string]: Compose.Value<number> } = {}
-			local dispose, root = world.runtime.mount(function()
-				return world.runtime.constructors.Frame {
-					Compose.OrderedCollection {
-						from = Compose.cell(rows(6)),
-						key = idOf,
-						layout = layout,
-						status = status,
-						render = function(_, placement, key)
-							local state = Compose.cell(0)
-							states[key] = state
-							return world.runtime.constructors.Row {
-								Placement = function(use)
-									return use(placement)
-								end,
-								State = function(use)
-									return use(state)
-								end,
-							}
+			local dispose, root = mount {
+				count = 6,
+				layout = layout,
+				status = status,
+				render = function(_, placement, key)
+					local state = Compose.cell(0)
+					states[key] = state
+					return world.runtime.constructors.Row {
+						Placement = function(use)
+							return use(placement)
 						end,
-					},
-				}
-			end, world.root)
+						State = function(use)
+							return use(state)
+						end,
+					}
+				end,
+			}
 			local before = table.clone(world.host.childrenOf(root))
 			states.r4:set(7)
 			world.settle()
@@ -834,9 +735,13 @@ describe("OrderedCollection", function()
 			layout:set { kind = "grid", columns = 3, itemSize = 15, gap = 4, crossSize = 30, crossGap = 5 }
 			world.settle()
 			expect(world.host.childrenOf(root)):toEqual(before)
-			expect(world.host.counts().createNode):toBe(0)
-			expect(world.host.counts().destroyNode):toBe(0)
-			expect(world.host.propertyOf(before[4], "State")):toBe(7)
+			expect({
+				world.host.counts().createNode,
+				world.host.counts().destroyNode,
+				world.host.propertyOf(before[4], "State"),
+				status:peek().extent,
+				status:peek().rowCount,
+			}):toEqual { 0, 0, 7, 34, 2 }
 			expect(world.host.propertyOf(before[5], "Placement")):toEqual {
 				index = 5,
 				row = 2,
@@ -846,23 +751,17 @@ describe("OrderedCollection", function()
 				crossOffset = 35,
 				crossSize = 30,
 			}
-			expect(status:peek().extent):toBe(34)
-			expect(status:peek().rowCount):toBe(2)
 			dispose()
 			layout:set { itemSize = 100 }
 			world.settle()
-			expect(world.host.liveNodes()):toBe(1)
-			expect(status:peek().extent):toBe(34)
+			expect({ world.host.liveNodes(), status:peek().extent }):toEqual { 1, 34 }
 		end)
 
 		it(
 			"anchors the visible row rather than overscan and retains the requested window until acknowledged",
 			function()
-				local initialViewport: Compose.OrderedCollectionViewport = { offset = 23, size = 20 }
-				local viewport = Compose.cell(initialViewport)
-				local initialLayout: Compose.OrderedCollectionLayout = { kind = "grid", columns = 2, itemSize = 10 }
-				local layout = Compose.cell(initialLayout)
-				local status = Support.orderedStatus()
+				local viewport, status = view(23, 20), Support.orderedStatus()
+				local layout = layoutCell { kind = "grid", columns = 2, itemSize = 10 }
 				local controls: Compose.OrderedCollectionControls<string> = {}
 				local dispose, root = mount {
 					count = 40,
@@ -877,28 +776,25 @@ describe("OrderedCollection", function()
 				expect(world.host.propertyOf(anchor, "Id")):toBe "r5"
 				layout:set { kind = "grid", columns = 3, itemSize = 20, gap = 5 }
 				world.settle()
-				expect(status:peek().desiredOffset):toBe(28)
-				expect(status:peek().extent):toBe(345)
+				expect({ status:peek().desiredOffset, status:peek().extent, world.host.childrenOf(root)[5] }):toEqual {
+					28,
+					345,
+					anchor,
+				}
 				expect(idsOf(root)):toEqual { "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9" }
-				expect(world.host.childrenOf(root)[5]):toBe(anchor)
 				expect((Support.required(controls.offsetOf))(7, "start", 20)):toBe(50)
 				viewport:set { offset = 23, size = 20 }
 				world.settle()
-				expect(status:peek().desiredOffset):toBe(28)
-				expect(world.host.childrenOf(root)[5]):toBe(anchor)
+				expect({ status:peek().desiredOffset, world.host.childrenOf(root)[5] }):toEqual { 28, anchor }
 				viewport:set { offset = 28, size = 20 }
 				world.settle()
-				expect(status:peek().desiredOffset):toBeNil()
-				expect(world.host.childrenOf(root)[5]):toBe(anchor)
+				expect({ status:peek().desiredOffset, world.host.childrenOf(root)[5] }):toEqual { nil, anchor }
 				dispose()
 			end
 		)
 
 		it("tracks a layout body and combines successive reflows before scroll acknowledgement", function()
-			local size = Compose.cell(10)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 42, size = 20 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local size, viewport, status = Compose.cell(10), view(42, 20), Support.orderedStatus()
 			local dispose, root = mount {
 				count = 30,
 				mode = "windowed",
@@ -909,14 +805,11 @@ describe("OrderedCollection", function()
 				end,
 			}
 			local anchor = world.host.childrenOf(root)[1]
-			size:set(20)
-			world.settle()
-			expect(status:peek().desiredOffset):toBe(82)
-			expect(world.host.childrenOf(root)[1]):toBe(anchor)
-			size:set(30)
-			world.settle()
-			expect(status:peek().desiredOffset):toBe(122)
-			expect(world.host.childrenOf(root)[1]):toBe(anchor)
+			for _, step in { { 20, 82 }, { 30, 122 } } do
+				size:set(step[1])
+				world.settle()
+				expect({ status:peek().desiredOffset, world.host.childrenOf(root)[1] }):toEqual { step[2], anchor }
+			end
 			viewport:set { offset = 122, size = 20 }
 			world.settle()
 			expect(status:peek().desiredOffset):toBeNil()
@@ -924,11 +817,7 @@ describe("OrderedCollection", function()
 		end)
 
 		it("honors an explicit scroll in the same batch as a reflow", function()
-			local initialLayout: Compose.OrderedCollectionLayout = { itemSize = 10 }
-			local layout = Compose.cell(initialLayout)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 42, size = 20 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local layout, viewport, status = layoutCell { itemSize = 10 }, view(42, 20), Support.orderedStatus()
 			local dispose, root =
 				mount { count = 30, mode = "windowed", viewport = viewport, status = status, layout = layout }
 			world.batch(function()
@@ -942,11 +831,7 @@ describe("OrderedCollection", function()
 		end)
 
 		it("follows the end through reflow and clamps a shortened population", function()
-			local initialLayout: Compose.OrderedCollectionLayout = { itemSize = 10 }
-			local layout = Compose.cell(initialLayout)
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 80, size = 20 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local layout, viewport, status = layoutCell { itemSize = 10 }, view(80, 20), Support.orderedStatus()
 			local dispose, root, items = mount {
 				count = 10,
 				mode = "windowed",
@@ -957,8 +842,7 @@ describe("OrderedCollection", function()
 			}
 			layout:set { kind = "grid", columns = 2, itemSize = 30 }
 			world.settle()
-			expect(status:peek().desiredOffset):toBe(130)
-			expect(status:peek().following):toBe(true)
+			expect({ status:peek().desiredOffset, status:peek().following }):toEqual { 130, true }
 			expect(idsOf(root)):toEqual { "r9", "r10" }
 			viewport:set { offset = 130, size = 20 }
 			world.settle()
@@ -971,27 +855,21 @@ describe("OrderedCollection", function()
 		end)
 
 		it("reapplies measured sizes to new grid rows and restores the new estimate", function()
-			local initialLayout: Compose.OrderedCollectionLayout = { kind = "grid", columns = 2, itemSize = 10 }
-			local layout = Compose.cell(initialLayout)
-			local initialMeasured: { [string]: number } = { r1 = 40, r3 = 30 }
-			local measured = Compose.cell(initialMeasured)
-			local status = Support.orderedStatus()
+			local layout = layoutCell { kind = "grid", columns = 2, itemSize = 10 }
+			local measured, status = measuredCell { r1 = 40, r3 = 30 }, Support.orderedStatus()
 			local dispose = mount { count = 6, mode = "all", layout = layout, measured = measured, status = status }
 			expect(status:peek().extent):toBe(80)
 			layout:set { kind = "grid", columns = 3, itemSize = 20, gap = 5 }
 			world.settle()
-			expect(status:peek().extent):toBe(65)
-			expect(status:peek().measured):toBe(2)
+			expect({ status:peek().extent, status:peek().measured }):toEqual { 65, 2 }
 			measured:set {}
 			world.settle()
-			expect(status:peek().extent):toBe(45)
-			expect(status:peek().measured):toBe(0)
+			expect({ status:peek().extent, status:peek().measured }):toEqual { 45, 0 }
 			dispose()
 		end)
 
 		it("rejects invalid reactive layout output without losing mounted rows and recovers", function()
-			local initialLayout: Compose.OrderedCollectionLayout = { itemSize = 10 }
-			local layout = Compose.cell(initialLayout)
+			local layout = layoutCell { itemSize = 10 }
 			local dispose, root = mount { count = 3, mode = "all", layout = layout }
 			local before = table.clone(world.host.childrenOf(root))
 			expect(function()
@@ -1009,16 +887,9 @@ describe("OrderedCollection", function()
 
 	describe("measurement", function()
 		it("moves the retained range when a row turns out to be taller", function()
-			local viewport = Compose.cell<<Compose.OrderedCollectionViewport>> { offset = 0, size = 30 }
-			local measured = Compose.cell<<{ [string]: number }>> {}
-			local status = Support.orderedStatus()
-			local dispose, root = mount {
-				count = 50,
-				mode = "windowed",
-				viewport = viewport,
-				measured = measured,
-				status = status,
-			}
+			local viewport, measured, status = view(0, 30), measuredCell(), Support.orderedStatus()
+			local dispose, root =
+				mount { count = 50, mode = "windowed", viewport = viewport, measured = measured, status = status }
 			expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
 			expect(status:peek().measured):toBe(0)
 			measured:set { r1 = 25 }
@@ -1036,45 +907,28 @@ describe("OrderedCollection", function()
 		end)
 
 		it("drops measurements for keys that leave the population", function()
-			local initialMeasured: { [string]: number } = { r1 = 25 }
-			local measured = Compose.cell(initialMeasured)
-			local status = Support.orderedStatus()
-			local dispose, _, items = mount {
-				count = 2,
-				mode = "all",
-				measured = measured,
-				status = status,
-			}
+			local measured, status = measuredCell { r1 = 25 }, Support.orderedStatus()
+			local dispose, _, items = mount { count = 2, mode = "all", measured = measured, status = status }
 			expect(status:peek().measured):toBe(1)
-
 			items:set { { id = "r2", label = "row 2" } }
 			world.settle()
-
-			expect(status:peek().measured):toBe(0)
-			expect(status:peek().extent):toBe(10)
+			expect({ status:peek().measured, status:peek().extent }):toEqual { 0, 10 }
 			dispose()
 		end)
 	end)
 
 	describe("following the end", function()
 		it("asks to move to the end while the viewport is at it", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 70, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local viewport, status = view(70, 30), Support.orderedStatus()
 			local dispose, _, items =
 				mount { count = 10, mode = "windowed", viewport = viewport, follow = "end", status = status }
 			expect(status:peek().following):toBe(true)
-
-			local grown = rows(20)
-			items:set(grown)
+			items:set(rows(20))
 			world.settle()
-
-			expect(status:peek().following):toBe(true)
-			expect(status:peek().desiredOffset):toBe(170)
+			expect({ status:peek().following, status:peek().desiredOffset }):toEqual { true, 170 }
 			viewport:set { offset = 10, size = 30 }
 			world.settle()
-			expect(status:peek().following):toBe(false)
-			expect(status:peek().desiredOffset):toBeNil()
+			expect({ status:peek().following, status:peek().desiredOffset }):toEqual { false, nil }
 			viewport:set { offset = 170, size = 30 }
 			world.settle()
 			expect(status:peek().following):toBe(true)
@@ -1084,22 +938,16 @@ describe("OrderedCollection", function()
 
 	describe("holding position", function()
 		it("asks to shift the view by exactly what was inserted above it", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 40, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local viewport, status = view(40, 30), Support.orderedStatus()
 			local dispose, _, items = mount { count = 20, mode = "windowed", viewport = viewport, status = status }
 			expect(status:peek().first):toBe(5)
-
-			local older: { Row } = {}
-			for index = 1, 5 do
-				older[index] = { id = "older" .. index, label = "older" }
-			end
 			local combined: { Row } = {}
-			table.move(older, 1, 5, 1, combined)
+			for index = 1, 5 do
+				combined[index] = { id = "older" .. index, label = "older" }
+			end
 			table.move(rows(20), 1, 20, 6, combined)
 			items:set(combined)
 			world.settle()
-
 			expect(status:peek().desiredOffset):toBe(90)
 			dispose()
 		end)
@@ -1107,70 +955,63 @@ describe("OrderedCollection", function()
 
 	describe("status and controls", function()
 		it("publishes the retained range and the full extent", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
 			local status = Support.orderedStatus()
-			local dispose = mount { count = 50, mode = "windowed", viewport = viewport, status = status }
+			local dispose = mount { count = 50, mode = "windowed", viewport = view(0, 30), status = status }
 			local published = status:peek()
-			expect(published.total):toBe(50)
-			expect(published.retained):toBe(3)
-			expect(published.first):toBe(1)
-			expect(published.last):toBe(3)
-			expect(published.extent):toBe(500)
-			expect(published.mode):toBe "windowed"
+			expect({
+				published.total,
+				published.retained,
+				published.first,
+				published.last,
+				published.extent,
+				published.mode,
+			}):toEqual { 50, 3, 1, 3, 500, "windowed" }
 			dispose()
 		end)
 
 		it("answers no index for any key before the first layout", function()
 			local controls: Compose.OrderedCollectionControls<string> = {}
-			local items = Compose.cell(rows(3))
 			local before: { number? } = {}
 			local dispose = world.runtime.mount(function()
+				local layout: Compose.OrderedCollectionLayout = { itemSize = 10 }
 				local collection = Compose.OrderedCollection {
-					from = items,
+					from = Compose.cell(rows(3)),
 					key = idOf,
 					mode = "all",
-					layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-						return value
-					end) { itemSize = 10 },
+					layout = layout,
 					controls = controls,
 					render = function()
 						return world.create "Row" {}
 					end,
 				}
-				local indexOfKey = controls.indexOfKey
-				if indexOfKey ~= nil then
-					table.insert(before, indexOfKey "r1")
+				if controls.indexOfKey ~= nil then
+					table.insert(before, controls.indexOfKey "r1")
 				end
 				return world.create "Frame" { collection }
 			end, world.root)
-			expect(before[1]):toBeNil()
-			local indexOfKey = Support.required(controls.indexOfKey)
-			expect(indexOfKey "r1"):toBe(1)
+			expect({ before[1], (Support.required(controls.indexOfKey)) "r1" }):toEqual { nil, 1 }
 			dispose()
 		end)
 
 		it("computes the offset that brings an item to each alignment", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
 			local controls: Compose.OrderedCollectionControls<string> = {}
-			local dispose = mount { count = 50, mode = "windowed", viewport = viewport, controls = controls }
-			local offsetOf = Support.required(controls.offsetOf)
-			expect(offsetOf(11, "start", 30)):toBe(100)
-			expect(offsetOf(11, "end", 30)):toBe(80)
-			expect(offsetOf(11, "center", 30)):toBe(90)
-			expect(offsetOf(50, "start", 30)):toBe(470)
-			local indexOfKey = Support.required(controls.indexOfKey)
-			expect(indexOfKey "r11"):toBe(11)
-			expect(indexOfKey "nope"):toBeNil()
+			local dispose = mount { count = 50, mode = "windowed", viewport = view(0, 30), controls = controls }
+			local offsetOf, indexOfKey = Support.required(controls.offsetOf), Support.required(controls.indexOfKey)
+			expect({
+				offsetOf(11, "start", 30),
+				offsetOf(11, "end", 30),
+				offsetOf(11, "center", 30),
+				offsetOf(50, "start", 30),
+				indexOfKey "r11",
+				indexOfKey "nope",
+			}):toEqual { 100, 80, 90, 470, 11, nil }
 			dispose()
 		end)
 	end)
 
 	describe("scrolling inside one window", function()
 		it("hands back the same placement for a row the window keeps", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 100 }
-			local viewport = Compose.cell(initialViewport)
+			local viewport = view(0, 100)
 			local controls: Compose.OrderedCollectionControls<string> = {}
 			local dispose = mount { count = 10000, mode = "windowed", viewport = viewport, controls = controls }
 			local placementOf = Support.required(controls.placementOf)
@@ -1185,8 +1026,7 @@ describe("OrderedCollection", function()
 		end)
 
 		it("touches the host no further once the retained range settles", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 100 }
-			local viewport = Compose.cell(initialViewport)
+			local viewport = view(0, 100)
 			local dispose = mount { count = 10000, mode = "windowed", viewport = viewport }
 			viewport:set { offset = 1, size = 100 }
 			world.settle()
@@ -1195,20 +1035,20 @@ describe("OrderedCollection", function()
 				viewport:set { offset = offset, size = 100 }
 				world.settle()
 			end
-			local counts = world.host.counts()
-			expect(counts.createNode):toBe(0)
-			expect(counts.destroyNode):toBe(0)
-			expect(counts.setProperty):toBe(0)
-			expect(counts.insertChild):toBe(0)
-			expect(counts.moveChild):toBe(0)
-			expect(counts.removeChild):toBe(0)
+			local c = world.host.counts()
+			expect({ c.createNode, c.destroyNode, c.setProperty, c.insertChild, c.moveChild, c.removeChild }):toEqual {
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+			}
 			dispose()
 		end)
 
 		it("leaves the status alone while every published field stays the same", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 100 }
-			local viewport = Compose.cell(initialViewport)
-			local status = Support.orderedStatus()
+			local viewport, status = view(0, 100), Support.orderedStatus()
 			local dispose = mount { count = 10000, mode = "windowed", viewport = viewport, status = status }
 			viewport:set { offset = 1, size = 100 }
 			world.settle()
@@ -1226,17 +1066,13 @@ describe("OrderedCollection", function()
 			expect(writes):toBe(1)
 			viewport:set { offset = 40, size = 100 }
 			world.settle()
-			expect(writes):toBe(2)
-			expect(status:peek().first):toBe(5)
+			expect({ writes, status:peek().first }):toEqual { 2, 5 }
 			Compose.owner.dispose(owner)
 			dispose()
 		end)
 
 		it("drops the cached placements when a measurement moves a later row", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 100 }
-			local viewport = Compose.cell(initialViewport)
-			local initialMeasured: { [string]: number } = {}
-			local measured = Compose.cell(initialMeasured)
+			local viewport, measured = view(0, 100), measuredCell()
 			local controls: Compose.OrderedCollectionControls<string> = {}
 			local dispose = mount {
 				count = 10000,
@@ -1257,33 +1093,22 @@ describe("OrderedCollection", function()
 		end)
 
 		it("re-reads a list a body hands back after changing it in place", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 100 }
-			local viewport = Compose.cell(initialViewport)
-			local list = rows(40)
-			local revision = Compose.cell(0)
-			local dispose, root = world.runtime.mount(function()
-				return world.create "Frame" {
-					Compose.OrderedCollection {
-						from = function(use)
-							use(revision)
-							return list
+			local list, revision = rows(40), Compose.cell(0)
+			local dispose, root = mount {
+				mode = "windowed",
+				viewport = view(0, 100),
+				from = function(use)
+					use(revision)
+					return list
+				end,
+				render = function(value)
+					return world.create "Row" {
+						Id = function(use)
+							return use(value).id
 						end,
-						key = idOf,
-						mode = "windowed",
-						viewport = viewport,
-						layout = (function(value: Compose.OrderedCollectionLayout): Compose.OrderedCollectionLayout
-							return value
-						end) { itemSize = 10 },
-						render = function(value)
-							return world.create "Row" {
-								Id = function(use)
-									return use(value).id
-								end,
-							}
-						end,
-					},
-				}
-			end, world.root)
+					}
+				end,
+			}
 			expect(idsOf(root)[1]):toBe "r1"
 			list[1] = { id = "moved", label = "row 1" }
 			revision:set(1)
@@ -1295,9 +1120,7 @@ describe("OrderedCollection", function()
 
 	describe("lifetime", function()
 		it("returns every node after a long scroll, not only the last window", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
-			local before = world.host.liveNodes()
+			local viewport, before = view(0, 30), world.host.liveNodes()
 			local dispose = mount { count = 500, mode = "windowed", viewport = viewport }
 			for offset = 0, 400, 10 do
 				viewport:set { offset = offset, size = 30 }
@@ -1308,12 +1131,10 @@ describe("OrderedCollection", function()
 		end)
 
 		it("unwinds completely when a row fails to build", function()
-			local initialViewport: Compose.OrderedCollectionViewport = { offset = 0, size = 30 }
-			local viewport = Compose.cell(initialViewport)
 			local before = world.host.liveNodes()
 			world.host.failNext("createNode", 1)
 			expect(function()
-				mount { count = 50, mode = "windowed", viewport = viewport }
+				mount { count = 50, mode = "windowed", viewport = view(0, 30) }
 			end):toThrow()
 			world.host.clearFailures()
 			expect(world.host.liveNodes()):toBe(before)
@@ -1321,37 +1142,31 @@ describe("OrderedCollection", function()
 	end)
 
 	describe("arguments", function()
-		it("names an option it does not have", function()
-			expect(function()
-				world.runtime.mount(function()
-					return world.create "Frame" {
-						Compose.OrderedCollection {
-							from = Compose.cell(rows(3)),
-							renderer = function() end,
-							render = function()
-								return world.create "Row" {}
-							end,
-						},
-					}
-				end, world.root)
-			end):toThrow "structure/unknown-option"
-		end)
-
-		it("names a layout option it does not have", function()
-			expect(function()
-				world.runtime.mount(function()
-					return world.create "Frame" {
-						Support.invoke(Compose.OrderedCollection, {
-							from = Compose.cell(rows(3)),
-							layout = { rowHeight = 10 },
-							render = function()
-								return world.create "Row" {}
-							end,
-						}),
-					}
-				end, world.root)
-			end):toThrow "structure/unknown-option"
-		end)
+		for _, case in
+			{
+				{
+					name = "names an option it does not have",
+					options = { renderer = function() end },
+				},
+				{
+					name = "names a layout option it does not have",
+					options = { layout = { rowHeight = 10 } },
+				},
+			}
+		do
+			it(case.name, function()
+				local options: { [string]: unknown } = table.clone(case.options)
+				options.from = Compose.cell(rows(3))
+				options.render = function()
+					return world.create "Row" {}
+				end
+				expect(function()
+					world.runtime.mount(function()
+						return world.create "Frame" { Support.invoke(Compose.OrderedCollection, options) }
+					end, world.root)
+				end):toThrow "structure/unknown-option"
+			end)
+		end
 	end)
 end)
 

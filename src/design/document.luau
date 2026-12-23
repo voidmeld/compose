@@ -22,28 +22,32 @@ local function copies(): Copies
 	copiesModule = loaded
 	return loaded
 end
-local function copyLiteral(value: Literal): Literal
-	return copies().literal(value)
+
+local document = {
+	copy = function(value: Document): Document
+		return copies().document(value)
+	end,
+	copyNode = function(node: Node): Node
+		return copies().node(node)
+	end,
+}
+
+local function findById<T>(items: { T }?, id: string, keyOf: (T) -> string): T?
+	if items then
+		for _, item in items do
+			if keyOf(item) == id then
+				return item
+			end
+		end
+	end
+	return nil
 end
-local function copyValue(value: Value): Value
-	return copies().value(value)
+
+local function fieldById(fields: { Types.ItemField }?, id: string): Types.ItemField?
+	return findById(fields, id, function(item: Types.ItemField): string
+		return item.id
+	end)
 end
-local function copyNode(node: Node): Node
-	return copies().node(node)
-end
-local function copyContract(contract: Types.Contract): Types.Contract
-	return copies().contract(contract)
-end
-local function copyState(state: { Types.State }?): { Types.State }?
-	return copies().state(state)
-end
-local function copySequences(sequences: { Types.Sequence }?): { Types.Sequence }?
-	return copies().sequences(sequences)
-end
-local function copyDocument(value: Document): Document
-	return copies().document(value)
-end
-local document = { copy = copyDocument, copyNode = copyNode }
 
 local function plain(value: Literal, depth: number): boolean
 	if type(value) == "string" then
@@ -66,22 +70,29 @@ local function plain(value: Literal, depth: number): boolean
 end
 
 local function inputOf(value: Document, id: string): Types.Input?
-	for _, input in value.contract.inputs do
-		if input.id == id then
-			return input
-		end
-	end
-	return nil
+	return findById(value.contract.inputs, id, function(item: Types.Input): string
+		return item.id
+	end)
 end
 document.input = inputOf
 
-local function hasOutput(value: Document, id: string): boolean
-	for _, output in value.contract.outputs do
-		if output.id == id then
-			return true
-		end
-	end
-	return false
+local function outputOf(value: Document, id: string): Types.Output?
+	return findById(value.contract.outputs, id, function(item: Types.Output): string
+		return item.id
+	end)
+end
+
+local function stateOf(value: Document, id: string): Types.State?
+	return findById(value.state, id, function(item: Types.State): string
+		return item.id
+	end)
+end
+document.stateOf = stateOf
+
+local function sequenceOf(value: Document, id: string): Types.Sequence?
+	return findById(value.sequences, id, function(item: Types.Sequence): string
+		return item.id
+	end)
 end
 
 local function present(value: Value): number
@@ -110,6 +121,15 @@ local function checkTypeName(name: string?)
 	end
 end
 
+local function checkUniqueOptions(options: { string }, message: string): { [string]: true }
+	local seen: { [string]: true } = {}
+	for _, option in options do
+		assert(#option > 0 and not seen[option], message)
+		seen[option] = true
+	end
+	return seen
+end
+
 local function checkFields(fields: { Types.ItemField }?)
 	if fields == nil then
 		return
@@ -122,11 +142,7 @@ local function checkFields(fields: { Types.ItemField }?)
 				field.type == "string" and field.luauType == nil and #field.options >= 2,
 				"Item options need a text enum"
 			)
-			local seen: { [string]: true } = {}
-			for _, option in field.options do
-				assert(#option > 0 and not seen[option], "Item options must be unique nonempty text")
-				seen[option] = true
-			end
+			checkUniqueOptions(field.options, "Item options must be unique nonempty text")
 		end
 		checkFields(field.fields)
 	end
@@ -146,11 +162,7 @@ local function checkContract(contract: Types.Contract)
 				input.kind == "value" and input.type == "string" and #options >= 2,
 				`Input {input.id} options need a static text enum`
 			)
-			local choices: { [string]: true } = {}
-			for _, option in options do
-				assert(#option > 0 and not choices[option], `Input {input.id} options must be unique nonempty text`)
-				choices[option] = true
-			end
+			local choices = checkUniqueOptions(options, `Input {input.id} options must be unique nonempty text`)
 			assert(
 				input.preview == nil or (type(input.preview) == "string" and choices[input.preview] == true),
 				`Input {input.id} preview must be an option`
@@ -193,37 +205,9 @@ local function listOf(value: Document, from: string, collection: Types.Input?): 
 	if qualifier ~= nil and (collection == nil or qualifier ~= collection.id) then
 		return nil
 	end
-	if fields ~= nil then
-		for _, field in fields do
-			if field.id == (selected or from) and field.type == "list" then
-				return { id = field.id, kind = "readable", type = "list", fields = field.fields }
-			end
-		end
-	end
-	return nil
-end
-
-local function stateOf(value: Document, id: string): Types.State?
-	local state = value.state
-	if state then
-		for _, entry in state do
-			if entry.id == id then
-				return entry
-			end
-		end
-	end
-	return nil
-end
-document.stateOf = stateOf
-
-local function sequenceOf(value: Document, id: string): Types.Sequence?
-	local sequences = value.sequences
-	if sequences then
-		for _, sequence in sequences do
-			if sequence.id == id then
-				return sequence
-			end
-		end
+	local field = fieldById(fields, selected or from)
+	if field ~= nil and field.type == "list" then
+		return { id = field.id, kind = "readable", type = "list", fields = field.fields }
 	end
 	return nil
 end
@@ -249,7 +233,10 @@ local function checkOutputs(value: Document, current: Literal, key: string, coll
 	end
 	local output = current["$output"]
 	if output ~= nil then
-		assert(type(output) == "string" and hasOutput(value, output), `{key} calls unknown output {tostring(output)}`)
+		assert(
+			type(output) == "string" and outputOf(value, output) ~= nil,
+			`{key} calls unknown output {tostring(output)}`
+		)
 		assert(current["$row"] == nil or collection ~= nil, `{key} passes a row outside a collection`)
 		return
 	end
@@ -314,7 +301,6 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 		)
 		return
 	end
-	local holdsContent = field.type == "content"
 	if
 		current ~= nil
 		and type(current) == "table"
@@ -328,7 +314,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 		)
 		return
 	end
-	if current ~= nil and holdsContent then
+	if current ~= nil and field.type == "content" then
 		assert(
 			type(current) == "table" and type(current["$template"]) == "string",
 			`{key} holds a slot input or a content node`
@@ -343,9 +329,8 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 			return
 		end
 		if field.type == "choice" then
-			local options = field.options or {}
 			assert(
-				type(current) == "string" and table.find(options, current) ~= nil,
+				type(current) == "string" and table.find(field.options or {}, current) ~= nil,
 				`{key} must be one of its options`
 			)
 		elseif field.type == "number" then
@@ -416,13 +401,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 			local fields = declared.fields
 			for index, segment in path do
 				assert(string.match(segment, "^[%a_][%w_]*$") ~= nil, `{key} input path needs field identifiers`)
-				local selected: Types.ItemField? = nil
-				for _, candidate in fields or {} do
-					if candidate.id == segment then
-						selected = candidate
-						break
-					end
-				end
+				local selected = fieldById(fields, segment)
 				if fields ~= nil then
 					assert(selected ~= nil, `{key} reads unknown record field {segment}`)
 				end
@@ -434,32 +413,21 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 		end
 	elseif item then
 		local list = assert(collection, `{key} reads an item outside a collection template`)
-		local fields = list.fields
-		if fields then
-			local found = false
-			for _, entry in fields do
-				found = found or entry.id == item
-			end
-			assert(found, `{key} reads unknown item field {item}`)
+		if list.fields then
+			assert(fieldById(list.fields, item) ~= nil, `{key} reads unknown item field {item}`)
 		end
 	elseif output then
 		assert(field.type == "event", `{key} cannot call an output`)
-		assert(hasOutput(value, output), `{key} calls unknown output {output}`)
+		local declared = assert(outputOf(value, output), `{key} calls unknown output {output}`)
 		local arguments = property.arguments
 		if arguments then
 			assert(
 				property.args == nil and property.fields == nil,
 				`{key} cannot mix action arguments with args or fields`
 			)
-			local declared: Types.Output? = nil
-			for _, candidate in value.contract.outputs do
-				if candidate.id == output then
-					declared = candidate
-				end
-			end
-			local signature = assert(assert(declared).args, `{key} action arguments need typed output args`)
+			local signature = assert(declared.args, `{key} action arguments need typed output args`)
 			assert(
-				assert(declared).row == nil and #signature == #arguments,
+				declared.row == nil and #signature == #arguments,
 				`{key} action arguments must match the output arity`
 			)
 			local events: { [number]: Types.InputType } = {}
@@ -468,12 +436,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 				local expected = signature[index]
 				if argument.item then
 					local list = assert(collection, `{key} passes item fields outside a collection template`)
-					local selected: Types.ItemField? = nil
-					for _, candidate in list.fields or {} do
-						if candidate.id == argument.item then
-							selected = candidate
-						end
-					end
+					local selected = fieldById(list.fields, argument.item)
 					assert(
 						selected and selected.type == expected,
 						`{key} item argument {argument.item} must match output type {expected}`
@@ -496,23 +459,15 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 				assert(events[index] ~= nil, `{key} event arguments need positive contiguous positions`)
 			end
 		end
-		local args = property.args
-		if args then
-			for _, argument in args do
-				assert(plain(argument, 0), `{key} output arguments must be plain data`)
-			end
+		for _, argument in property.args or {} do
+			assert(plain(argument, 0), `{key} output arguments must be plain data`)
 		end
 		local passed = property.fields
 		if passed then
 			local list = assert(collection, `{key} passes item fields outside a collection template`)
-			local declared = list.fields
-			if declared then
+			if list.fields then
 				for _, name in passed do
-					local found = false
-					for _, entry in declared do
-						found = found or entry.id == name
-					end
-					assert(found, `{key} passes unknown item field {name}`)
+					assert(fieldById(list.fields, name) ~= nil, `{key} passes unknown item field {name}`)
 				end
 			end
 		end
@@ -527,15 +482,12 @@ function document.validate(value: Document, library: Library): Document
 	assert(#value.name > 0 and #value.name <= 120, "A design needs a name")
 	assert(value.nextId % 1 == 0 and value.nextId >= 1, "Invalid next node id")
 	checkContract(value.contract)
-	local state = value.state
-	if state then
-		for _, entry in state do
-			assert(string.match(entry.id, IDENTIFIER) ~= nil, "State ids are lower camel case")
-			assert(inputOf(value, entry.id) == nil and not hasOutput(value, entry.id), `Duplicate id {entry.id}`)
-			assert(stateOf(value, entry.id) == entry, `Duplicate state id {entry.id}`)
-			assert(entry.type ~= "slot" and entry.type ~= "node", `State {entry.id} cannot be a slot or a node`)
-			assert(plain(entry.initial, 0), `State {entry.id} starts with plain data`)
-		end
+	for _, entry in value.state or {} do
+		assert(string.match(entry.id, IDENTIFIER) ~= nil, "State ids are lower camel case")
+		assert(inputOf(value, entry.id) == nil and outputOf(value, entry.id) == nil, `Duplicate id {entry.id}`)
+		assert(stateOf(value, entry.id) == entry, `Duplicate state id {entry.id}`)
+		assert(entry.type ~= "slot" and entry.type ~= "node", `State {entry.id} cannot be a slot or a node`)
+		assert(plain(entry.initial, 0), `State {entry.id} starts with plain data`)
 	end
 	local sequences = value.sequences
 	if sequences then
@@ -544,7 +496,7 @@ function document.validate(value: Document, library: Library): Document
 			local id = sequence.id
 			assert(string.match(id, IDENTIFIER) ~= nil, "Sequence ids are lower camel case")
 			assert(
-				inputOf(value, id) == nil and not hasOutput(value, id) and stateOf(value, id) == nil,
+				inputOf(value, id) == nil and outputOf(value, id) == nil and stateOf(value, id) == nil,
 				`Duplicate id {id}`
 			)
 			assert(sequenceOf(value, id) == sequence, `Duplicate sequence id {id}`)
@@ -562,7 +514,7 @@ function document.validate(value: Document, library: Library): Document
 				local to = step.to
 				assert(to == nil or plain(to, 0), `Sequence {id} moves state to plain data`)
 				local output = step.output
-				assert(output == nil or hasOutput(value, output), `Sequence {id} calls unknown output {output}`)
+				assert(output == nil or outputOf(value, output) ~= nil, `Sequence {id} calls unknown output {output}`)
 			end
 		end
 	end
@@ -642,11 +594,10 @@ function document.validate(value: Document, library: Library): Document
 			if binding.input then
 				local input = assert(inputOf(value, binding.input))
 				typed, luauType = input.type, input.luauType
-			else
-				for _, field in assert(collection).fields or {} do
-					if field.id == binding.item then
-						typed, luauType = field.type, field.luauType
-					end
+			elseif binding.item then
+				local field = fieldById(assert(collection).fields, binding.item)
+				if field then
+					typed, luauType = field.type, field.luauType
 				end
 			end
 			assert(
@@ -657,13 +608,11 @@ function document.validate(value: Document, library: Library): Document
 		local nameField = node.nameField
 		if nameField ~= nil then
 			local list = assert(collection, `{node.name} takes its name from an item outside a collection template`)
-			local declared = list.fields
-			if declared then
-				local found = false
-				for _, entry in declared do
-					found = found or entry.id == nameField
-				end
-				assert(found, `{node.name} takes its name from unknown item field {nameField}`)
+			if list.fields then
+				assert(
+					fieldById(list.fields, nameField) ~= nil,
+					`{node.name} takes its name from unknown item field {nameField}`
+				)
 			end
 		end
 		local nameInput = node.nameInput
@@ -684,12 +633,10 @@ function document.validate(value: Document, library: Library): Document
 			local held = stateOf(value, condition)
 			local typed = if declared then declared.type elseif held then held.type else nil
 			local options = if declared then declared.options else nil
-			local itemFields = if collection then collection.fields else nil
-			if typed == nil and itemFields ~= nil then
-				for _, field in itemFields do
-					if field.id == condition then
-						typed, options = field.type, field.options
-					end
+			if typed == nil and collection then
+				local field = fieldById(collection.fields, condition)
+				if field then
+					typed, options = field.type, field.options
 				end
 			end
 			local chosen = node.whenIs
@@ -737,16 +684,12 @@ function document.validate(value: Document, library: Library): Document
 			if literal ~= nil then
 				cellsOf(literal, cells)
 			end
-			local target = property.node
-			if target ~= nil then
-				references[target] = key
+			if property.node ~= nil then
+				references[property.node] = key
 			end
-			local candidates = property.nodes
-			if candidates then
-				for _, candidate in candidates do
-					references[candidate] = key
-					table.insert(liveCandidates, candidate)
-				end
+			for _, candidate in property.nodes or {} do
+				references[candidate] = key
+				table.insert(liveCandidates, candidate)
 			end
 		end
 		local nested = collection
@@ -759,6 +702,12 @@ function document.validate(value: Document, library: Library): Document
 			if not cells[child.id] then
 				ordinary += 1
 			end
+		end
+		local function checkBindList(bind: Types.Bind): Types.Input
+			local list = assert(listOf(value, bind.from, collection), `{node.kind} binds unknown input {bind.from}`)
+			assert(list.type == "list", `{node.kind} binds {bind.from}, which is not a list`)
+			assert(#bind.key > 0, `{node.kind} needs an item key`)
+			return list
 		end
 		if kind.children == "none" then
 			assert(ordinary == 0 and node.bind == nil, `{node.kind} holds no children`)
@@ -773,59 +722,47 @@ function document.validate(value: Document, library: Library): Document
 				`{node.kind} holds one row template`
 			)
 			if bind then
-				local list = assert(listOf(value, bind.from, collection), `{node.kind} binds unknown input {bind.from}`)
-				assert(list.type == "list", `{node.kind} binds {bind.from}, which is not a list`)
+				local list = checkBindList(bind)
 				assert(
 					not kind.staticRows
 						or list.kind == "value"
 						or (inputOf(value, bind.from) == nil and collection ~= nil and collection.kind == "value"),
 					`{node.kind} repeats value lists`
 				)
-				assert(#bind.key > 0, `{node.kind} needs an item key`)
-				local row = bind.row
-				if row ~= nil then
-					assert(children[row], `{node.kind} repeats unknown row {row}`)
-					rowCollection = list
-					rowId = row
+				if bind.row ~= nil then
+					assert(children[bind.row], `{node.kind} repeats unknown row {bind.row}`)
+					rowCollection, rowId = list, bind.row
 				else
 					nested = list
 				end
+			elseif kind.iteration then
+				local generated: Types.Input =
+					{ id = node.id, kind = "value", type = "list", fields = kind.iteration.fields }
+				nested = generated
+				for _, property in node.props do
+					local input = if property.input then inputOf(value, property.input) else nil
+					assert(input == nil or input.kind == "value", `{node.kind} geometry inputs are values`)
+				end
 			else
-				local iteration = kind.iteration
-				if iteration then
-					local generated: Types.Input =
-						{ id = node.id, kind = "value", type = "list", fields = iteration.fields }
-					nested = generated
-					for _, property in node.props do
-						local input = if property.input then inputOf(value, property.input) else nil
-						assert(input == nil or input.kind == "value", `{node.kind} geometry inputs are values`)
-					end
-				else
-					assert(#node.children == 0, `{node.kind} needs a list input for its template`)
-				end
+				assert(#node.children == 0, `{node.kind} needs a list input for its template`)
 			end
-		else
+		elseif node.bind then
 			local bind = node.bind
-			if bind then
-				assert(library.keyed ~= nil, `{library.name} cannot repeat children`)
-				local list = assert(listOf(value, bind.from, collection), `{node.kind} binds unknown input {bind.from}`)
-				assert(list.type == "list", `{node.kind} binds {bind.from}, which is not a list`)
-				assert(#bind.key > 0, `{node.kind} needs an item key`)
-				local row = bind.row
-				if row == nil then
-					assert(ordinary == 1, `{node.kind} repeats exactly one row template`)
-				else
-					assert(children[row], `{node.kind} repeats unknown row {row}`)
-				end
-				rowCollection = list
-				local first: string? = nil
-				for _, child in node.children do
-					if first == nil and not cells[child.id] then
-						first = child.id
-					end
-				end
-				rowId = row or first
+			assert(library.keyed ~= nil, `{library.name} cannot repeat children`)
+			local list = checkBindList(bind)
+			if bind.row == nil then
+				assert(ordinary == 1, `{node.kind} repeats exactly one row template`)
+			else
+				assert(children[bind.row], `{node.kind} repeats unknown row {bind.row}`)
 			end
+			rowCollection = list
+			local first: string? = nil
+			for _, child in node.children do
+				if first == nil and not cells[child.id] then
+					first = child.id
+				end
+			end
+			rowId = bind.row or first
 		end
 		for id in cells do
 			assert(children[id], `{node.name} renders unknown cell {id}`)
@@ -860,13 +797,11 @@ function document.validate(value: Document, library: Library): Document
 		if variant then
 			assert(rowRoot == true, "Row variants belong to the root of a row template")
 			local list = assert(collection, "Row variants need a collection item")
-			local options: { string }? = nil
-			for _, field in list.fields or {} do
-				if field.id == variant.item and field.type == "string" then
-					options = field.options
-				end
-			end
-			local choices = assert(options, "Row variants need a declared text enum field")
+			local field = fieldById(list.fields, variant.item)
+			local choices = assert(
+				if field and field.type == "string" then field.options else nil,
+				"Row variants need a declared text enum field"
+			)
 			assert(#variant.cases > 0 and #variant.cases < #choices, "Row variants keep a default enum option")
 			local selected: { [string]: true } = {}
 			for _, case in variant.cases do
@@ -933,37 +868,51 @@ function document.validate(value: Document, library: Library): Document
 			end
 			assert(shared == 1, "Root variants without children share one unconditional content node")
 		end
-		local copy = copyDocument(value)
+		local copy = copies().document(value)
 		local copied = assert(copy.rootVariant)
 		copy.rootVariant = nil
-		copy.root.kind = variant.kind
-		copy.root.props = copied.props
-		copy.root.children = copied.children or copy.root.children
+		copy.root.kind, copy.root.props, copy.root.children =
+			variant.kind, copied.props, copied.children or copy.root.children
 		document.validate(copy, library)
 	end
 	return value
 end
 
-function document.setRootVariant(value: Document, library: Library, variant: Types.RootVariant?): Document
-	local copy = copyDocument(value)
-	copy.rootVariant = variant
-	return document.validate(copyDocument(copy), library)
+local function updateDoc(value: Document, library: Library, mutate: (Document) -> ()): Document
+	local copy = copies().document(value)
+	mutate(copy)
+	return document.validate(copy, library)
 end
 
-function document.setRowVariant(value: Document, library: Library, id: string, variant: Types.RowVariant?): Document
-	local copy = copyDocument(value)
-	local node = assert(document.find(copy.root, id), "Choose a row node")
-	node.rowVariant = variant
-	return document.validate(copyDocument(copy), library)
+local function updateNode(
+	value: Document,
+	library: Library,
+	id: string,
+	mutate: (Node, Document) -> (),
+	missing: string?
+): Document
+	return updateDoc(value, library, function(copy: Document)
+		mutate(assert(document.find(copy.root, id), missing or "Choose a node"), copy)
+	end)
+end
+
+local function insertAt(list: { Node }, node: Node, at: number?)
+	table.insert(list, math.clamp(at or #list + 1, 1, #list + 1), node)
+end
+
+local function renumberClone(nextValue: Document, source: Node): Node
+	local twin = copies().node(source)
+	for _, row in document.nodes(twin) do
+		row.node.id = `n{nextValue.nextId}`
+		nextValue.nextId += 1
+	end
+	return twin
 end
 
 local function defaults(kind: Types.Kind): { [string]: Value }
 	local props: { [string]: Value } = {}
-	local source = kind.defaults
-	if source then
-		for key, item in source do
-			props[key] = { literal = copyLiteral(item) }
-		end
+	for key, item in kind.defaults or {} do
+		props[key] = { literal = copies().literal(item) }
 	end
 	return props
 end
@@ -984,28 +933,30 @@ function document.find(root: Node, id: string): (Node?, Node?, number?)
 	if root.id == id then
 		return root, nil, nil
 	end
-	for index, child in root.children do
-		if child.id == id then
-			return child, root, index
+	local function search(parent: Node, children: { Node }): (Node?, Node?, number?)
+		for index, child in children do
+			if child.id == id then
+				return child, parent, index
+			end
+			local found, holder, at = document.find(child, id)
+			if found then
+				return found, holder, at
+			end
 		end
-		local found, parent, at = document.find(child, id)
-		if found then
-			return found, parent, at
-		end
+		return nil, nil, nil
+	end
+	local found, parent, at = search(root, root.children)
+	if found then
+		return found, parent, at
 	end
 	if root.rowVariant then
 		for _, case in root.rowVariant.cases do
 			local wrapper = table.clone(root)
 			wrapper.rowVariant = nil
 			wrapper.children = case.children
-			for index, child in case.children do
-				if child.id == id then
-					return child, wrapper, index
-				end
-				local found, parent, at = document.find(child, id)
-				if found then
-					return found, parent, at
-				end
+			found, parent, at = search(wrapper, case.children)
+			if found then
+				return found, parent, at
 			end
 		end
 	end
@@ -1033,11 +984,23 @@ function document.nodes(root: Node): { Row }
 	return rows
 end
 
+function document.setRootVariant(value: Document, library: Library, variant: Types.RootVariant?): Document
+	local copy = copies().document(value)
+	copy.rootVariant = variant
+	return document.validate(copies().document(copy), library)
+end
+
+function document.setRowVariant(value: Document, library: Library, id: string, variant: Types.RowVariant?): Document
+	local copy = copies().document(value)
+	local node = assert(document.find(copy.root, id), "Choose a row node")
+	node.rowVariant = variant
+	return document.validate(copies().document(copy), library)
+end
+
 function document.nameFrom(value: Document, library: Library, id: string, field: string?): Document
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	node.nameField = field
-	return document.validate(nextValue, library)
+	return updateNode(value, library, id, function(node: Node)
+		node.nameField = field
+	end)
 end
 
 function document.insert(
@@ -1047,7 +1010,7 @@ function document.insert(
 	kindName: string,
 	at: number?
 ): (Document, string)
-	local nextValue = copyDocument(value)
+	local nextValue = copies().document(value)
 	local parent = assert(document.find(nextValue.root, parentId), "Choose a container")
 	local container = assert(library.kinds[parent.kind])
 	assert(
@@ -1067,17 +1030,11 @@ function document.insert(
 			children = {},
 		}
 		nextValue.nextId += 1
-		local literals = seed.props
-		if literals then
-			for key, item in literals do
-				created.props[key] = { literal = copyLiteral(item) }
-			end
+		for key, item in seed.props or {} do
+			created.props[key] = { literal = copies().literal(item) }
 		end
-		local nested: { Types.Seed }? = seed.children or kind.seeds
-		if nested then
-			for _, child in nested do
-				table.insert(created.children, create(child))
-			end
+		for _, child in seed.children or kind.seeds or {} do
+			table.insert(created.children, create(child))
 		end
 		return created
 	end
@@ -1085,7 +1042,7 @@ function document.insert(
 	if container.children == "slot" and container.slot then
 		parent.props[container.slot] = nil
 	end
-	table.insert(parent.children, math.clamp(at or #parent.children + 1, 1, #parent.children + 1), node)
+	insertAt(parent.children, node, at)
 	return document.validate(nextValue, library), node.id
 end
 
@@ -1097,11 +1054,10 @@ function document.applies(node: Node, kind: Types.Kind, key: string): boolean
 	end
 	for other, allowed in requires do
 		local property = node.props[other]
-		local defaults = kind.defaults
 		local sibling = kind.fields[other]
 		local current: Literal? = if property
 			then property.literal
-			elseif defaults and defaults[other] ~= nil then defaults[other]
+			elseif kind.defaults and kind.defaults[other] ~= nil then kind.defaults[other]
 			elseif sibling then sibling.default
 			else nil
 		if property ~= nil and current == nil then
@@ -1122,11 +1078,7 @@ local function changeProperty(node: Node, kind: Types.Kind?, key: string, proper
 			before[child.id] = true
 		end
 	end
-	if property then
-		node.props[key] = copyValue(property)
-	else
-		node.props[key] = nil
-	end
+	node.props[key] = if property then copies().value(property) else nil
 	if next(before) ~= nil then
 		local kept: { [string]: true } = {}
 		for _, other in node.props do
@@ -1150,7 +1102,7 @@ function document.content(
 	key: string,
 	kindName: string
 ): (Document, string)
-	local nextValue = copyDocument(value)
+	local nextValue = copies().document(value)
 	local node = assert(document.find(nextValue.root, id), "Choose a node")
 	local kind = assert(library.kinds[node.kind])
 	local field = assert(kind.fields[key], `{node.kind} has no property {key}`)
@@ -1158,74 +1110,66 @@ function document.content(
 	local child = assert(library.kinds[kindName], `Unknown {library.name} kind {kindName}`)
 	local childId = `n{nextValue.nextId}`
 	nextValue.nextId += 1
-	table.insert(node.children, {
-		id = childId,
-		kind = kindName,
-		name = kindName,
-		props = defaults(child),
-		children = {},
-	})
+	table.insert(
+		node.children,
+		{ id = childId, kind = kindName, name = kindName, props = defaults(child), children = {} }
+	)
 	local marker: Types.Row = { ["$template"] = childId }
 	changeProperty(node, kind, key, { literal = marker })
 	return document.validate(nextValue, library), childId
 end
 
 function document.change(value: Document, library: Library, id: string, key: string, property: Value?): Document
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	local kind = library.kinds[node.kind]
-	changeProperty(node, kind, key, property)
-	if kind then
-		local requires = if kind.fields[key] then kind.fields[key].requires else nil
-		if property and requires and not document.applies(node, kind, key) then
-			local needs: { string } = {}
-			for other, allowed in requires do
-				local listed: { string } = {}
-				for _, item in allowed do
-					table.insert(listed, tostring(item))
+	return updateNode(value, library, id, function(node: Node)
+		local kind = library.kinds[node.kind]
+		changeProperty(node, kind, key, property)
+		if kind then
+			local requires = if kind.fields[key] then kind.fields[key].requires else nil
+			if property and requires and not document.applies(node, kind, key) then
+				local needs: { string } = {}
+				for other, allowed in requires do
+					local listed: { string } = {}
+					for _, item in allowed do
+						table.insert(listed, tostring(item))
+					end
+					table.insert(
+						needs,
+						if #listed > 0 then `{other} is {table.concat(listed, " or ")}` else `{other} is set`
+					)
 				end
-				table.insert(
-					needs,
-					if #listed > 0 then `{other} is {table.concat(listed, " or ")}` else `{other} is set`
-				)
+				table.sort(needs)
+				error(`{key} applies only when {table.concat(needs, " and ")}`, 0)
 			end
-			table.sort(needs)
-			error(`{key} applies only when {table.concat(needs, " and ")}`, 0)
-		end
-		local pruned = true
-		while pruned do
-			pruned = false
-			for other in node.props do
-				if not document.applies(node, kind, other) then
-					node.props[other] = nil
-					pruned = true
+			local pruned = true
+			while pruned do
+				pruned = false
+				for other in node.props do
+					if not document.applies(node, kind, other) then
+						node.props[other] = nil
+						pruned = true
+					end
 				end
 			end
 		end
-	end
-	return document.validate(nextValue, library)
+	end)
 end
 
 function document.tag(value: Document, library: Library, id: string, tags: { string }?): Document
 	assert(tags == nil or library.tags ~= nil, `{library.name} has no tags`)
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	if tags ~= nil then
-		for _, tag in tags do
+	return updateNode(value, library, id, function(node: Node)
+		for _, tag in tags or {} do
 			assert(type(tag) == "string" and string.match(tag, "^[%w_%-]+$"), "A tag is letters, digits, - and _")
 		end
-	end
-	node.tags = if tags ~= nil and #tags > 0 then table.clone(tags) else nil
-	node.tagBinding = nil
-	return document.validate(nextValue, library)
+		node.tags = if tags ~= nil and #tags > 0 then table.clone(tags) else nil
+		node.tagBinding = nil
+	end)
 end
 
 function document.bindTags(value: Document, library: Library, id: string, binding: Value?): Document
-	local copy = copyDocument(value)
-	local node = assert(document.find(copy.root, id), "Choose a node")
-	node.tags = nil
-	node.tagBinding = if binding then copyValue(binding) else nil
-	return document.validate(copy, library)
+	return updateNode(value, library, id, function(node: Node)
+		node.tags = nil
+		node.tagBinding = if binding then copies().value(binding) else nil
+	end)
 end
 
 function document.insertSlot(
@@ -1235,61 +1179,51 @@ function document.insertSlot(
 	input: string,
 	at: number?
 ): (Document, string)
-	local copy = copyDocument(value)
+	local copy = copies().document(value)
 	local parent = assert(document.find(copy.root, parentId), "Choose a container")
 	assert(assert(library.kinds[parent.kind]).children == "list", "Slot children need a list container")
 	local id = `n{copy.nextId}`
 	copy.nextId += 1
-	table.insert(
-		parent.children,
-		math.clamp(at or #parent.children + 1, 1, #parent.children + 1),
-		{ id = id, kind = "$slot", name = input, slot = input, props = {}, children = {} }
-	)
+	insertAt(parent.children, { id = id, kind = "$slot", name = input, slot = input, props = {}, children = {} }, at)
 	return document.validate(copy, library), id
 end
 
 function document.rename(value: Document, library: Library, id: string, name: string): Document
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	node.name = name
-	return document.validate(nextValue, library)
+	return updateNode(value, library, id, function(node: Node)
+		node.name = name
+	end)
 end
 
 function document.bind(value: Document, library: Library, id: string, bind: Types.Bind?): Document
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	node.bind = if bind then { from = bind.from, key = bind.key, row = bind.row } else nil
-	return document.validate(nextValue, library)
+	return updateNode(value, library, id, function(node: Node)
+		node.bind = if bind then { from = bind.from, key = bind.key, row = bind.row } else nil
+	end)
 end
 
 function document.remove(value: Document, library: Library, id: string): Document
-	local nextValue = copyDocument(value)
-	local _, parent, index = document.find(nextValue.root, id)
-	assert(parent and index, "The root cannot be removed")
-	table.remove(parent.children, index)
-	return document.validate(nextValue, library)
+	return updateDoc(value, library, function(copy: Document)
+		local _, parent, index = document.find(copy.root, id)
+		assert(parent and index, "The root cannot be removed")
+		table.remove(parent.children, index)
+	end)
 end
 
 function document.move(value: Document, library: Library, id: string, destination: string, before: number?): Document
-	local nextValue = copyDocument(value)
-	local node, parent, index = document.find(nextValue.root, id)
-	assert(node and parent and index, "The root cannot move")
-	assert(document.find(node, destination) == nil, "A node cannot move into itself")
-	local target = assert(document.find(nextValue.root, destination), "Choose a container")
-	table.remove(parent.children, index)
-	table.insert(target.children, math.clamp(before or #target.children + 1, 1, #target.children + 1), node)
-	return document.validate(nextValue, library)
+	return updateDoc(value, library, function(copy: Document)
+		local node, parent, index = document.find(copy.root, id)
+		assert(node and parent and index, "The root cannot move")
+		assert(document.find(node, destination) == nil, "A node cannot move into itself")
+		local target = assert(document.find(copy.root, destination), "Choose a container")
+		table.remove(parent.children, index)
+		insertAt(target.children, node, before)
+	end)
 end
 
 function document.duplicate(value: Document, library: Library, id: string): (Document, string)
-	local nextValue = copyDocument(value)
+	local nextValue = copies().document(value)
 	local node, parent, index = document.find(nextValue.root, id)
 	assert(node and parent and index, "The root cannot be duplicated")
-	local twin = copyNode(node)
-	for _, row in document.nodes(twin) do
-		row.node.id = `n{nextValue.nextId}`
-		nextValue.nextId += 1
-	end
+	local twin = renumberClone(nextValue, node)
 	table.insert(parent.children, index + 1, twin)
 	return document.validate(nextValue, library), twin.id
 end
@@ -1301,28 +1235,23 @@ function document.paste(
 	destination: string,
 	at: number?
 ): (Document, string)
-	local nextValue = copyDocument(value)
+	local nextValue = copies().document(value)
 	local target = assert(document.find(nextValue.root, destination), "Choose a container")
-	local twin = copyNode(copied)
-	for _, row in document.nodes(twin) do
-		row.node.id = `n{nextValue.nextId}`
-		nextValue.nextId += 1
-	end
-	table.insert(target.children, math.clamp(at or #target.children + 1, 1, #target.children + 1), twin)
+	local twin = renumberClone(nextValue, copied)
+	insertAt(target.children, twin, at)
 	return document.validate(nextValue, library), twin.id
 end
 
 function document.setContract(value: Document, library: Library, contract: Types.Contract): Document
-	local nextValue = copyDocument(value)
-	nextValue.contract = copyContract(contract)
-	return document.validate(nextValue, library)
+	return updateDoc(value, library, function(copy: Document)
+		copy.contract = copies().contract(contract)
+	end)
 end
 
 function document.nameFromInput(value: Document, library: Library, id: string, input: string?): Document
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	node.nameInput = input
-	return document.validate(nextValue, library)
+	return updateNode(value, library, id, function(node: Node)
+		node.nameInput = input
+	end)
 end
 
 function document.showWhen(
@@ -1332,23 +1261,22 @@ function document.showWhen(
 	condition: string?,
 	options: { string }?
 ): Document
-	local nextValue = copyDocument(value)
-	local node = assert(document.find(nextValue.root, id), "Choose a node")
-	node.when = condition
-	node.whenIs = if condition ~= nil and options ~= nil then table.clone(options) else nil
-	return document.validate(nextValue, library)
+	return updateNode(value, library, id, function(node: Node)
+		node.when = condition
+		node.whenIs = if condition ~= nil and options ~= nil then table.clone(options) else nil
+	end)
 end
 
 function document.setSequences(value: Document, library: Library, sequences: { Types.Sequence }?): Document
-	local nextValue = copyDocument(value)
-	nextValue.sequences = if sequences ~= nil and #sequences > 0 then copySequences(sequences) else nil
-	return document.validate(nextValue, library)
+	return updateDoc(value, library, function(copy: Document)
+		copy.sequences = if sequences ~= nil and #sequences > 0 then copies().sequences(sequences) else nil
+	end)
 end
 
 function document.setState(value: Document, library: Library, state: { Types.State }?): Document
-	local nextValue = copyDocument(value)
-	nextValue.state = copyState(state)
-	return document.validate(nextValue, library)
+	return updateDoc(value, library, function(copy: Document)
+		copy.state = copies().state(state)
+	end)
 end
 
 return document

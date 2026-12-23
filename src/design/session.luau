@@ -5,10 +5,8 @@ local Types = require "./types"
 local Document = require "./document"
 local History = require "./history"
 
-type Cell<T> = Core.Value<T>
 type SelectionMode = Types.SelectionMode
 type Change = Types.Change
-
 export type Session = Types.Session
 
 return function(library: Types.Library, initial: Types.Document): Session
@@ -23,14 +21,14 @@ return function(library: Types.Library, initial: Types.Document): Session
 	local past: { { string } } = {}
 	local future: { { string } } = {}
 	local none: string? = nil
-	local hovered = Core.cell(none)
-	local problem = Core.cell(none)
+	local hovered, problem = Core.cell(none), Core.cell(none)
 	local canUndo, canRedo = Core.cell(false), Core.cell(false)
+
 	local function choose(ids: { string }, focus: string?)
 		local ordered: { string } = {}
 		for _, row in Document.nodes(history.current().root) do
 			if table.find(ids, row.node.id) then
-				table.insert(ordered, row.node.id)
+				ordered[#ordered + 1] = row.node.id
 			end
 		end
 		Core.reactor.batch(reactor, function()
@@ -38,17 +36,20 @@ return function(library: Types.Library, initial: Types.Document): Session
 			selected:set(if focus and table.find(ordered, focus) then focus else ordered[#ordered] or "")
 		end)
 	end
+
 	local function publish()
 		document:set(history.current())
 		canUndo:set(history.canUndo())
 		canRedo:set(history.canRedo())
 		choose(selection:peek(), selected:peek())
 	end
+
 	local function roots(value: Types.Document): { string }
 		local result: { string } = {}
+		local sel = selection:peek()
 		local function visit(node: Types.Node)
-			if table.find(selection:peek(), node.id) then
-				table.insert(result, node.id)
+			if table.find(sel, node.id) then
+				result[#result + 1] = node.id
 			else
 				for _, child in node.children do
 					visit(child)
@@ -58,6 +59,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 		visit(value.root)
 		return result
 	end
+
 	local function attempt(edit: (Types.Document, string) -> (Types.Document, { string }?)): boolean
 		local ok, result, focus = pcall(edit, history.current(), selected:peek())
 		if not ok then
@@ -65,7 +67,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 			return false
 		end
 		problem:set(nil)
-		table.insert(past, table.clone(selection:peek()))
+		past[#past + 1] = table.clone(selection:peek())
 		if #past > 100 then
 			table.remove(past, 1)
 		end
@@ -79,22 +81,26 @@ return function(library: Types.Library, initial: Types.Document): Session
 		end)
 		return true
 	end
+
 	local function each(edit: (Types.Document, string) -> Types.Document): boolean
 		return attempt(function(value: Types.Document): (Types.Document, { string }?)
-			assert(#selection:peek() > 0, "Choose a node")
+			local sel = selection:peek()
+			assert(#sel > 0, "Choose a node")
 			local result = value
-			for _, id in selection:peek() do
+			for _, id in sel do
 				result = edit(result, id)
 			end
 			return result, nil
 		end)
 	end
+
 	local function detach(value: Types.Document, id: string): Types.Node
 		local node, parent, index = Document.find(value.root, id)
 		assert(node and parent and index, "The root cannot move or be removed")
 		table.remove(parent.children, index)
 		return node
 	end
+
 	local function twins(value: Types.Document, copied: { Types.Node }): { Types.Node }
 		local result: { Types.Node } = {}
 		local remapped: { [string]: string } = {}
@@ -106,17 +112,18 @@ return function(library: Types.Library, initial: Types.Document): Session
 				remapped[row.node.id] = id
 				row.node.id = id
 			end
-			table.insert(result, twin)
+			result[#result + 1] = twin
 		end
 		local function remapLiteral(literal: Types.Literal)
-			if type(literal) == "table" then
-				local template = literal["$template"]
-				if type(template) == "string" and remapped[template] then
-					literal["$template"] = remapped[template]
-				end
-				for _, child in literal do
-					remapLiteral(child)
-				end
+			if type(literal) ~= "table" then
+				return
+			end
+			local template = literal["$template"]
+			if type(template) == "string" and remapped[template] then
+				literal["$template"] = remapped[template]
+			end
+			for _, child in literal do
+				remapLiteral(child)
 			end
 		end
 		for _, twin in result do
@@ -126,9 +133,8 @@ return function(library: Types.Library, initial: Types.Document): Session
 					bind.row = remapped[bind.row] or bind.row
 				end
 				for _, property in row.node.props do
-					local id = property.node
-					if id and remapped[id] then
-						property.node = remapped[id]
+					if property.node and remapped[property.node] then
+						property.node = remapped[property.node]
 					end
 					if property.nodes then
 						for index, target in property.nodes do
@@ -143,6 +149,32 @@ return function(library: Types.Library, initial: Types.Document): Session
 		end
 		return result
 	end
+
+	local function stepHistory(step: () -> boolean, saveTo: { { string } }, loadFrom: { { string } }): boolean
+		if not step() then
+			return false
+		end
+		saveTo[#saveTo + 1] = table.clone(selection:peek())
+		Core.reactor.batch(reactor, function()
+			choose(assert(table.remove(loadFrom)), nil)
+			publish()
+		end)
+		return true
+	end
+
+	local function flagNode(id: string, key: "hidden" | "locked", enabled: boolean): boolean
+		return attempt(function(value: Types.Document): (Types.Document, { string }?)
+			local result = Document.copy(value)
+			local node = assert(Document.find(result.root, id), "Choose a node")
+			if key == "hidden" then
+				node.hidden = if enabled then true else nil
+			else
+				node.locked = if enabled then true else nil
+			end
+			return Document.validate(result, library), nil
+		end)
+	end
+
 	local session: Session
 	session = {
 		library = library,
@@ -168,7 +200,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 				if parent and origin == parent and at and index then
 					local ids: { string } = {}
 					for position = math.min(at, index), math.max(at, index) do
-						table.insert(ids, parent.children[position].id)
+						ids[#ids + 1] = parent.children[position].id
 					end
 					choose(ids, id)
 					return
@@ -180,7 +212,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 				if at then
 					table.remove(ids, at)
 				else
-					table.insert(ids, id)
+					ids[#ids + 1] = id
 				end
 				choose(ids, id)
 			else
@@ -219,8 +251,13 @@ return function(library: Types.Library, initial: Types.Document): Session
 		change = function(key: string, property: Change?): boolean
 			return each(function(value: Types.Document, id: string): Types.Document
 				local node = assert(Document.find(value.root, id), "Choose a node")
-				local nextProperty = if type(property) == "function" then property(node) else property
-				return Document.change(value, library, id, key, nextProperty)
+				return Document.change(
+					value,
+					library,
+					id,
+					key,
+					if type(property) == "function" then property(node) else property
+				)
 			end)
 		end,
 		changeMany = function(changes: { [string]: Types.Value }): boolean
@@ -262,7 +299,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 				for _, current in ids do
 					local node = assert(Document.find(result.root, current), "Choose a node")
 					assert(Document.find(node, destination) == nil, "A node cannot move into itself")
-					table.insert(moving, detach(result, current))
+					moving[#moving + 1] = detach(result, current)
 				end
 				local at = math.clamp(before or #target.children + 1, 1, #target.children + 1)
 				for offset, node in moving do
@@ -291,7 +328,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 				for _, id in ids do
 					local node, parent = Document.find(value.root, id)
 					assert(node and parent, "The root cannot be duplicated")
-					table.insert(copied, node)
+					copied[#copied + 1] = node
 				end
 				local result = Document.copy(value)
 				local focus: { string } = {}
@@ -299,19 +336,20 @@ return function(library: Types.Library, initial: Types.Document): Session
 					local _, parent, at = Document.find(result.root, ids[index])
 					assert(parent and at)
 					table.insert(parent.children, at + 1, twin)
-					table.insert(focus, twin.id)
+					focus[#focus + 1] = twin.id
 				end
 				return Document.validate(result, library), focus
 			end)
 		end,
 		copy = function(): boolean
+			local current = history.current()
 			local copied: { Types.Node } = {}
-			for _, id in roots(history.current()) do
-				local node, parent = Document.find(history.current().root, id)
+			for _, id in roots(current) do
+				local node, parent = Document.find(current.root, id)
 				if node == nil or parent == nil then
 					return false
 				end
-				table.insert(copied, Document.copyNode(node))
+				copied[#copied + 1] = Document.copyNode(node)
 			end
 			if #copied == 0 then
 				return false
@@ -335,7 +373,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 				local focus: { string } = {}
 				for offset, twin in twins(result, clipboard) do
 					table.insert(target.children, at + offset - 1, twin)
-					table.insert(focus, twin.id)
+					focus[#focus + 1] = twin.id
 				end
 				return Document.validate(result, library), focus
 			end)
@@ -391,7 +429,7 @@ return function(library: Types.Library, initial: Types.Document): Session
 				local container = assert(Document.find(result.root, focus), "Choose a container")
 				table.clear(container.children)
 				for _, id in ids do
-					table.insert(container.children, detach(result, id))
+					container.children[#container.children + 1] = detach(result, id)
 				end
 				return Document.validate(result, library), { focus }
 			end)
@@ -409,25 +447,17 @@ return function(library: Types.Library, initial: Types.Document): Session
 					table.remove(parent.children, at)
 					for offset, child in node.children do
 						table.insert(parent.children, at + offset - 1, child)
-						table.insert(focus, child.id)
+						focus[#focus + 1] = child.id
 					end
 				end
 				return Document.validate(result, library), focus
 			end)
 		end,
 		hide = function(id: string, hidden: boolean): boolean
-			return attempt(function(value: Types.Document): (Types.Document, { string }?)
-				local result = Document.copy(value)
-				assert(Document.find(result.root, id), "Choose a node").hidden = if hidden then true else nil
-				return Document.validate(result, library), nil
-			end)
+			return flagNode(id, "hidden", hidden)
 		end,
 		lock = function(id: string, locked: boolean): boolean
-			return attempt(function(value: Types.Document): (Types.Document, { string }?)
-				local result = Document.copy(value)
-				assert(Document.find(result.root, id), "Choose a node").locked = if locked then true else nil
-				return Document.validate(result, library), nil
-			end)
+			return flagNode(id, "locked", locked)
 		end,
 		setContract = function(contract: Types.Contract): boolean
 			return attempt(function(value: Types.Document): (Types.Document, { string }?)
@@ -440,26 +470,10 @@ return function(library: Types.Library, initial: Types.Document): Session
 			end)
 		end,
 		undo = function(): boolean
-			if not history.undo() then
-				return false
-			end
-			table.insert(future, table.clone(selection:peek()))
-			Core.reactor.batch(reactor, function()
-				choose(assert(table.remove(past)), nil)
-				publish()
-			end)
-			return true
+			return stepHistory(history.undo, future, past)
 		end,
 		redo = function(): boolean
-			if not history.redo() then
-				return false
-			end
-			table.insert(past, table.clone(selection:peek()))
-			Core.reactor.batch(reactor, function()
-				choose(assert(table.remove(future)), nil)
-				publish()
-			end)
-			return true
+			return stepHistory(history.redo, past, future)
 		end,
 	}
 	return session

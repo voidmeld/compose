@@ -3,21 +3,22 @@
 local Compose = require "../src/core"
 local TestScene = require "../test-scene"
 
+type Signal = { name: string, at: number }
+
 local presses = Compose.sharedCell(0)
 
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
 	local Host = runtime.constructors
-
-	local signalFired = Compose.cell((function(value: { name: string, at: number }?): { name: string, at: number }?
-		return value
-	end)(nil))
+	local signalFired = Compose.cell<<Signal?>>(nil)
 
 	local dispose, root = runtime.mount(function()
+		local initial: { [string]: number } = {}
 		local timings = Compose.accumulator {
 			from = signalFired,
-			reduce = function(previous: { [string]: number }, event: { name: string, at: number }?)
+			initial = initial,
+			reduce = function(previous: { [string]: number }, event: Signal?)
 				if event == nil then
 					return previous
 				end
@@ -25,20 +26,14 @@ local function run(): string
 				merged[event.name] = event.at
 				return merged
 			end,
-			initial = (function(value: { [string]: number }): { [string]: number }
-				return value
-			end) {},
 		}
-
 		return Host.Panel {
 			Summary = function(use: Compose.Use)
-				local byName = use(timings)
-				local names: { string } = {}
-				for name in byName do
-					table.insert(names, name)
+				local count = 0
+				for _ in use(timings) do
+					count += 1
 				end
-				table.sort(names)
-				return ("%d signals seen, %d presses"):format(#names, use(presses))
+				return ("%d signals seen, %d presses"):format(count, use(presses))
 			end,
 		}
 	end, test.root)
@@ -51,13 +46,10 @@ local function run(): string
 	runtime:settle()
 
 	local summary = tostring(test.propertyOf(root, "Summary"))
-
 	dispose()
 	assert(test.liveNodes() == 1, "everything but the borrowed root should be gone")
-
 	presses:set(presses:peek() + 1)
 	assert(presses:peek() == 4, "the shared cell outlives the screen by design")
-
 	return summary
 end
 

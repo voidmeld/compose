@@ -11,11 +11,8 @@ local function run(): string
 			{ id = "crate", model = "crate-a" },
 		},
 	}
-	local ok, violations = Author.validate(props, {
-		idPattern = "^%l[%l%d%-]*$",
-		unique = true,
-		required = { "model" },
-	})
+	local ok, violations =
+		Author.validate(props, { idPattern = "^%l[%l%d%-]*$", unique = true, required = { "model" } })
 	assert(ok, `{#violations} content violations`)
 
 	local mapping: Author.AttributeMapping = {
@@ -28,9 +25,10 @@ local function run(): string
 	local data = Author.bake.dataModule { name = "Props", idKey = "id", entries = props.entries }
 
 	assert(string.find(registry, Author.digest(props), 1, true), "the registry header records the set digest")
-	local committed = registry
-	local fresh = Author.bake.registryModule { name = "PropRegistry", set = props, mapping = mapping }
-	assert(committed == fresh, "an unchanged set bakes the same bytes, so a byte comparison is the stale check")
+	assert(
+		registry == Author.bake.registryModule { name = "PropRegistry", set = props, mapping = mapping },
+		"unchanged set must bake identically"
+	)
 
 	local edited = Author.set {
 		name = "props",
@@ -40,7 +38,7 @@ local function run(): string
 			{ id = "crate", model = "crate-a" },
 		},
 	}
-	local stale = Author.bake.registryModule { name = "PropRegistry", set = edited, mapping = mapping } ~= committed
+	local stale = Author.bake.registryModule { name = "PropRegistry", set = edited, mapping = mapping } ~= registry
 	assert(stale, "a changed entry changes the baked bytes")
 
 	return ("%d attributes, registry %s, data %s, stale after edit %s"):format(

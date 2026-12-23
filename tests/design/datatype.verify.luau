@@ -5,6 +5,7 @@ local Core = require "../../src/core"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
+local Doc = Design.document
 
 local received: { [string]: Design.Resolved } = {}
 
@@ -55,15 +56,31 @@ local library: Design.Library = {
 	},
 }
 
+local function boxWith(field: string, literal: Design.Literal, lib: Design.Library?): Design.Document
+	local target = lib or library
+	return Doc.change(Doc.new("Component", target, "Box"), target, "n1", field, { literal = literal })
+end
+
+local function roundTrip(value: Design.Document, lib: Design.Library?): (string, Design.Document)
+	local target = lib or library
+	local code = Design.emit(value, target)
+	local parsed = Design.parse(code, target)
+	expect(Design.emit(parsed, target)):toBe(code)
+	return code, parsed
+end
+
+local function zeroToken(_name: string): Design.Literal
+	return 0
+end
+
 local function screen(): Design.Document
-	local value = Design.document.new("Screen", library, "Box")
-	value = Design.document.change(value, library, "n1", "Size", { literal = { 1, 0, 1, 0 } })
+	local value = Doc.change(Doc.new("Screen", library, "Box"), library, "n1", "Size", { literal = { 1, 0, 1, 0 } })
 	for index = 1, 12 do
 		local id
-		value, id = Design.document.insert(value, library, "n1", "Box")
-		value = Design.document.change(value, library, id, "Size", { literal = { 0, 240, 0, 48 } })
-		value = Design.document.change(value, library, id, "Anchor", { literal = { 0, 0 } })
-		value = Design.document.change(value, library, id, "Text", { literal = `Choice {index}` })
+		value, id = Doc.insert(value, library, "n1", "Box")
+		value = Doc.change(value, library, id, "Size", { literal = { 0, 240, 0, 48 } })
+		value = Doc.change(value, library, id, "Anchor", { literal = { 0, 0 } })
+		value = Doc.change(value, library, id, "Text", { literal = `Choice {index}` })
 	end
 	return value
 end
@@ -105,74 +122,57 @@ describe("Design datatype components", function()
 	}
 	for _, case in inputCases do
 		it(`round trips input components in {case.expression}`, function()
-			local value = Design.document.setContract(Design.document.new("Inputs", library, "Box"), library, {
+			local value = Doc.setContract(Doc.new("Inputs", library, "Box"), library, {
 				inputs = {
 					{ id = "offset", kind = "value", type = "number", required = true },
 					{ id = "rise", kind = "cell", type = "number", required = true },
 				},
 				outputs = {},
 			})
-			value = Design.document.change(
-				value,
-				library,
-				"n1",
-				case.field,
-				{ literal = Design.datatype.literal(case.components) }
-			)
-			value = Design.document.change(value, library, "n1", "Visible", nil)
-			value = Design.document.change(value, library, "n1", "Style", nil)
-			local code = Design.emit(value, library)
-			expect(string.find(code, case.expression, 1, true) ~= nil):toBe(true)
-			expect(Design.parse(code, library)):toEqual(value)
-			expect(Design.emit(Design.parse(code, library), library)):toBe(code)
+			value = Doc.change(value, library, "n1", case.field, { literal = Design.datatype.literal(case.components) })
+			value = Doc.change(value, library, "n1", "Visible", nil)
+			value = Doc.change(value, library, "n1", "Style", nil)
+			local code, parsed = roundTrip(value)
+			expect(code):toContain(case.expression)
+			expect(parsed):toEqual(value)
 		end)
 	end
 
 	it("resolves mixed input and token components reactively while preserving borrowed sources", function()
-		local value = Design.document.setContract(Design.document.new("Inputs", library, "Box"), library, {
+		local value = Doc.setContract(Doc.new("Inputs", library, "Box"), library, {
 			inputs = {
 				{ id = "offset", kind = "value", type = "number", required = true, preview = 12 },
 				{ id = "rise", kind = "readable", type = "number", required = true, preview = -24 },
 			},
 			outputs = {},
 		})
-		value = Design.document.change(
+		value = Doc.change(
 			value,
 			library,
 			"n1",
 			"Position",
 			{ literal = components(0, { input = "offset" }, token "gap", { input = "rise" }) }
 		)
-		Design.render(value, library, {
-			token = function(_name: string): Design.Literal
-				return 0
-			end,
-		})
+		Design.render(value, library, { token = zeroToken })
 		expect(received.Position.literal):toEqual { 0, 12, 0, -24 }
 		local rise = Core.cell<<Design.Literal?>>(0)
-		Design.render(value, library, {
-			bindings = { offset = { value = 8 }, rise = { readable = rise } },
-			token = function(_name: string): Design.Literal
-				return 0
-			end,
-		})
+		Design.render(
+			value,
+			library,
+			{ bindings = { offset = { value = 8 }, rise = { readable = rise } }, token = zeroToken }
+		)
 		local position = assert(received.Position.readable)
 		expect(position:peek()):toEqual { 0, 8, 0, 0 }
 		rise:set(-32)
 		expect(position:peek()):toEqual { 0, 8, 0, -32 }
 		expect(rise:peek()):toBe(-32)
 		expect(function()
-			Design.render(value, library, {
-				inputs = { offset = "bad" },
-				token = function(_name: string): Design.Literal
-					return 0
-				end,
-			})
+			Design.render(value, library, { inputs = { offset = "bad" }, token = zeroToken })
 		end):toThrow "numeric token or input"
 	end)
 
 	it("rejects unknown, optional, nonnumeric and compound input components", function()
-		local value = Design.document.setContract(Design.document.new("Inputs", library, "Box"), library, {
+		local value = Doc.setContract(Doc.new("Inputs", library, "Box"), library, {
 			inputs = {
 				{ id = "optional", kind = "value", type = "number" },
 				{ id = "text", kind = "value", type = "string", required = true },
@@ -181,12 +181,12 @@ describe("Design datatype components", function()
 		})
 		for _, input in { "missing", "optional", "text" } do
 			expect(function()
-				Design.document.change(value, library, "n1", "Padding", { literal = components(0, { input = input }) })
+				Doc.change(value, library, "n1", "Padding", { literal = components(0, { input = input }) })
 			end):toThrow "input"
 		end
 		local invalid = Design.parseLiteral '{ 0, { input = "optional", token = "gap" } }'
 		expect(function()
-			Design.document.change(value, library, "n1", "Padding", { literal = invalid })
+			Doc.change(value, library, "n1", "Padding", { literal = invalid })
 		end):toThrow "components"
 	end)
 
@@ -239,29 +239,14 @@ describe("Design datatype components", function()
 	}
 	for _, case in cases do
 		it(`round trips {case.expression}`, function()
-			local value = Design.document.change(
-				Design.document.new("Component", library, "Box"),
-				library,
-				"n1",
-				case.field,
-				{ literal = case.components }
-			)
-			local code = Design.emit(value, library)
-			expect(string.find(code, `{case.field} = {case.expression},`, 1, true) ~= nil):toBe(true)
-			local parsed = Design.parse(code, library)
+			local code, parsed = roundTrip(boxWith(case.field, case.components))
+			expect(code):toContain(`{case.field} = {case.expression},`)
 			expect(parsed.root.props[case.field].literal):toEqual(case.components)
-			expect(Design.emit(parsed, library)):toBe(code)
 		end)
 	end
 
 	it("normalizes long constructors without losing numeric or token components", function()
-		local value = Design.document.change(
-			Design.document.new("Component", library, "Box"),
-			library,
-			"n1",
-			"Size",
-			{ literal = components(0, 24, 0, token "size.minimumTouch") }
-		)
+		local value = boxWith("Size", components(0, 24, 0, token "size.minimumTouch"))
 		local code = Design.emit(value, library)
 		local long = string.gsub(
 			code,
@@ -270,8 +255,7 @@ describe("Design datatype components", function()
 		)
 		expect(Design.parse(long, library).root.props.Size.literal):toEqual(value.root.props.Size.literal)
 		expect(Design.emit(Design.parse(long, library), library)):toBe(code)
-		local scaled = Design.document.change(value, library, "n1", "Size", { literal = { 1, 0, 1, 0 } })
-		local scaleCode = Design.emit(scaled, library)
+		local scaleCode = Design.emit(Doc.change(value, library, "n1", "Size", { literal = { 1, 0, 1, 0 } }), library)
 		local scaleLong = string.gsub(scaleCode, "UDim2%.fromScale%(1, 1%)", "UDim2.new(1, 0, 1, 0)")
 		expect(Design.emit(Design.parse(scaleLong, library), library)):toBe(scaleCode)
 	end)
@@ -280,29 +264,14 @@ describe("Design datatype components", function()
 		local toy = table.clone(library)
 		toy.token = "UI.token"
 		local literal = components(token "size.zero", 8, 0, 48)
-		local value = Design.document.change(
-			Design.document.new("Component", toy, "Box"),
-			toy,
-			"n1",
-			"Size",
-			{ literal = literal }
-		)
-		local code = Design.emit(value, toy)
-		expect(string.find(code, 'UDim2.new(UI.token "size.zero", 8, 0, 48)', 1, true) ~= nil):toBe(true)
-		expect(Design.parse(code, toy).root.props.Size.literal):toEqual(literal)
-		expect(Design.emit(Design.parse(code, toy), toy)):toBe(code)
+		local code, parsed = roundTrip(boxWith("Size", literal, toy), toy)
+		expect(code):toContain 'UDim2.new(UI.token "size.zero", 8, 0, 48)'
+		expect(parsed.root.props.Size.literal):toEqual(literal)
 	end)
 
 	it("resolves numeric components without changing the document or plain value tables", function()
-		local typed = components(1, 0, 0, token "size.minimumTouch")
-		local value = Design.document.change(
-			Design.document.new("Component", library, "Box"),
-			library,
-			"n1",
-			"Size",
-			{ literal = typed }
-		)
-		value = Design.document.change(
+		local value = boxWith("Size", components(1, 0, 0, token "size.minimumTouch"))
+		value = Doc.change(
 			value,
 			library,
 			"n1",
@@ -331,15 +300,8 @@ describe("Design datatype components", function()
 	end)
 
 	it("preserves reactive token components and rejects missing or nonnumeric resolutions", function()
-		local value = Design.document.change(
-			Design.document.new("Component", library, "Box"),
-			library,
-			"n1",
-			"Size",
-			{ literal = components(1, 0, 0, token "size.pill") }
-		)
-		local initial: Design.Literal? = 48
-		local height = Core.cell(initial)
+		local value = boxWith("Size", components(1, 0, 0, token "size.pill"))
+		local height = Core.cell<<Design.Literal?>>(48)
 		Design.render(value, library, {
 			resolveToken = function(_name: string): Design.Resolved
 				return { readable = height }
@@ -362,18 +324,19 @@ describe("Design datatype components", function()
 	end)
 
 	it("validates component shape, token permissions and constructor arity", function()
-		local value = Design.document.new("Component", library, "Box")
-		local invalid = {
-			"{ 1, 2 }",
-			'{ 1, 0, 0, "size.pill" }',
-			"{ 1, 0, 0, { token = 123 } }",
-			'{ 1, 0, 0, { token = "size.pill", extra = 1 } }',
-			"{ 1, 0, 0, false }",
-			"{ 1, 0, 0, 48, extra = 0 }",
-		}
-		for _, text in invalid do
+		local value = Doc.new("Component", library, "Box")
+		for _, text in
+			{
+				"{ 1, 2 }",
+				'{ 1, 0, 0, "size.pill" }',
+				"{ 1, 0, 0, { token = 123 } }",
+				'{ 1, 0, 0, { token = "size.pill", extra = 1 } }',
+				"{ 1, 0, 0, false }",
+				"{ 1, 0, 0, 48, extra = 0 }",
+			}
+		do
 			expect(function()
-				Design.document.change(value, library, "n1", "Size", { literal = Design.parseLiteral(text) })
+				Doc.change(value, library, "n1", "Size", { literal = Design.parseLiteral(text) })
 			end):toThrow "components"
 		end
 		local toy = table.clone(library)
@@ -382,30 +345,27 @@ describe("Design datatype components", function()
 		toy.kinds.Box.fields = table.clone(library.kinds.Box.fields)
 		toy.kinds.Box.fields.Size = { type = "datatype", datatype = "UDim2" }
 		expect(function()
-			Design.document.change(value, toy, "n1", "Size", { literal = components(1, 0, 0, token "size.pill") })
+			Doc.change(value, toy, "n1", "Size", { literal = components(1, 0, 0, token "size.pill") })
 		end):toThrow "components"
 	end)
 
 	it("omits literals equal to their field defaults and keeps them unset when parsing", function()
-		local value = Design.document.new("Component", library, "Box")
-		local code = Design.emit(value, library)
+		local value = Doc.new("Component", library, "Box")
+		local code, parsed = roundTrip(value)
 		expect(string.find(code, "Visible =", 1, true)):toBeNil()
 		expect(string.find(code, "Style =", 1, true)):toBeNil()
-		local parsed = Design.parse(code, library)
 		expect(parsed.root.props.Visible):toBeNil()
-		expect(Design.emit(parsed, library)):toBe(code)
-		value = Design.document.change(value, library, "n1", "Visible", { literal = false })
-		value = Design.document.change(
+		value = Doc.change(value, library, "n1", "Visible", { literal = false })
+		value = Doc.change(
 			value,
 			library,
 			"n1",
 			"Style",
 			{ literal = Design.parseLiteral "{ inset = 1, enabled = false }" }
 		)
-		local changed = Design.emit(value, library)
-		expect(string.find(changed, "Visible = false", 1, true) ~= nil):toBe(true)
-		expect(string.find(changed, "Style =", 1, true) ~= nil):toBe(true)
-		expect(Design.emit(Design.parse(changed, library), library)):toBe(changed)
+		local changed = roundTrip(value)
+		expect(changed):toContain "Visible = false"
+		expect(changed):toContain "Style ="
 	end)
 
 	it("keeps seeded kind defaults that the called control does not apply", function()
@@ -421,15 +381,12 @@ describe("Design datatype components", function()
 				},
 			},
 		})
-		local code = Design.emit(Design.document.new("Seeded", toy, "Seeded"), toy)
-		expect(string.find(code, `Text = "Seed"`, 1, true) ~= nil):toBe(true)
-		expect(Design.emit(Design.parse(code, toy), toy)):toBe(code)
+		expect(roundTrip(Doc.new("Seeded", toy, "Seeded"), toy)):toContain 'Text = "Seed"'
 	end)
 
 	it("keeps a representative screen within its recorded emitted byte budget", function()
-		local code = Design.emit(screen(), library)
+		local code = roundTrip(screen())
 		expect(#code <= 1545):toBe(true)
-		expect(Design.emit(Design.parse(code, library), library)):toBe(code)
 	end)
 
 	it("omits redundant template wrapper defaults and keeps nondefault keys", function()
@@ -453,28 +410,19 @@ describe("Design datatype components", function()
 				},
 			},
 		})
-		local value = Design.document.setContract(Design.document.new("Rows", toy, "Rows"), toy, {
-			inputs = {
-				{
-					id = "rows",
-					kind = "readable",
-					type = "list",
-					fields = fields,
-				},
-			},
+		local value = Doc.setContract(Doc.new("Rows", toy, "Rows"), toy, {
+			inputs = { { id = "rows", kind = "readable", type = "list", fields = fields } },
 			outputs = {},
 		})
-		value = Design.document.bind(value, toy, "n1", { from = "rows", key = "name" })
-		value = Design.document.insert(value, toy, "n1", "Box")
-		local code = Design.emit(value, toy)
+		value = Doc.bind(value, toy, "n1", { from = "rows", key = "name" })
+		value = Doc.insert(value, toy, "n1", "Box")
+		local code, parsed = roundTrip(value, toy)
 		expect(string.find(code, "key =", 1, true)):toBeNil()
 		expect(string.find(code, "Visible =", 1, true)):toBeNil()
-		local parsed = Design.parse(code, toy)
 		expect(assert(parsed.root.bind).key):toBe "name"
-		expect(Design.emit(parsed, toy)):toBe(code)
-		value = Design.document.bind(value, toy, "n1", { from = "rows", key = "id" })
+		value = Doc.bind(value, toy, "n1", { from = "rows", key = "id" })
 		local changed = Design.emit(value, toy)
-		expect(string.find(changed, 'key = "id"', 1, true) ~= nil):toBe(true)
+		expect(changed):toContain 'key = "id"'
 		expect(assert(Design.parse(changed, toy).root.bind).key):toBe "id"
 	end)
 end)

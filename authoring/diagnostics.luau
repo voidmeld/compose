@@ -16,7 +16,6 @@ export type RojoValue = string | number | boolean | { number } | { [string]: Roj
 
 local function format(code: string, summary: string, fields: Fields?): string
 	local lines = { ("Authoring[%s]: %s"):format(code, summary) }
-
 	if fields ~= nil then
 		local function line(name: string, value: (string | number)?)
 			if value ~= nil then
@@ -33,7 +32,6 @@ local function format(code: string, summary: string, fields: Fields?): string
 		line("fix", fields.fix)
 		line("detail", fields.detail)
 	end
-
 	return table.concat(lines, "\n")
 end
 
@@ -41,26 +39,38 @@ local function raise<Code, R...>(code: Code & string, summary: string, fields: F
 	error(format(code, summary, fields), 0)
 end
 
+local function need<R...>(
+	code: string,
+	summary: string,
+	expected: string?,
+	actual: string?,
+	key: string?,
+	index: number?
+): R...
+	return raise(code, summary, { key = key, index = index, expected = expected, actual = actual })
+end
+
 local function describe(value: unknown): string
-	local kind = type(value)
 	if type(value) == "string" then
 		return string.format("%q", value)
-	elseif kind == "number" or kind == "boolean" then
-		return tostring(value)
 	end
-	return "<" .. kind .. ">"
+	local kind = type(value)
+	return if kind == "number" or kind == "boolean" then tostring(value) else "<" .. kind .. ">"
+end
+
+local function isFinite(value: unknown): boolean
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
 end
 
 local function isScalar(value: unknown): boolean
-	local kind = type(value)
-	if kind == "string" or kind == "boolean" then
-		return true
+	return type(value) == "string" or type(value) == "boolean" or isFinite(value)
+end
+
+local function renderScalar(value: string | number | boolean): string
+	if type(value) == "string" then
+		return string.format("%q", value)
 	end
-	if kind == "number" then
-		local number = value
-		return number == number and number ~= math.huge and number ~= -math.huge
-	end
-	return false
+	return if type(value) == "number" then ("%.17g"):format(value) else tostring(value)
 end
 
 local function fields(value: unknown): { [unknown]: unknown }?
@@ -74,16 +84,32 @@ local function fields(value: unknown): { [unknown]: unknown }?
 	return result
 end
 
+local function indexById<T>(
+	entries: { T },
+	idOf: (T) -> string,
+	onDuplicate: (string) -> never
+): ({ string }, { [string]: T })
+	local ids: { string } = {}
+	local byId: { [string]: T } = {}
+	for _, entry in entries do
+		local id = idOf(entry)
+		if byId[id] ~= nil then
+			onDuplicate(id)
+		end
+		byId[id] = entry
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	return ids, byId
+end
+
 local function isFiniteNumberArray(value: unknown): boolean
 	if type(value) ~= "table" then
 		return false
 	end
 	local count = 0
 	for key, element in value do
-		if type(key) ~= "number" or key ~= math.floor(key) or key < 1 then
-			return false
-		end
-		if not isScalar(element) or type(element) ~= "number" then
+		if type(key) ~= "number" or key ~= math.floor(key) or key < 1 or not isFinite(element) then
 			return false
 		end
 		count += 1
@@ -98,17 +124,13 @@ local function isRojoValue(value: unknown): boolean
 	if type(value) ~= "table" then
 		return false
 	end
-	local candidate = value
-	if isFiniteNumberArray(candidate) then
+	if isFiniteNumberArray(value) then
 		return true
 	end
 	local count = 0
-	for tableKey, tableValue in candidate do
+	for key, item in value do
 		count += 1
-		if count > 1 or type(tableKey) ~= "string" then
-			return false
-		end
-		if not isRojoValue(tableValue) then
+		if count > 1 or type(key) ~= "string" or not isRojoValue(item) then
 			return false
 		end
 	end
@@ -119,27 +141,33 @@ local function copyRojoValue(value: RojoValue): RojoValue
 	if type(value) ~= "table" then
 		return value
 	end
-	local array: { number } = {}
-	local object: { [string]: RojoValue } = {}
-	local isArray = false
+	local array: { number }? = nil
+	local object: { [string]: RojoValue }? = nil
 	for key, element in value do
 		if type(key) == "number" then
 			assert(type(element) == "number")
-			array[key] = element
-			isArray = true
+			local target: { number } = array or {}
+			array = target
+			target[key] = element
 		else
-			object[key] = copyRojoValue(element)
+			local target: { [string]: RojoValue } = object or {}
+			object = target
+			target[key] = copyRojoValue(element)
 		end
 	end
-	return if isArray then array else object
+	return array or object or {}
 end
 
 return {
 	raise = raise,
+	need = need,
 	format = format,
 	describe = describe,
 	fields = fields,
+	indexById = indexById,
+	isFinite = isFinite,
 	isScalar = isScalar,
+	renderScalar = renderScalar,
 	isRojoValue = isRojoValue,
 	copyRojoValue = copyRojoValue,
 }

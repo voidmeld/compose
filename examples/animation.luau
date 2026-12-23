@@ -1,25 +1,14 @@
 --!strict
-
 local Compose = require "../src/core"
 local TestScene = require "../test-scene"
-
 local FRAME = 1 / 60
-
-local function numberValue(value: unknown): number
-	assert(type(value) == "number")
-	return value
-end
 
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
 	local Host = runtime.constructors
-
-	local open = Compose.cell(false)
-	local calm = Compose.cell(false)
-	local revealed = Compose.cell(0)
-	local announced = Compose.cell(false)
-
+	local open, calm, revealed, announced =
+		Compose.cell(false), Compose.cell(false), Compose.cell(0), Compose.cell(false)
 	local cue: Compose.Sequence? = nil
 	local dispose, panel = runtime.mount(function()
 		local height = runtime.spring(function(use): number
@@ -35,8 +24,8 @@ local function run(): string
 				{ wait = 0.1 },
 				{
 					tween = { seconds = 0.2 },
-					sample = function(progress: number)
-						revealed:set(progress)
+					sample = function(p: number)
+						revealed:set(p)
 					end,
 				},
 				{
@@ -46,36 +35,41 @@ local function run(): string
 				},
 			},
 		}
-		return Host.Panel {
-			Height = height,
-			Opacity = opacity,
-			Revealed = revealed,
-			Announced = announced,
-		}
+		return Host.Panel { Height = height, Opacity = opacity, Revealed = revealed, Announced = announced }
 	end, test.root)
 	local sequence = assert(cue)
-
-	local function frames(count: number)
-		for _ = 1, count do
+	local function frames(n: number)
+		for _ = 1, n do
 			test.step(FRAME)
 		end
 	end
-	local function read(property: string): number
-		return numberValue(test.propertyOf(panel, property))
+	local function read(prop: string): number
+		local v = test.propertyOf(panel, prop)
+		assert(type(v) == "number")
+		return v
 	end
 
 	open:set(true)
 	sequence.play()
 	frames(6)
 	local midHeight, midOpacity = read "Height", read "Opacity"
-	assert(midHeight > 0 and midHeight < 200, "a spring moves towards its target over frames")
-	assert(midOpacity > 0 and midOpacity < 1, "a tween follows its easing curve over its seconds")
-	assert(test.propertyOf(panel, "Announced") == false, "a sequence runs its steps in order")
-
+	assert(
+		midHeight > 0
+			and midHeight < 200
+			and midOpacity > 0
+			and midOpacity < 1
+			and test.propertyOf(panel, "Announced") == false,
+		"mid-motion mismatch"
+	)
 	frames(120)
-	assert(read "Height" == 200 and read "Opacity" == 1, "both values land exactly on their target")
-	assert(test.propertyOf(panel, "Announced") == true and read "Revealed" == 1, "the sequence completed")
-	assert(test.counts().frameListeners == 0, "settled animations hold no frame listener")
+	assert(
+		read "Height" == 200
+			and read "Opacity" == 1
+			and test.propertyOf(panel, "Announced") == true
+			and read "Revealed" == 1
+			and test.counts().frameListeners == 0,
+		"settled mismatch"
+	)
 
 	calm:set(true)
 	announced:set(false)
@@ -83,9 +77,7 @@ local function run(): string
 	sequence.play()
 	runtime:settle()
 	local snapped = read "Height" == 0 and read "Opacity" == 0 and test.propertyOf(panel, "Announced") == true
-	assert(snapped, "reduced motion reaches each target without interpolating")
-	assert(test.counts().frameListeners == 0, "reduced motion holds no frame listener")
-
+	assert(snapped and test.counts().frameListeners == 0, "reduced motion mismatch")
 	dispose()
 	return ("moving %s, settled, snapped %s"):format(tostring(midHeight < 200), tostring(snapped))
 end

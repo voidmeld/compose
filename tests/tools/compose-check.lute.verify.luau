@@ -30,13 +30,8 @@ local function stage(files: { [string]: string })
 	end
 end
 
-local function run_at(root: string): (boolean, string)
-	local result = process.run { "lute", "run", "tools/compose-check.luau", "--root", root }
-	return result.ok, result.stdout .. result.stderr
-end
-
-local function run(extra: { string }?): (boolean, string)
-	local argv = { "lute", "run", "tools/compose-check.luau", "--root", STAGE }
+local function run(extra: { string }?, root: string?): (boolean, string)
+	local argv = { "lute", "run", "tools/compose-check.luau", "--root", root or STAGE }
 	if extra ~= nil then
 		for _, argument in extra do
 			table.insert(argv, argument)
@@ -44,6 +39,13 @@ local function run(extra: { string }?): (boolean, string)
 	end
 	local result = process.run(argv)
 	return result.ok, result.stdout .. result.stderr
+end
+
+local function check(files: { [string]: string }, extra: { string }?, root: string?): (boolean, string)
+	stage(files)
+	local ok, output = run(extra, root)
+	process.run { "rm", "-rf", STAGE }
+	return ok, output
 end
 
 local function generatedRegistrySource(): string
@@ -61,70 +63,329 @@ local function generatedRegistrySource(): string
 	}
 end
 
+type Case = {
+	name: string,
+	source: string?,
+	files: { [string]: string }?,
+	extra: { string }?,
+	root: string?,
+	ok: boolean?,
+	contains: { string },
+	excludes: { string }?,
+}
+
+local cases: { Case } = {
+	{
+		name = "accepts ordinary calls whose argument is named scope",
+		source = "local scope = {}\nlocal refused = Generate.isRefusal(scope)\nreturn json.serialize(scope), refused\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "reports an invalid cell destructuring with a code and a fix, and exits non-zero",
+		source = "local level, setter = Compose.cell(0)\n",
+		ok = false,
+		contains = { "CMP016", "certain", "Compose.cell(x)", "screen.luau:1" },
+	},
+	{
+		name = "marks the heuristic rule as likely and does not fail on it alone",
+		source = "local label = title(use)\n",
+		ok = true,
+		contains = { "CMP011", "likely", "false positive" },
+	},
+	{
+		name = "does not report a reactive body called with the reader",
+		source = "local rows = render(use)\nlocal value = source(use)\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "recognizes unique immutable local function calls without body naming conventions",
+		source = "return function()\n\tlocal function measure(use: Reader): number return use(size) end\n\tlocal function extent(use) return measure(use) + 8 end\n\tlocal props = { Height = extent, Width = measure }\n\treturn function(use) return extent(use), measure(use), props end\nend\n",
+		extra = { "--code", "CMP011" },
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "does not bind masked declarations from comments and strings",
+		source = 'local text = "local function measure(use) return 0 end"\n-- local function measure(use) return 0 end\nreturn measure(use)\n',
+		extra = { "--code", "CMP011" },
+		contains = { "CMP011" },
+	},
+	{
+		name = "reports every occurrence, not just the first",
+		source = "local a, setA = Compose.cell(0)\nlocal b, setB = Compose.cell(0)\n",
+		ok = false,
+		contains = { "screen.luau:1", "screen.luau:2" },
+	},
+	{
+		name = "skips a vendored copy of Compose",
+		files = { ["vendor/compose/thing.luau"] = "local value, setter = Compose.cell(0)\n" },
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "filters to one code",
+		source = "title(use)\nlocal value, setter = Compose.cell(0)\n",
+		extra = { "--code", "CMP016" },
+		contains = { "CMP016" },
+		excludes = { "CMP011" },
+	},
+	{
+		name = "requires option tables for structure through documented aliases",
+		source = "local C = require(Packages.compose.core)\nlocal keyed = C.keyed\nlocal ordered = C.OrderedCollection\nkeyed(entries, Row, keyOf)\nordered(items, Row)\n",
+		ok = false,
+		contains = { "CMP017", "screen.luau:4", "screen.luau:5" },
+	},
+	{
+		name = "rejects unknown keyed and ordered option fields",
+		source = "local keyed = Compose.keyed\nlocal ordered = Compose.OrderedCollection\nlocal a = keyed { from = rows, keyOf = id, render = Row }\nlocal b = ordered { from = rows, magic = 2, render = Row }\n",
+		ok = false,
+		contains = { "CMP018", "keyOf", "magic" },
+	},
+	{
+		name = "rejects unknown options on every high-level composition primitive",
+		source = 'Compose.OrderedCollection { from = rows, render = Row, magic = true }\nCompose.TileCollection { viewport = camera, tileSize = size, read = tileAt, render = Tile, wrap = true }\nCompose.LayerStack { from = layers, render = Layer, retain = "all" }\nCompose.MountBudget { from = work, mountsPerFrame = 2, render = Item, defer = true }\nCompose.createFocusScope { from = actions, select = keyOf }\nCompose.createPool { create = make, destroy = drop, capacity = 4 }\n',
+		ok = false,
+		contains = { "magic", "wrap", "retain", "defer", "select", "capacity" },
+	},
+	{
+		name = "accepts canonical high-level composition forms",
+		source = 'local OrderedCollection = Compose.OrderedCollection\nOrderedCollection { from = rows, key = keyOf, render = Row }\nCompose.TileCollection { viewport = camera, tileSize = size, read = tileAt, render = Tile, overscan = 1 }\nCompose.LayerStack { from = layers, key = keyOf, retention = "all", render = Layer }\nCompose.MountBudget { from = work, key = keyOf, priority = priorityOf, mountsPerFrame = 2, render = Item }\nCompose.createFocusScope { from = actions, key = keyOf, disabled = disabled, position = positionOf, wrap = true }\nCompose.createPool { create = make, reset = reset, destroy = drop, maxRetained = 4 }\n',
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "rejects missing required high-level options",
+		source = "Compose.MountBudget { from = work, render = Item }\nCompose.createPool { create = make, destroy = drop }\n",
+		ok = false,
+		contains = { "CMP025", "mountsPerFrame", "maxRetained" },
+	},
+	{
+		name = "reads options past an if-expression in an option body",
+		source = 'Compose.keyed {\n\tfrom = function(use) local root = readSource(use, getRoot) return if root ~= nil then { root } else {} end,\n\tkey = function(root) return root end,\n\trender = function(rootCell) local mode = if big then "Frame" else "TextLabel" return create(mode) { Name = "BodyMount" } end,\n}\n',
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "keeps a component body intact past nested statement ifs and generic-type annotations",
+		source = "local function Screen(runtime, Compose, props)\n\tif props.ready then if props.visible then prime() end end\n\tlocal latest: Source<Fired?>\n\tif props.fired ~= nil then latest = props.fired end\n\tlocal count = Compose.cell(0)\n\treturn count\nend\nreturn Screen\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "still reports a module-scope cell after an else-nested if closes",
+		source = "local function Screen(runtime, Compose, props)\n\tif props.ready then return props.value else if props.fallback then return 0 end end\n\treturn 1\nend\nlocal tally = Compose.cell(0)\nreturn { Screen = Screen, tally = tally }\n",
+		contains = { "CMP030" },
+	},
+	{
+		name = "recognises tooling by the scanned path including the root",
+		files = { ["lute/shared/sets.luau"] = 'local Author = require("@root/vendor/compose-authoring/authoring")\n' },
+		root = STAGE .. "/lute",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "rejects imports through internal Compose modules",
+		source = "local Cell = require(Packages.compose.core.reactive.cell)\n",
+		ok = false,
+		contains = { "CMP019", "documented package entry point" },
+	},
+	{
+		name = "rejects the authoring package required from runtime code",
+		source = 'local Author = require(Packages["compose-authoring"])\n',
+		ok = false,
+		contains = { "CMP032", "certain", "screen.luau:1" },
+	},
+	{
+		name = "does not reject the authoring package required from a build tool",
+		files = { ["tools/generate.luau"] = 'local Author = require(Packages["compose-authoring"])\n' },
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "does not reject the authoring package required from a spec",
+		files = { ["generate.spec.luau"] = 'local Author = require(Packages["compose-authoring"])\n' },
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "does not reject the authoring package required from a Verify specification",
+		files = {
+			["generate.verify.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
+			["engine.roblox.verify.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
+		},
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "marks re-owned nested mount disposers as likely",
+		source = "local cleanup = Compose.cleanup\ncleanup(runtime.mount(App, target))\nOwners.own(owner, runtime.mountFragment(Roots, target))\n",
+		ok = true,
+		contains = { "CMP020", "likely" },
+	},
+	{
+		name = "finds callback children and uncalled directive aliases",
+		source = 'local create = runtime.create\nlocal Frame = create "Frame"\nlocal show = Compose.show\nFrame { function() return Child {} end, show }\n',
+		ok = false,
+		contains = { "CMP022", "CMP023" },
+	},
+	{
+		name = "accepts namespace constructors with node children and called directives",
+		source = 'local Host = runtime.constructors\nlocal show = Compose.show\nreturn Host.Frame "Panel" { Host.TextLabel { Text = "Hello" }, runtime.constructors.Frame { Name = "Child" }, show { when = visible, render = Child } }\n',
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "suggests direct bindings for identity wrappers without failing",
+		source = "local node = Label { Text = function(use) return use(title) end }\n",
+		ok = true,
+		contains = { "CMP024", "Property = value" },
+	},
+	{
+		name = "does not suggest an invalid direct binding for a generic collection source",
+		source = "keyed { from = function(use) return use(alerts) end, render = AlertRow }\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "flags colon-called runtime operations and directives returned from mount",
+		source = "local keyed = Compose.keyed\nlocal dispose = runtime:mountFragment(Roots, target)\nruntime.mount(function() return keyed { from = rows, key = keyOf, render = Row } end, target)\n",
+		ok = true,
+		contains = { "CMP026", "CMP027", "likely" },
+	},
+	{
+		name = "rejects dot-called runtime controls as certain",
+		source = "local runtime = ComposeRoblox.createRuntime(host)\nlocal rt = Compose.createRuntime(host)\nruntime.watch(function(use) print(use(hp)) end)\nrt.settle()\n",
+		ok = false,
+		contains = { "CMP028", "certain", "runtime:watch(...)", "rt:settle(...)" },
+	},
+	{
+		name = "leaves module-table watch and colon-called runtime controls alone",
+		source = "local watch = Compose.watch\nCompose.watch(function(use) print(use(hp)) end)\nruntime:watch(function(use) print(use(hp)) end)\nruntime:batch(function() step() end)\nruntime:settle()\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "marks a peek inside a reactive body as likely",
+		source = "local function Screen()\n\tCompose.watch(function(use) label.Text = tostring(level:peek()) end)\n\tlocal total = Compose.formula(function(use) return score:peek() + use(bonus) end)\n\treturn total\nend\n",
+		ok = true,
+		contains = { "CMP029", "likely", "use(value)" },
+	},
+	{
+		name = "still reports the legal write-own-cell peek, as likely with its caveat",
+		source = "local function accumulate()\n\tCompose.watch(function(use) totalCell:set(totalCell:peek() + use(delta)) end)\nend\n",
+		ok = true,
+		contains = { "CMP029", "writing a cell this same watch" },
+	},
+	{
+		name = "does not report a peek outside a reactive body",
+		source = "local function report() return level:peek() end\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "marks reactive state created at module scope as likely",
+		source = "local count = Compose.cell(0)\nlocal doubled = Compose.formula(function(use) return use(count) * 2 end)\n",
+		ok = true,
+		contains = { "CMP030", "likely", "module scope" },
+	},
+	{
+		name = "does not report a shared cell at module scope, which is the sanctioned form",
+		source = 'local C = require(Packages.compose.core)\nlocal presses = Compose.sharedCell(0)\nlocal anchor = C.sharedCell "north"\nreturn { presses = presses, anchor = anchor }\n',
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "still reports a plain module-scope cell next to a shared one, and names the fix",
+		source = "local presses = Compose.sharedCell(0)\nlocal tally = Compose.cell(0)\nreturn { presses = presses, tally = tally }\n",
+		ok = true,
+		contains = { "CMP030", "screen.luau:2", "Compose.sharedCell" },
+		excludes = { "screen.luau:1" },
+	},
+	{
+		name = "does not report reactive state created inside a mount body",
+		source = 'runtime.mount(function()\n\tlocal count = Compose.cell(0)\n\tlocal caption = Compose.formula(function(use) return ("%d items"):format(use(count)) end)\n\treturn Frame { Text = caption }\nend, target)\n',
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "suggests formula for a cell written from a watch in the same scope",
+		source = "local function Screen()\n\tlocal doubled = Compose.cell(0)\n\tCompose.watch(function(use) doubled:set(use(count) * 2) end)\nend\n",
+		ok = true,
+		contains = { "CMP031", "likely", "formula(function(use)" },
+	},
+	{
+		name = "accepts the canonical accumulator form",
+		source = "local accumulator = Compose.accumulator\nlocal function Hud()\n\tlocal timings = accumulator { from = castFired, reduce = function(previous, event) return withCast(previous, event) end, initial = {} }\n\tlocal sticky = Compose.accumulator { from = progression, reduce = function(previous, level) return if level > previous.level then { level = level, at = now() } else previous end, initial = { level = 0, at = 0 }, equals = sameReveal }\n\treturn timings, sticky\nend\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "rejects unknown and missing accumulator options",
+		source = "local function Hud() return Compose.accumulator { from = castFired, reducer = merge } end\n",
+		ok = false,
+		contains = { "CMP018", "reducer", "CMP025", "reduce" },
+	},
+	{
+		name = "still reports the hand-rolled event merge the accumulator replaces",
+		source = "local function Hud()\n\tlocal timings = Compose.cell({})\n\tCompose.watch(function(use) timings:set(merge(timings:peek(), use(castFired))) end)\n\treturn timings\nend\n",
+		ok = true,
+		contains = { "CMP031", "CMP029", "Compose.accumulator" },
+	},
+	{
+		name = "leaves unrelated and cross-scope cells and watches alone",
+		source = "local function a() local left = Compose.cell(0) Compose.watch(function(use) print(use(right)) end) return left end\nlocal function b() return Compose.cell(0) end\nlocal function c(speed) Compose.watch(function(use) speed:set(use(target)) end) end\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "leaves canonical aliased structure and public imports alone",
+		source = 'local C = require(Packages.compose.core)\nlocal Roblox = require(Packages.compose.roblox)\nlocal keyed, ordered, show = C.keyed, C.OrderedCollection, C.show\nlocal Frame = Roblox.create "Frame"\nlocal a = keyed { from = rows, key = function(row) return row.id end, render = function(row) if row.visible then for _, child in row.children do consume(child, row) end end return Row { row } end }\nlocal b = ordered { from = rows, key = keyOf, render = Row }\nlocal c = Frame { Text = title, show(visible, function() return Child {} end) }\n',
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "does not inspect strings, comments, dependencies, or worktrees",
+		files = {
+			["screen.luau"] = [====[
+local prose = [==[local value, setter = Compose.cell(0) keyed(rows, Row)]==]
+-- local value, setter = Compose.cell(0)
+--[=[Owners.own(owner, runtime.mount(App, target))]=]
+return prose
+]====],
+			["Packages/dependency.luau"] = "local value, setter = Compose.cell(0)\n",
+			[".worktrees/candidate.luau"] = "local value, setter = Compose.cell(0)\n",
+		},
+		ok = true,
+		contains = { "nothing found" },
+	},
+	{
+		name = "does not suggest a direct binding when the body transforms it",
+		source = "local node = Label { Text = function(use) return format(use(title)) end }\n",
+		ok = true,
+		contains = { "nothing found" },
+	},
+}
+
 describe("compose-check", function()
-	it("accepts ordinary calls whose argument is named scope", function()
-		stage {
-			["screen.luau"] = [[
-local scope = {}
-local refused = Generate.isRefusal(scope)
-return json.serialize(scope), refused
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("reports an invalid cell destructuring with a code and a fix, and exits non-zero", function()
-		stage { ["screen.luau"] = "local level, setter = Compose.cell(0)\n" }
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP016"
-		expect(output):toContain "certain"
-		expect(output):toContain "Compose.cell(x)"
-		expect(output):toContain "screen.luau:1"
-	end)
-
-	it("marks the heuristic rule as likely and does not fail on it alone", function()
-		stage { ["screen.luau"] = "local label = title(use)\n" }
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP011"
-		expect(output):toContain "likely"
-		expect(output):toContain "false positive"
-	end)
-
-	it("does not report a reactive body called with the reader", function()
-		stage { ["screen.luau"] = "local rows = render(use)\nlocal value = source(use)\n" }
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("recognizes unique immutable local function calls without body naming conventions", function()
-		stage {
-			["screen.luau"] = [[
-return function()
-    local function measure(use: Reader): number
-        return use(size)
-    end
-    local function extent(use)
-        return measure(use) + 8
-    end
-    local props = { Height = extent, Width = measure }
-    return function(use) return extent(use), measure(use), props end
-end
-]],
-		}
-		local ok, output = run { "--code", "CMP011" }
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
+	for _, case in cases do
+		it(case.name, function()
+			local files = case.files or { ["screen.luau"] = assert(case.source) }
+			local ok, output = check(files, case.extra, case.root)
+			if case.ok ~= nil then
+				expect(ok):toBe(case.ok)
+			end
+			for _, fragment in case.contains do
+				expect(output):toContain(fragment)
+			end
+			if case.excludes ~= nil then
+				for _, fragment in case.excludes do
+					expect(string.find(output, fragment, 1, true) == nil):toBe(true)
+				end
+			end
+		end)
+	end
 
 	it("keeps cell formula unknown shadowed and reassigned calls diagnostic", function()
 		for _, source in
@@ -154,44 +415,10 @@ end
 			end
 			expect(lastCall > 0):toBe(true)
 			expect(consumerRules.boundLocalFunctionCalls(consumerRules.mask(source))[lastCall]):toBe(nil)
-			stage { ["screen.luau"] = source }
-			local ok, output = run { "--code", "CMP011" }
-			process.run { "rm", "-rf", STAGE }
+			local ok, output = check({ ["screen.luau"] = source }, { "--code", "CMP011" })
 			expect(ok):toBe(true)
 			expect(output):toContain "CMP011"
 		end
-	end)
-
-	it("does not bind masked declarations from comments and strings", function()
-		stage {
-			["screen.luau"] = [=[
-local text = "local function measure(use) return 0 end"
--- local function measure(use) return 0 end
-return measure(use)
-]=],
-		}
-		local _, output = run { "--code", "CMP011" }
-		process.run { "rm", "-rf", STAGE }
-		expect(output):toContain "CMP011"
-	end)
-
-	it("reports every occurrence, not just the first", function()
-		stage {
-			["screen.luau"] = "local a, setA = Compose.cell(0)\nlocal b, setB = Compose.cell(0)\n",
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "screen.luau:1"
-		expect(output):toContain "screen.luau:2"
-	end)
-
-	it("skips a vendored copy of Compose", function()
-		stage { ["vendor/compose/thing.luau"] = "local value, setter = Compose.cell(0)\n" }
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
 	end)
 
 	it("writes JSON with the same findings", function()
@@ -202,277 +429,9 @@ return measure(use)
 		process.run { "rm", "-rf", STAGE }
 		process.run { "rm", "-f", report }
 		expect(ok):toBe(false)
-		expect(contents):toContain '"schemaVersion": 1'
-		expect(contents):toContain '"code": "CMP016"'
-		expect(contents):toContain '"confidence": "certain"'
-		expect(contents):toContain '"line": 1'
-	end)
-
-	it("filters to one code", function()
-		stage { ["screen.luau"] = "title(use)\nlocal value, setter = Compose.cell(0)\n" }
-		local _, output = run { "--code", "CMP016" }
-		process.run { "rm", "-rf", STAGE }
-		expect(output):toContain "CMP016"
-		expect(string.find(output, "CMP011", 1, true) == nil):toBe(true)
-	end)
-
-	it("requires option tables for structure through documented aliases", function()
-		stage {
-			["screen.luau"] = [[
-local C = require(Packages.compose.core)
-local keyed = C.keyed
-local ordered = C.OrderedCollection
-keyed(entries, Row, keyOf)
-ordered(items, Row)
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP017"
-		expect(output):toContain "screen.luau:4"
-		expect(output):toContain "screen.luau:5"
-	end)
-
-	it("rejects unknown keyed and ordered option fields", function()
-		stage {
-			["screen.luau"] = [[
-local keyed = Compose.keyed
-local ordered = Compose.OrderedCollection
-local a = keyed { from = rows, keyOf = id, render = Row }
-local b = ordered { from = rows, magic = 2, render = Row }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP018"
-		expect(output):toContain "keyOf"
-		expect(output):toContain "magic"
-	end)
-
-	it("rejects unknown options on every high-level composition primitive", function()
-		stage {
-			["screen.luau"] = [[
-Compose.OrderedCollection { from = rows, render = Row, magic = true }
-Compose.TileCollection { viewport = camera, tileSize = size, read = tileAt, render = Tile, wrap = true }
-Compose.LayerStack { from = layers, render = Layer, retain = "all" }
-Compose.MountBudget { from = work, mountsPerFrame = 2, render = Item, defer = true }
-Compose.createFocusScope { from = actions, select = keyOf }
-Compose.createPool { create = make, destroy = drop, capacity = 4 }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "magic"
-		expect(output):toContain "wrap"
-		expect(output):toContain "retain"
-		expect(output):toContain "defer"
-		expect(output):toContain "select"
-		expect(output):toContain "capacity"
-	end)
-
-	it("accepts canonical high-level composition forms", function()
-		stage {
-			["screen.luau"] = [[
-local OrderedCollection = Compose.OrderedCollection
-OrderedCollection { from = rows, key = keyOf, render = Row }
-Compose.TileCollection { viewport = camera, tileSize = size, read = tileAt, render = Tile, overscan = 1 }
-Compose.LayerStack { from = layers, key = keyOf, retention = "all", render = Layer }
-Compose.MountBudget { from = work, key = keyOf, priority = priorityOf, mountsPerFrame = 2, render = Item }
-Compose.createFocusScope { from = actions, key = keyOf, disabled = disabled, position = positionOf, wrap = true }
-Compose.createPool { create = make, reset = reset, destroy = drop, maxRetained = 4 }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("rejects missing required high-level options", function()
-		stage {
-			["screen.luau"] = [[
-Compose.MountBudget { from = work, render = Item }
-Compose.createPool { create = make, destroy = drop }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP025"
-		expect(output):toContain "mountsPerFrame"
-		expect(output):toContain "maxRetained"
-	end)
-
-	it("reads options past an if-expression in an option body", function()
-		stage {
-			["screen.luau"] = [[
-Compose.keyed {
-	from = function(use)
-		local root = readSource(use, getRoot)
-		return if root ~= nil then { root } else {}
-	end,
-	key = function(root)
-		return root
-	end,
-	render = function(rootCell)
-		local mode = if big then "Frame" else "TextLabel"
-		return create(mode) { Name = "BodyMount" }
-	end,
-}
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("keeps a component body intact past nested statement ifs and generic-type annotations", function()
-		stage {
-			["screen.luau"] = [[
-local function Screen(runtime, Compose, props)
-	if props.ready then
-		if props.visible then
-			prime()
+		for _, fragment in { '"schemaVersion": 1', '"code": "CMP016"', '"confidence": "certain"', '"line": 1' } do
+			expect(contents):toContain(fragment)
 		end
-	end
-	local latest: Source<Fired?>
-	if props.fired ~= nil then
-		latest = props.fired
-	end
-	local count = Compose.cell(0)
-	return count
-end
-return Screen
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("still reports a module-scope cell after an else-nested if closes", function()
-		stage {
-			["screen.luau"] = [[
-local function Screen(runtime, Compose, props)
-	if props.ready then
-		return props.value
-	else
-		if props.fallback then
-			return 0
-		end
-	end
-	return 1
-end
-local tally = Compose.cell(0)
-return { Screen = Screen, tally = tally }
-]],
-		}
-		local _, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(output):toContain "CMP030"
-	end)
-
-	it("recognises tooling by the scanned path including the root", function()
-		stage {
-			["lute/shared/sets.luau"] = 'local Author = require("@root/vendor/compose-authoring/authoring")\n',
-		}
-		local ok, output = run_at(STAGE .. "/lute")
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("rejects imports through internal Compose modules", function()
-		stage {
-			["screen.luau"] = "local Cell = require(Packages.compose.core.reactive.cell)\n",
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP019"
-		expect(output):toContain "documented package entry point"
-	end)
-
-	it("rejects the authoring package required from runtime code", function()
-		stage {
-			["screen.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP032"
-		expect(output):toContain "certain"
-		expect(output):toContain "screen.luau:1"
-	end)
-
-	it("does not reject the authoring package required from a build tool", function()
-		stage {
-			["tools/generate.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("does not reject the authoring package required from a spec", function()
-		stage {
-			["generate.spec.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("does not reject the authoring package required from a Verify specification", function()
-		stage {
-			["generate.verify.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
-			["engine.roblox.verify.luau"] = 'local Author = require(Packages["compose-authoring"])\n',
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("marks re-owned nested mount disposers as likely", function()
-		stage {
-			["screen.luau"] = [[
-local cleanup = Compose.cleanup
-cleanup(runtime.mount(App, target))
-Owners.own(owner, runtime.mountFragment(Roots, target))
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP020"
-		expect(output):toContain "likely"
-	end)
-
-	it("finds callback children and uncalled directive aliases", function()
-		stage {
-			["screen.luau"] = [[
-local create = runtime.create
-local Frame = create "Frame"
-local show = Compose.show
-Frame {
-    function() return Child {} end,
-    show,
-}
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP022"
-		expect(output):toContain "CMP023"
 	end)
 
 	for _, constructor in
@@ -486,14 +445,12 @@ Frame {
 		}
 	do
 		it("checks callback children and directives in " .. constructor, function()
-			stage {
+			local ok, output = check {
 				["screen.luau"] = "local Host = runtime.constructors\nlocal Cached = Host.Frame\nlocal show = Compose.show\n"
 					.. constructor
 					.. " { function() return Child {} end, show }"
 					.. (if string.sub(constructor, -1) == "(" then ', "Panel")\n' else "\n"),
 			}
-			local ok, output = run()
-			process.run { "rm", "-rf", STAGE }
 			expect(ok):toBe(false)
 			expect(output):toContain "CMP022"
 			expect(output):toContain "CMP023"
@@ -505,9 +462,7 @@ Frame {
 			local source = declaration
 				.. "\nlocal Frame = Host.Frame\nreturn Frame { function() return Child {} end, Compose.show }\nend\n"
 			local findings = consumerRules.scan(source, "screen.luau")
-			expect(#findings):toBe(2)
-			expect(findings[1].code):toBe "CMP022"
-			expect(findings[2].code):toBe "CMP023"
+			expect({ #findings, findings[1].code, findings[2].code }):toEqual { 2, "CMP022", "CMP023" }
 		end)
 
 		it("accepts injected node children and called directives in " .. declaration, function()
@@ -516,24 +471,6 @@ Frame {
 			expect(consumerRules.scan(source, "screen.luau")):toEqual {}
 		end)
 	end
-
-	it("accepts namespace constructors with node children and called directives", function()
-		stage {
-			["screen.luau"] = [[
-local Host = runtime.constructors
-local show = Compose.show
-return Host.Frame "Panel" {
-    Host.TextLabel { Text = "Hello" },
-    runtime.constructors.Frame { Name = "Child" },
-    show { when = visible, render = Child },
-}
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
 
 	it("preserves masking offsets and findings through long literals and indexed expressions", function()
 		local source = "local payload = [==[\n"
@@ -546,406 +483,23 @@ return Host.Frame "Panel" {
 		expect(#masked):toBe(#source)
 		local findings = consumerRules.scan(source, "screen.luau", masked)
 		expect(findings):toEqual(consumerRules.scan(source, "screen.luau"))
-		expect(#findings):toBe(1)
-		expect(findings[1].code):toBe "CMP023"
+		expect({ #findings, findings[1].code }):toEqual { 1, "CMP023" }
 		expect(string.sub(source, findings[1].offset)):toContain "Compose.show"
 	end)
 
-	it("suggests direct bindings for identity wrappers without failing", function()
-		stage {
-			["screen.luau"] = "local node = Label { Text = function(use) return use(title) end }\n",
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP024"
-		expect(output):toContain "Property = value"
-	end)
-
-	it("does not suggest an invalid direct binding for a generic collection source", function()
-		stage {
-			["screen.luau"] = [[
-keyed {
-    from = function(use)
-        return use(alerts)
-    end,
-    render = AlertRow,
-}
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("flags colon-called runtime operations and directives returned from mount", function()
-		stage {
-			["screen.luau"] = [[
-local keyed = Compose.keyed
-local dispose = runtime:mountFragment(Roots, target)
-runtime.mount(function()
-    return keyed { from = rows, key = keyOf, render = Row }
-end, target)
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP026"
-		expect(output):toContain "CMP027"
-		expect(output):toContain "likely"
-	end)
-
-	it("rejects dot-called runtime controls as certain", function()
-		stage {
-			["screen.luau"] = [[
-local runtime = ComposeRoblox.createRuntime(host)
-local rt = Compose.createRuntime(host)
-runtime.watch(function(use)
-    print(use(hp))
-end)
-rt.settle()
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP028"
-		expect(output):toContain "certain"
-		expect(output):toContain "runtime:watch(...)"
-		expect(output):toContain "rt:settle(...)"
-	end)
-
-	it("leaves module-table watch and colon-called runtime controls alone", function()
-		stage {
-			["screen.luau"] = [[
-local watch = Compose.watch
-Compose.watch(function(use)
-    print(use(hp))
-end)
-runtime:watch(function(use)
-    print(use(hp))
-end)
-runtime:batch(function()
-    step()
-end)
-runtime:settle()
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("marks a peek inside a reactive body as likely", function()
-		stage {
-			["screen.luau"] = [[
-local function Screen()
-    Compose.watch(function(use)
-        label.Text = tostring(level:peek())
-    end)
-    local total = Compose.formula(function(use)
-        return score:peek() + use(bonus)
-    end)
-    return total
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP029"
-		expect(output):toContain "likely"
-		expect(output):toContain "use(value)"
-	end)
-
-	it("still reports the legal write-own-cell peek, as likely with its caveat", function()
-		stage {
-			["screen.luau"] = [[
-local function accumulate()
-    Compose.watch(function(use)
-        totalCell:set(totalCell:peek() + use(delta))
-    end)
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP029"
-		expect(output):toContain "writing a cell this same watch"
-	end)
-
-	it("does not report a peek outside a reactive body", function()
-		stage {
-			["screen.luau"] = [[
-local function report()
-    return level:peek()
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("marks reactive state created at module scope as likely", function()
-		stage {
-			["screen.luau"] = [[
-local count = Compose.cell(0)
-local doubled = Compose.formula(function(use)
-    return use(count) * 2
-end)
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP030"
-		expect(output):toContain "likely"
-		expect(output):toContain "module scope"
-	end)
-
-	it("does not report a shared cell at module scope, which is the sanctioned form", function()
-		stage {
-			["screen.luau"] = [[
-local C = require(Packages.compose.core)
-local presses = Compose.sharedCell(0)
-local anchor = C.sharedCell "north"
-return { presses = presses, anchor = anchor }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("still reports a plain module-scope cell next to a shared one, and names the fix", function()
-		stage {
-			["screen.luau"] = [[
-local presses = Compose.sharedCell(0)
-local tally = Compose.cell(0)
-return { presses = presses, tally = tally }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP030"
-		expect(output):toContain "screen.luau:2"
-		expect(string.find(output, "screen.luau:1", 1, true) == nil):toBe(true)
-		expect(output):toContain "Compose.sharedCell"
-	end)
-
-	it("does not report reactive state created inside a mount body", function()
-		stage {
-			["screen.luau"] = [[
-runtime.mount(function()
-    local count = Compose.cell(0)
-    local caption = Compose.formula(function(use)
-        return ("%d items"):format(use(count))
-    end)
-    return Frame { Text = caption }
-end, target)
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("suggests formula for a cell written from a watch in the same scope", function()
-		stage {
-			["screen.luau"] = [[
-local function Screen()
-    local doubled = Compose.cell(0)
-    Compose.watch(function(use)
-        doubled:set(use(count) * 2)
-    end)
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP031"
-		expect(output):toContain "likely"
-		expect(output):toContain "formula(function(use)"
-	end)
-
-	it("accepts the canonical accumulator form", function()
-		stage {
-			["screen.luau"] = [[
-local accumulator = Compose.accumulator
-local function Hud()
-    local timings = accumulator {
-        from = castFired,
-        reduce = function(previous, event)
-            return withCast(previous, event)
-        end,
-        initial = {},
-    }
-    local sticky = Compose.accumulator {
-        from = progression,
-        reduce = function(previous, level)
-            return if level > previous.level then { level = level, at = now() } else previous
-        end,
-        initial = { level = 0, at = 0 },
-        equals = sameReveal,
-    }
-    return timings, sticky
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("rejects unknown and missing accumulator options", function()
-		stage {
-			["screen.luau"] = [[
-local function Hud()
-    return Compose.accumulator { from = castFired, reducer = merge }
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(false)
-		expect(output):toContain "CMP018"
-		expect(output):toContain "reducer"
-		expect(output):toContain "CMP025"
-		expect(output):toContain "reduce"
-	end)
-
-	it("still reports the hand-rolled event merge the accumulator replaces", function()
-		stage {
-			["screen.luau"] = [[
-local function Hud()
-    local timings = Compose.cell({})
-    Compose.watch(function(use)
-        timings:set(merge(timings:peek(), use(castFired)))
-    end)
-    return timings
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "CMP031"
-		expect(output):toContain "CMP029"
-		expect(output):toContain "Compose.accumulator"
-	end)
-
-	it("leaves unrelated and cross-scope cells and watches alone", function()
-		stage {
-			["screen.luau"] = [[
-local function a()
-    local left = Compose.cell(0)
-    Compose.watch(function(use)
-        print(use(right))
-    end)
-    return left
-end
-local function b()
-    return Compose.cell(0)
-end
-local function c(speed)
-    Compose.watch(function(use)
-        speed:set(use(target))
-    end)
-end
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("leaves canonical aliased structure and public imports alone", function()
-		stage {
-			["screen.luau"] = [[
-local C = require(Packages.compose.core)
-local Roblox = require(Packages.compose.roblox)
-local keyed = C.keyed
-local ordered = C.OrderedCollection
-local show = C.show
-local Frame = Roblox.create "Frame"
-local a = keyed {
-    from = rows,
-    key = function(row) return row.id end,
-    render = function(row)
-        if row.visible then
-            for _, child in row.children do
-                consume(child, row)
-            end
-        end
-        return Row { row }
-    end,
-}
-local b = ordered { from = rows, key = keyOf, render = Row }
-local c = Frame { Text = title, show(visible, function() return Child {} end) }
-]],
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("does not inspect strings, comments, dependencies, or worktrees", function()
-		stage {
-			["screen.luau"] = [====[
-local prose = [==[local value, setter = Compose.cell(0) keyed(rows, Row)]==]
--- local value, setter = Compose.cell(0)
---[=[Owners.own(owner, runtime.mount(App, target))]=]
-return prose
-]====],
-			["Packages/dependency.luau"] = "local value, setter = Compose.cell(0)\n",
-			[".worktrees/candidate.luau"] = "local value, setter = Compose.cell(0)\n",
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
-	it("does not suggest a direct binding when the body transforms it", function()
-		stage {
-			["screen.luau"] = "local node = Label { Text = function(use) return format(use(title)) end }\n",
-		}
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
-		expect(ok):toBe(true)
-		expect(output):toContain "nothing found"
-	end)
-
 	it("stays silent on a pristine generated registry module", function()
-		stage { ["generated/prop-registry.luau"] = generatedRegistrySource() }
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
+		local ok, output = check { ["generated/prop-registry.luau"] = generatedRegistrySource() }
 		expect(ok):toBe(true)
 		expect(output):toContain "nothing found"
 	end)
 
 	it("flags a generated registry module hand-edited after baking", function()
 		local tampered = string.gsub(generatedRegistrySource(), '"TorchA"', '"TorchB"', 1)
-		stage { ["generated/prop-registry.luau"] = tampered }
-		local ok, output = run()
-		process.run { "rm", "-rf", STAGE }
+		local ok, output = check { ["generated/prop-registry.luau"] = tampered }
 		expect(ok):toBe(true)
-		expect(output):toContain "CMP033"
-		expect(output):toContain "likely"
-		expect(output):toContain "generated/prop-registry.luau:5"
+		for _, fragment in { "CMP033", "likely", "generated/prop-registry.luau:5" } do
+			expect(output):toContain(fragment)
+		end
 	end)
 
 	it("never modifies the tree it is pointed at", function()
@@ -963,15 +517,9 @@ return prose
 	end)
 
 	it("says so rather than raising when the root does not exist", function()
-		local result = process.run {
-			"lute",
-			"run",
-			"tools/compose-check.luau",
-			"--root",
-			"build/compose-check-nowhere",
-		}
-		expect(result.ok):toBe(false)
-		expect(result.stdout .. result.stderr):toContain "no such directory"
+		local ok, output = run(nil, "build/compose-check-nowhere")
+		expect(ok):toBe(false)
+		expect(output):toContain "no such directory"
 	end)
 
 	it("assigns a diagnostic code to each readable contract rule", function()

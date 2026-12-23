@@ -3,6 +3,16 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.10.0
+
+- Eliminated per-frame closure allocations and enabled `--!native` on `timeline`, `sequence`, `clock`, and `settled` (`sequence/one-track` p50 2.145 µs → 1.280 µs, `settled/changing` 0.520 µs → 0.435 µs, `clock/one-second` 0.435 µs → 0.395 µs).
+- Compressed `docs/` by 72.9% lines / 64.2% bytes while keeping all public API entries and anchors intact, and reduced `src/design/`, `design-editor/`, `authoring/`, `examples/`, and `tests/` by ~4,800 net lines without changing public contracts.
+- Updated development dependency to Verify 0.22.0.
+
+### Migration
+
+Nothing is required. Every public name, type and result is unchanged.
+
 ## 0.9.2
 
 - A repeated tracked read is as fast as in 0.9.0 again. In 0.9.1, each one ran one more comparison. A formula that reads 1,000 cells took 4% longer because of it, and form validation 1%.

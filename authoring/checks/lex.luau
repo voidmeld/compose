@@ -1,7 +1,7 @@
 --!strict
+
 local function skipQuoted(source: string, index: number): number
-	local quote = string.sub(source, index, index)
-	local cursor = index + 1
+	local quote, cursor = string.sub(source, index, index), index + 1
 	while cursor <= #source do
 		local char = string.sub(source, cursor, cursor)
 		if char == "\\" then
@@ -33,8 +33,47 @@ local function skipComment(source: string, index: number): number
 	local newline = string.find(source, "\n", index, true)
 	return if newline == nil then #source + 1 else newline
 end
+
+local function mask(text: string): string
+	return (string.gsub(text, "[^\n]", " "))
+end
+
+local function blank(source: string, keepQuotes: boolean?): string
+	local out: { string } = {}
+	local cursor, length = 1, #source
+	while cursor <= length do
+		local char = string.sub(source, cursor, cursor)
+		if char == '"' or char == "'" or char == "`" then
+			local stop = skipQuoted(source, cursor)
+			if keepQuotes then
+				local innerEnd = if stop <= length + 1 and string.sub(source, stop - 1, stop - 1) == char
+					then stop - 2
+					else stop - 1
+				table.insert(out, char .. mask(string.sub(source, cursor + 1, innerEnd)) .. char)
+			else
+				table.insert(out, mask(string.sub(source, cursor, stop - 1)))
+			end
+			cursor = stop
+		else
+			local stop = if char == "-" and string.sub(source, cursor, cursor + 1) == "--"
+				then skipComment(source, cursor)
+				elseif char == "[" then skipLong(source, cursor)
+				else nil
+			if stop ~= nil then
+				table.insert(out, mask(string.sub(source, cursor, stop - 1)))
+				cursor = stop
+			else
+				table.insert(out, char)
+				cursor += 1
+			end
+		end
+	end
+	return table.concat(out)
+end
+
 local function lineOf(source: string, position: number): number
 	local _, newlines = string.gsub(string.sub(source, 1, position - 1), "\n", "")
 	return newlines + 1
 end
-return { skipQuoted = skipQuoted, skipLong = skipLong, skipComment = skipComment, lineOf = lineOf }
+
+return { skipQuoted = skipQuoted, skipLong = skipLong, skipComment = skipComment, blank = blank, lineOf = lineOf }

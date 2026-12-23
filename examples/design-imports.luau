@@ -6,21 +6,20 @@ local Design = require "../src/design"
 local TestScene = require "../test-scene"
 
 local function badge(cards: Design.Library): Design.Document
-	local value = Design.document.new("Badge", cards, "Label")
-	value = Design.document.setContract(value, cards, {
+	local doc = Design.document
+	local v = doc.setContract(doc.new("Badge", cards, "Label"), cards, {
 		inputs = {
 			{ id = "name", kind = "value", type = "string", required = true, preview = "Badge" },
 			{ id = "caption", kind = "readable", type = "string", required = true, preview = "New" },
 		},
 		outputs = {},
 	})
-	value = Design.document.nameFromInput(value, cards, "n1", "name")
-	return Design.document.change(value, cards, "n1", "text", { input = "caption" })
+	return doc.change(doc.nameFromInput(v, cards, "n1", "name"), cards, "n1", "text", { input = "caption" })
 end
 
 local function header(assembly: Design.Library): Design.Document
-	local value = Design.document.new("Header", assembly, "Stack")
-	value = Design.document.setContract(value, assembly, {
+	local doc = Design.document
+	local v = doc.setContract(doc.new("Header", assembly, "Stack"), assembly, {
 		inputs = {
 			{
 				id = "layout",
@@ -34,41 +33,38 @@ local function header(assembly: Design.Library): Design.Document
 		},
 		outputs = {},
 	})
-	local status
-	value, status = Design.document.insert(value, assembly, "n1", "Badge")
-	value = Design.document.rename(value, assembly, status, "Status")
-	value = Design.document.change(value, assembly, status, "caption", { input = "status" })
-	return Design.document.setRootVariant(value, assembly, {
-		input = "layout",
-		value = "inline",
-		kind = "Row",
-		props = { gap = { literal = 8 } },
-	})
+	v = Cards.addNode(v, assembly, "n1", "Badge", "Status", "caption", { input = "status" })
+	return doc.setRootVariant(
+		v,
+		assembly,
+		{ input = "layout", value = "inline", kind = "Row", props = { gap = { literal = 8 } } }
+	)
 end
 
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
 	local cards = Cards.library(runtime)
-
-	local badgeSource = Compose.cell(Design.emit(badge(cards), cards))
 	local assembly = Design.imports(cards, {
-		Badge = { source = badgeSource, call = "Badge", prelude = { 'local Badge = require("./Badge")' } },
+		Badge = {
+			source = Compose.cell(Design.emit(badge(cards), cards)),
+			call = "Badge",
+			prelude = { 'local Badge = require("./Badge")' },
+		},
 	})
 	local document = header(assembly)
 	local source = Design.emit(document, assembly)
-	assert(string.find(source, "Badge(UI, {", 1, true), "an imported design emits as a call to its component")
-	assert(Design.emit(Design.parse(source, assembly), assembly) == source, "the assembly round-trips through source")
+	assert(string.find(source, "Badge(UI, {", 1, true), "missing component call")
+	assert(Design.emit(Design.parse(source, assembly), assembly) == source, "round-trip mismatch")
 
 	local status = Compose.cell<<Design.Literal?>> "Open"
 	local function mount(layout: string): (() -> (), Compose.Node)
 		return runtime.mount(function(): Compose.Node
-			local built = Design.render(document, assembly, {
-				inputs = { layout = layout },
-				bindings = { status = { readable = status } },
-			})
-			assert(type(built) == "table" or type(built) == "userdata")
-			return built
+			return Cards.render(
+				document,
+				assembly,
+				{ inputs = { layout = layout }, bindings = { status = { readable = status } } }
+			)
 		end, test.root)
 	end
 	local function describe(root: Compose.Node): string

@@ -33,6 +33,20 @@ local function rowsOf(value: Literal?): { Row }
 	return rows
 end
 
+local function readCell<T>(cell: ReadOnlyValue<T>, use: Use?): T
+	return if use then use(cell) else cell:peek()
+end
+
+local function cellsIn(props: { [string]: Types.Value }): { [string]: true }
+	local found: { [string]: true } = {}
+	for _, property in props do
+		if property.literal ~= nil then
+			Document.cellsOf(property.literal, found)
+		end
+	end
+	return found
+end
+
 local render: (Types.Document, Types.Library, Context?) -> unknown
 render = function(value: Types.Document, library: Types.Library, context: Context?): unknown
 	local supplied: { [string]: Literal } = if context and context.inputs then context.inputs else {}
@@ -53,30 +67,19 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		value = table.clone(value)
 		value.root = table.clone(value.root)
 		if variant.children == nil then
-			local own: { [string]: true } = {}
-			local other: { [string]: true } = {}
-			for _, property in (if chosen then variant.props else value.root.props) do
-				if property.literal ~= nil then
-					Document.cellsOf(property.literal, own)
-				end
-			end
-			for _, property in (if chosen then value.root.props else variant.props) do
-				if property.literal ~= nil then
-					Document.cellsOf(property.literal, other)
-				end
-			end
+			local own = cellsIn(if chosen then variant.props else value.root.props)
+			local other = cellsIn(if chosen then value.root.props else variant.props)
 			local children: { Types.Node } = {}
 			for _, child in value.root.children do
 				if own[child.id] or not other[child.id] then
-					table.insert(children, child)
+					children[#children + 1] = child
 				end
 			end
 			value.root.children = children
 		end
 		if chosen then
-			value.root.kind = variant.kind
-			value.root.props = variant.props
-			value.root.children = variant.children or value.root.children
+			value.root.kind, value.root.props, value.root.children =
+				variant.kind, variant.props, variant.children or value.root.children
 		end
 	end
 	local live = context ~= nil and context.bindings ~= nil
@@ -126,24 +129,17 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 	local function inputValue(id: string, use: Use?): Literal?
 		local binding = bindings[id]
 		if binding ~= nil then
-			local readable = binding.readable
-			if readable ~= nil then
-				return if use then use(readable) else readable:peek()
-			end
-			return binding.literal
+			return if binding.readable ~= nil then readCell(binding.readable, use) else binding.literal
 		end
 		return inputs[id]
 	end
 	local function conditionValue(id: string, item: ReadOnlyValue<Row>?, use: Use?): Literal?
-		local row = if item then (if use then use(item) else item:peek()) else nil
+		local row = if item then readCell(item, use) else nil
 		if Document.input(value, id) == nil and row ~= nil and row[id] ~= nil then
 			return row[id]
 		end
 		local held = states[id]
-		if held ~= nil then
-			return if use then use(held) else held:peek()
-		end
-		return inputValue(id, use)
+		return if held ~= nil then readCell(held, use) else inputValue(id, use)
 	end
 	local function truthy(node: Types.Node, id: string, item: ReadOnlyValue<Row>?, use: Use?): boolean
 		local current = conditionValue(id, item, use)
@@ -157,30 +153,29 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		local binding = bindings[from]
 		local rows = if binding then binding.rows else nil
 		if rows ~= nil then
-			return if use then use(rows) else rows:peek()
+			return readCell(rows, use)
 		end
 		if Document.input(value, from) == nil and item ~= nil then
 			local selected = string.match(from, "^[%w]+%.([%w_]+)$") or from
-			return rowsOf((if use then use(item) else item:peek())[selected])
+			return rowsOf(readCell(item, use)[selected])
 		end
 		return rowsOf(inputValue(from, use))
 	end
 	local references: { [string]: Core.Value<unknown> } = {}
 	local names: { [string]: string } = {}
+	local function ensureRef(id: string)
+		if references[id] == nil then
+			references[id] = Core.cell<<unknown>>(nil)
+		end
+	end
 	local function collect(node: Types.Node)
 		names[node.id] = node.name
 		for _, property in node.props do
-			local target = property.node
-			if target ~= nil and references[target] == nil then
-				references[target] = Core.cell<<unknown>>(nil)
+			if property.node ~= nil then
+				ensureRef(property.node)
 			end
-			local candidates = property.nodes
-			if candidates then
-				for _, candidate in candidates do
-					if references[candidate] == nil then
-						references[candidate] = Core.cell<<unknown>>(nil)
-					end
-				end
+			for _, candidate in property.nodes or {} do
+				ensureRef(candidate)
 			end
 		end
 		for _, child in node.children do
@@ -328,64 +323,49 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 					return { value = build(assert(child), item) }
 				end
 			end
+			local function tokenResolved(tokenName: string): Resolved
+				if resolveToken then
+					return table.clone(resolveToken(tokenName))
+				end
+				return { literal = assert(token, "This design reads theme tokens; supply a token resolver")(tokenName) }
+			end
 			if definition ~= nil and definition.type == "datatype" and type(current) == "table" then
 				local components: { [number]: Resolved } = {}
 				local reactive = false
 				for index, component in current do
-					local tokenName = Datatype.token(component)
-					local inputName = Datatype.input(component)
+					local tokenName, inputName = Datatype.token(component), Datatype.input(component)
 					if (tokenName ~= nil or inputName ~= nil) and type(index) == "number" then
-						local resolved: Resolved
-						if inputName then
-							local preview: Resolved = { literal = inputs[inputName] }
-							resolved = bindings[inputName] or preview
-						else
-							local componentToken = assert(tokenName)
-							local resolver = resolveToken
-							if resolver then
-								resolved = resolver(componentToken)
-							else
-								local preview: Resolved = {
-									literal = assert(token, "This design reads theme tokens; supply a token resolver")(
-										componentToken
-									),
-								}
-								resolved = preview
-							end
-						end
+						local resolved: Resolved = if inputName
+							then bindings[inputName] or { literal = inputs[inputName] }
+							else tokenResolved(assert(tokenName))
 						components[index] = resolved
 						reactive = reactive or resolved.readable ~= nil
 					end
 				end
-				if next(components) == nil then
-					if definition.perRow then
-						local literal = current
-						return {
-							literal = current,
-							value = function(each: ReadOnlyValue<Row>): unknown
-								return withCallbacks(literal, each, owner)
-							end,
+				if next(components) ~= nil then
+					local function numeric(use: Use?): Literal
+						local result: { [string | number]: Literal } = table.clone(current)
+						for index, resolved in components do
+							local number = if resolved.readable
+								then readCell(resolved.readable, use)
+								elseif resolved.value ~= nil then resolved.value
+								else resolved.literal
+							assert(
+								type(number) == "number",
+								`Datatype component {index} needs a numeric token or input`
+							)
+							result[index] = number
+						end
+						return result
+					end
+					return if reactive
+						then {
+							readable = Core.formula(function(use: Use): Literal?
+								return numeric(use)
+							end),
 						}
-					end
-					return { literal = current }
+						else { literal = numeric(nil) }
 				end
-				local function numeric(use: Use?): Literal
-					local result: { [string | number]: Literal } = table.clone(current)
-					for index, resolved in components do
-						local readable = resolved.readable
-						local number = if readable
-							then (if use then use(readable) else readable:peek())
-							else if resolved.value ~= nil then resolved.value else resolved.literal
-						assert(type(number) == "number", `Datatype component {index} needs a numeric token or input`)
-						result[index] = number
-					end
-					return result
-				end
-				return if reactive
-					then { readable = Core.formula(function(use: Use): Literal?
-						return numeric(use)
-					end) }
-					else { literal = numeric(nil) }
 			end
 			if definition ~= nil and definition.perRow then
 				local literal = current

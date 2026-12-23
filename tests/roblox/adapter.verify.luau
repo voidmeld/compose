@@ -6,10 +6,7 @@ local Emulator = require "../../test-scene/roblox"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
+local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local function numberValue(value: unknown, ...: unknown): number
 	assert(type(value) == "number")
@@ -26,13 +23,12 @@ local function signalWithConnect(connect: (unknown, () -> ()) -> Emulator.Connec
 	}
 end
 
-local describe, it, expect = Test.describe, Test.it, Test.expect
-
 describe("nodes parented across owners", function()
 	it("ends the containing owner before a child's destruction can rerun its original watches", function()
 		Compose.__resetForTests()
 		local emulator = Support.emulator { handlerErrors = "raise" }
-		local before = emulator.environment.liveObjects()
+		local env = emulator.environment
+		local before = env.liveObjects()
 		local runtime = Compose.createRuntime(emulator.adapter)
 		local Frame = runtime.create "Frame"
 		local original = Compose.createOwner(runtime.reactor)
@@ -52,11 +48,11 @@ describe("nodes parented across owners", function()
 			return Frame { foreign }
 		end, emulator.root)
 		dispose()
-		expect(emulator.environment.isAlive(Support.instance(foreign))):toBe(true)
-		expect(emulator.environment.parentOf(Support.instance(foreign))):toBe(nil)
+		expect(env.isAlive(Support.instance(foreign))):toBe(true)
+		expect(env.parentOf(Support.instance(foreign))):toBe(nil)
 		Compose.owner.dispose(original)
-		expect(emulator.environment.isAlive(Support.instance(foreign))):toBe(false)
-		expect(emulator.environment.liveObjects()):toBe(before)
+		expect(env.isAlive(Support.instance(foreign))):toBe(false)
+		expect(env.liveObjects()):toBe(before)
 	end)
 
 	it("preserves a newer native parent when an older attachment ends", function()
@@ -82,39 +78,54 @@ describe("nodes parented across owners", function()
 	end)
 end)
 
-type World = {
-	emulator: Support.Emulator,
-	runtime: Compose.Runtime,
-	create: (kind: string) -> Compose.Constructor,
-	root: Compose.Node,
-}
-
-local function world(raiseHandlers: boolean?): World
+local function world(raiseHandlers: boolean?)
 	Compose.__resetForTests()
 	ComposeRoblox.__resetForTests()
 	local emulator = Support.emulator(if raiseHandlers then { handlerErrors = "raise" } else nil)
+	local env = emulator.environment
 	local runtime = ComposeRoblox.createRuntime(emulator.engine)
+	local root = emulator.engine.new "Folder"
 	return {
 		emulator = emulator,
+		env = env,
 		runtime = runtime,
 		create = runtime.create,
-		root = emulator.engine.new "Folder",
+		root = root,
+		mount = function(fn: () -> Compose.Node): (() -> (), Compose.Node)
+			return runtime.mount(fn, root)
+		end,
+		prop = function(node: unknown, key: string): unknown
+			return env.propertyOf(Support.instance(node), key)
+		end,
+		attr = function(node: unknown, key: string): unknown
+			return env.attributeOf(Support.instance(node), key)
+		end,
+		fire = function(node: unknown, event: string)
+			env.fire(Support.instance(node), event)
+		end,
+		children = function(node: unknown)
+			return env.childrenOf(Support.instance(node))
+		end,
+		step = function(frames: number)
+			for _ = 1, frames do
+				env.step(1 / 60)
+			end
+		end,
 	}
 end
 
-local function styledWorld()
+local function styledWorld(isValueBase: boolean?, initial: { [string]: unknown }?)
 	local w = world(true)
-	local env = w.emulator.environment
-	local raw: Emulator.Signal<string> = env.newSignal()
-	local styled: Emulator.Signal<()> = env.newSignal()
-	local values: { [string]: unknown } = { BackgroundTransparency = 0.4, LayoutOrder = 7 }
+	local raw: Emulator.Signal<unknown> = w.env.newSignal()
+	local styled: Emulator.Signal<()> = w.env.newSignal()
+	local values: { [string]: unknown } = initial or { BackgroundTransparency = 0.4, LayoutOrder = 7 }
 	local overrides: { [string]: unknown } = {}
 	local signals: { [string]: Emulator.Signal<()> } = {}
 	local node = {
 		Changed = raw,
 		StyledPropertiesChanged = styled,
-		IsA = function(_self: unknown, _class: string): boolean
-			return false
+		IsA = function(_self: unknown, class: string): boolean
+			return if isValueBase then class == "ValueBase" else false
 		end,
 		GetStyled = function(_self: unknown, property: string): unknown
 			local override = overrides[property]
@@ -122,42 +133,22 @@ local function styledWorld()
 		end,
 		GetPropertyChangedSignal = function(_self: unknown, property: string): Emulator.Signal<()>
 			if signals[property] == nil then
-				signals[property] = env.newSignal()
+				signals[property] = w.env.newSignal()
 			end
 			return signals[property]
 		end,
 	}
-	local host = ComposeRoblox.createHost(w.emulator.engine)
-	return w, host, raw, styled, values, overrides, node
+	return w, ComposeRoblox.createHost(w.emulator.engine), raw, styled, values, overrides, node, signals
 end
 
 describe("roblox adapter", function()
 	describe("styled observation", function()
 		it("observes ValueBase Value and Name through property signals instead of Changed payloads", function()
 			for _, kind in { "StringValue", "NumberValue" } do
-				local w = world(true)
-				local env = w.emulator.environment
-				local changed: Emulator.Signal<unknown> = env.newSignal()
-				local styled: Emulator.Signal<()> = env.newSignal()
-				local valueSignal: Emulator.Signal<()> = env.newSignal()
-				local nameSignal: Emulator.Signal<()> = env.newSignal()
-				local signals: { [string]: Emulator.Signal<()> } = { Value = valueSignal, Name = nameSignal }
 				local initial: unknown = if kind == "StringValue" then "" else 0
 				local nextValue: unknown = if kind == "StringValue" then "next" else 12
-				local values: { [string]: unknown } = { Value = initial, Name = "Value" }
-				local node = {
-					Changed = changed,
-					StyledPropertiesChanged = styled,
-					IsA = function(_self: unknown, class: string): boolean
-						return class == "ValueBase"
-					end,
-					GetStyled = function(_self: unknown, property: string): unknown
-						return values[property]
-					end,
-					GetPropertyChangedSignal = function(_self: unknown, property: string): Emulator.Signal<()>
-						return signals[property]
-					end,
-				}
+				local w, _, changed, _, values, _, node, signals =
+					styledWorld(true, { Value = initial, Name = "Value" })
 				local observed, owner = Support.owned(function()
 					return {
 						w.runtime.observe(node, "Value", { styled = true }),
@@ -178,15 +169,14 @@ describe("roblox adapter", function()
 				expect(observed[1]:peek()):toBe(initial)
 				expect(observed[2]:peek()):toBe "Value"
 				Compose.owner.dispose(owner)
-				expect(env.liveConnections()):toBe(0)
+				expect(w.env.liveConnections()):toBe(0)
 			end
 		end)
 
 		it("shares the style channel and observes only the requested raw properties", function()
 			local w, host, raw, styled, values, overrides, node = styledWorld()
 			local runtime = Compose.createRuntime(host)
-			local env = w.emulator.environment
-			local before = env.liveConnections()
+			local before = w.env.liveConnections()
 			local first = Compose.createOwner(runtime.reactor)
 			local second = Compose.createOwner(runtime.reactor)
 			local alpha = Compose.withOwner(first, function()
@@ -196,7 +186,7 @@ describe("roblox adapter", function()
 				expect(runtime.observe(node, "BackgroundTransparency", { styled = true })):toBe(alpha)
 				return runtime.observe(node, "LayoutOrder", { styled = true })
 			end)
-			expect(env.liveConnections() - before):toBe(3)
+			expect(w.env.liveConnections() - before):toBe(3)
 			overrides.LayoutOrder = 11
 			raw:Fire "LayoutOrder"
 			expect(order:peek()):toBe(7)
@@ -223,10 +213,10 @@ describe("roblox adapter", function()
 			node:GetPropertyChangedSignal("BackgroundTransparency"):Fire()
 			expect(alpha:peek()):toBe(0.2)
 			Compose.owner.dispose(first)
-			expect(env.liveConnections() - before):toBe(3)
+			expect(w.env.liveConnections() - before):toBe(3)
 			Compose.owner.dispose(second)
 			Compose.owner.dispose(second)
-			expect(env.liveConnections()):toBe(before)
+			expect(w.env.liveConnections()):toBe(before)
 		end)
 
 		it("delivers remaining subscribers after errors and handles reentrant removal and acquisition", function()
@@ -259,36 +249,32 @@ describe("roblox adapter", function()
 			styled:Fire()
 			expect(later):toBe(1)
 			assert(stopLater)()
-			expect(w.emulator.environment.liveConnections()):toBe(0)
+			expect(w.env.liveConnections()):toBe(0)
 		end)
 
 		it("unwinds failed style or property channel acquisition", function()
 			local w, host, _, styled, _, _, node = styledWorld()
-			local env = w.emulator.environment
+			local runtime = Compose.createRuntime(host)
+			local function expectUnwind(err: string)
+				Compose.withRootOwner(function(owner)
+					expect(function()
+						runtime.observe(node, "BackgroundTransparency", { styled = true })
+					end):toThrow(err)
+					expect(Compose.owner.size(owner)):toBe(0)
+				end)
+				expect(w.env.liveConnections()):toBe(0)
+			end
 			node.StyledPropertiesChanged = signalWithConnect(function(): Emulator.Connection
 				error "style channel refused"
 			end)
-			local runtime = Compose.createRuntime(host)
-			Compose.withRootOwner(function(owner)
-				expect(function()
-					runtime.observe(node, "BackgroundTransparency", { styled = true })
-				end):toThrow "style channel refused"
-				expect(Compose.owner.size(owner)):toBe(0)
-			end)
-			expect(env.liveConnections()):toBe(0)
+			expectUnwind "style channel refused"
 			node.StyledPropertiesChanged = styled
 			node.GetPropertyChangedSignal = function(): Emulator.Signal<()>
 				return signalWithConnect(function(): Emulator.Connection
 					error "property channel refused"
 				end)
 			end
-			Compose.withRootOwner(function(owner)
-				expect(function()
-					runtime.observe(node, "BackgroundTransparency", { styled = true })
-				end):toThrow "property channel refused"
-				expect(Compose.owner.size(owner)):toBe(0)
-			end)
-			expect(env.liveConnections()):toBe(0)
+			expectUnwind "property channel refused"
 		end)
 
 		it("skips subscribers removed during fanout and disconnects both channels after a cleanup error", function()
@@ -324,15 +310,14 @@ describe("roblox adapter", function()
 			end
 			local stop = observe(node, "LayoutOrder", function() end)
 			expect(stop):toThrow "raw disconnect refused"
-			expect(w.emulator.environment.liveConnections()):toBe(0)
+			expect(w.env.liveConnections()):toBe(0)
 			stop()
 		end)
 	end)
 
 	describe("the host contract", function()
 		it("satisfies the protocol Compose validates", function()
-			local emulator = Support.emulator()
-			local host = ComposeRoblox.createHost(emulator.engine)
+			local host = ComposeRoblox.createHost(Support.emulator().engine)
 			expect(host.name):toBe "roblox"
 			expect(host.events):toBeOk()
 			expect(host.observation):toBeOk()
@@ -342,17 +327,15 @@ describe("roblox adapter", function()
 
 		it("creates, parents, and destroys engine objects", function()
 			local w = world()
-			local before = w.emulator.environment.liveObjects()
-			local dispose, frame = w.runtime.mount(function()
+			local before = w.env.liveObjects()
+			local dispose, frame = w.mount(function()
 				return w.create "Frame" { Name = "Panel" }
-			end, w.root)
-
-			expect(w.emulator.environment.propertyOf(Support.instance(frame), "Name")):toBe "Panel"
-			expect(w.emulator.environment.childrenOf(Support.instance(w.root))):toEqual { frame }
-
+			end)
+			expect(w.prop(frame, "Name")):toBe "Panel"
+			expect(w.children(w.root)):toEqual { frame }
 			dispose()
-			expect(w.emulator.environment.childrenOf(Support.instance(w.root))):toEqual {}
-			expect(w.emulator.environment.liveObjects()):toBe(before)
+			expect(w.children(w.root)):toEqual {}
+			expect(w.env.liveObjects()):toBe(before)
 		end)
 
 		it("detaches live children and accepts already detached or externally destroyed children", function()
@@ -363,12 +346,12 @@ describe("roblox adapter", function()
 			host.render.insertChild(parent, child)
 			host.render.removeChild(parent, child)
 			expect(child.Parent):toBe(nil)
-			expect(emulator.environment.isAlive(Support.instance(child))):toBe(true)
+			expect(emulator.environment.isAlive(child)):toBe(true)
 			host.render.removeChild(parent, child)
 			child:Destroy()
 			expect(child.Parent):toBe(nil)
 			host.render.removeChild(parent, child)
-			expect(emulator.environment.childrenOf(Support.instance(parent))):toEqual {}
+			expect(emulator.environment.childrenOf(parent)):toEqual {}
 			parent:Destroy()
 		end)
 
@@ -383,8 +366,8 @@ describe("roblox adapter", function()
 			local ok, failure = pcall(host.render.insertChild, parent, child, nil)
 			expect(ok):toBe(false)
 			local message = tostring(failure)
-			expect(string.find(message, "host/node-destroyed", 1, true) ~= nil):toBe(true)
-			expect(string.find(message, "Feed was placed in Race after it was destroyed", 1, true) ~= nil):toBe(true)
+			expect(message):toContain "host/node-destroyed"
+			expect(message):toContain "Feed was placed in Race after it was destroyed"
 			parent:Destroy()
 		end)
 
@@ -393,7 +376,7 @@ describe("roblox adapter", function()
 			local borrowed = Support.instance(w.emulator.engine.new "TextButton")
 			borrowed.Parent = Support.instance(w.root)
 			local released, clicks = 0, 0
-			local dispose, frame = w.runtime.mount(function()
+			local dispose, frame = w.mount(function()
 				Compose.cleanup(function()
 					released += 1
 				end)
@@ -401,36 +384,36 @@ describe("roblox adapter", function()
 					clicks += 1
 				end)
 				return w.create "Frame" { w.create "TextLabel" { Text = "owned" } }
-			end, w.root)
-			w.emulator.environment.fire(Support.instance(borrowed), "Activated")
+			end)
+			w.fire(borrowed, "Activated")
 			expect(clicks):toBe(1)
 			local nativeFrame = Support.instance(frame)
 			nativeFrame:Destroy()
 			expect(nativeFrame.Parent):toBe(nil)
 			dispose()
 			dispose()
-			w.emulator.environment.fire(Support.instance(borrowed), "Activated")
+			w.fire(borrowed, "Activated")
 			expect(clicks):toBe(1)
 			expect(released):toBe(1)
-			expect(w.emulator.environment.isAlive(Support.instance(borrowed))):toBe(true)
+			expect(w.env.isAlive(borrowed)):toBe(true)
 			expect(borrowed.Parent):toBe(w.root)
-			expect(w.emulator.environment.liveConnections()):toBe(0)
+			expect(w.env.liveConnections()):toBe(0)
 			borrowed:Destroy()
 		end)
 
 		it("destroys the whole subtree and leaks nothing", function()
 			local w = world()
-			local before = w.emulator.environment.liveObjects()
-			local dispose = w.runtime.mount(function()
+			local before = w.env.liveObjects()
+			local dispose = w.mount(function()
 				return w.create "Frame" {
 					w.create "TextLabel" { Text = "a" },
 					w.create "Frame" { w.create "TextLabel" { Text = "b" } },
 				}
-			end, w.root)
-			expect(w.emulator.environment.liveObjects()):toBe(before + 4)
+			end)
+			expect(w.env.liveObjects()):toBe(before + 4)
 			dispose()
-			expect(w.emulator.environment.liveObjects()):toBe(before)
-			expect(w.emulator.environment.liveConnections()):toBe(0)
+			expect(w.env.liveObjects()):toBe(before)
+			expect(w.env.liveConnections()):toBe(0)
 		end)
 	end)
 
@@ -438,110 +421,94 @@ describe("roblox adapter", function()
 		it("binds a property reactively", function()
 			local w = world()
 			local text = Compose.cell "first"
-			local dispose, label = w.runtime.mount(function()
+			local dispose, label = w.mount(function()
 				return w.create "TextLabel" {
 					Text = function(use)
 						return use(text)
 					end,
 				}
-			end, w.root)
-
-			expect(w.emulator.environment.propertyOf(Support.instance(label), "Text")):toBe "first"
+			end)
+			expect(w.prop(label, "Text")):toBe "first"
 			text:set "second"
 			w.runtime:settle()
-			expect(w.emulator.environment.propertyOf(Support.instance(label), "Text")):toBe "second"
+			expect(w.prop(label, "Text")):toBe "second"
 			dispose()
 		end)
 
 		it("discovers that a connectable member is an event", function()
 			local w = world()
 			local clicks = 0
-			local dispose, button = w.runtime.mount(function()
+			local dispose, button = w.mount(function()
 				return w.create "TextButton" {
 					Text = "Press",
 					Activated = function()
 						clicks += 1
 					end,
 				}
-			end, w.root)
-
-			expect(w.emulator.environment.propertyOf(Support.instance(button), "Activated")):toBeNil()
-			w.emulator.environment.fire(Support.instance(button), "Activated")
+			end)
+			expect(w.prop(button, "Activated")):toBeNil()
+			w.fire(button, "Activated")
 			expect(clicks):toBe(1)
-
 			dispose()
-			expect(w.emulator.environment.liveConnections()):toBe(0)
-			w.emulator.environment.fire(Support.instance(button), "Activated")
+			expect(w.env.liveConnections()):toBe(0)
+			w.fire(button, "Activated")
 			expect(clicks):toBe(1)
 		end)
 
 		it("honours an explicit event key", function()
 			local w = world()
 			local touched = 0
-			local dispose, part = w.runtime.mount(function()
+			local dispose, part = w.mount(function()
 				return w.create "Part" {
 					[Compose.event "Touched"] = function()
 						touched += 1
 					end,
 				}
-			end, w.root)
-
-			w.emulator.environment.fire(Support.instance(part), "Touched")
+			end)
+			w.fire(part, "Touched")
 			expect(touched):toBe(1)
 			dispose()
 		end)
 
 		it("raises a named diagnostic for an event that does not exist", function()
 			local w = world()
-			local ok, err: unknown = pcall(function()
-				w.runtime.mount(function()
-					return w.create "Frame" {
-						[Compose.event "NoSuchEvent"] = function() end,
-					}
-				end, w.root)
-			end)
-			expect(ok):toBe(false)
-			expect(tostring(err)):toContain "host/not-an-event"
+			expect(function()
+				w.mount(function()
+					return w.create "Frame" { [Compose.event "NoSuchEvent"] = function() end }
+				end)
+			end):toThrow "host/not-an-event"
 		end)
 
 		it("restores a class default when clearing a borrowed object's property", function()
 			local w = world()
 			local borrowed = Support.instance(w.emulator.engine.new "Frame")
-			expect(w.emulator.environment.propertyOf(Support.instance(borrowed), "LayoutOrder")):toBe(0)
-
-			local dispose = w.runtime.mount(function()
+			expect(w.prop(borrowed, "LayoutOrder")):toBe(0)
+			local dispose = w.mount(function()
 				w.runtime.decorate(borrowed, { LayoutOrder = 42, Visible = false })
 				return w.create "Frame" {}
-			end, w.root)
-
-			expect(w.emulator.environment.propertyOf(Support.instance(borrowed), "LayoutOrder")):toBe(42)
-			expect(w.emulator.environment.propertyOf(Support.instance(borrowed), "Visible")):toBe(false)
-
+			end)
+			expect(w.prop(borrowed, "LayoutOrder")):toBe(42)
+			expect(w.prop(borrowed, "Visible")):toBe(false)
 			dispose()
-			expect(w.emulator.environment.propertyOf(Support.instance(borrowed), "LayoutOrder")):toBe(0)
-			expect(w.emulator.environment.propertyOf(Support.instance(borrowed), "Visible")):toBe(true)
+			expect(w.prop(borrowed, "LayoutOrder")):toBe(0)
+			expect(w.prop(borrowed, "Visible")):toBe(true)
 		end)
 
 		it("observes a property changed from outside Compose", function()
 			local w = world()
-			local emulator = w.emulator
-			local frame = Support.instance(emulator.engine.new "Frame")
-			local host = ComposeRoblox.createHost(emulator.engine)
-			local observation = required(host.observation)
-
+			local frame = Support.instance(w.emulator.engine.new "Frame")
+			local observation = assert(ComposeRoblox.createHost(w.emulator.engine).observation)
 			local seen = 0
 			local unsubscribe = observation.observeProperty(frame, "Visible", function()
 				seen += 1
 			end)
-
-			emulator.environment.poke(Support.instance(frame), "Visible", false)
+			w.env.poke(frame, "Visible", false)
 			expect(seen):toBe(1)
 			frame.Visible = false
 			expect(seen):toBe(1)
-
 			unsubscribe()
 			unsubscribe()
-			emulator.environment.poke(Support.instance(frame), "Visible", true)
+			w.env.poke(frame, "Visible", true)
 			expect(seen):toBe(1)
 		end)
 	end)
@@ -550,50 +517,42 @@ describe("roblox adapter", function()
 		it("writes and follows an attribute", function()
 			local w = world()
 			local tier = Compose.cell(1)
-			local dispose, frame = w.runtime.mount(function()
+			local dispose, frame = w.mount(function()
 				return w.create "Frame" { Attributes = { Tier = tier, Faction = "north" } }
-			end, w.root)
-
-			expect(w.emulator.environment.attributeOf(Support.instance(frame), "Tier")):toBe(1)
-			expect(w.emulator.environment.attributeOf(Support.instance(frame), "Faction")):toBe "north"
-
-			expect(w.emulator.environment.propertyOf(Support.instance(frame), "Tier")):toBe(nil)
-
+			end)
+			expect(w.attr(frame, "Tier")):toBe(1)
+			expect(w.attr(frame, "Faction")):toBe "north"
+			expect(w.prop(frame, "Tier")):toBe(nil)
 			tier:set(4)
 			w.runtime:settle()
-			expect(w.emulator.environment.attributeOf(Support.instance(frame), "Tier")):toBe(4)
+			expect(w.attr(frame, "Tier")):toBe(4)
 			dispose()
 		end)
 
 		it("clears an attribute when its value becomes nil", function()
 			local w = world()
-			local tier = Compose.cell((function(value: number?): number?
-				return value
-			end)(1))
-			local dispose, frame = w.runtime.mount(function()
+			local tier = Compose.cell<<number?>>(1)
+			local dispose, frame = w.mount(function()
 				return w.create "Frame" { Attributes = { Tier = tier } }
-			end, w.root)
-
+			end)
 			tier:set(nil)
 			w.runtime:settle()
-			expect(w.emulator.environment.attributeOf(Support.instance(frame), "Tier")):toBe(nil)
+			expect(w.attr(frame, "Tier")):toBe(nil)
 			dispose()
 		end)
 
 		it("reports a value the store will not hold rather than raising raw", function()
 			local w = world()
-
 			local ok, err: unknown = pcall(function()
-				w.runtime.mount(function()
+				w.mount(function()
 					return w.create "Frame" { Attributes = { Tier = { deep = true } } }
-				end, w.root)
+				end)
 			end)
 			expect(ok):toBe(false)
-
 			local report = Compose.parseDiagnostic(tostring(err))
 			expect(report ~= nil):toBe(true)
-			expect((required(report)).code):toBe "props/attribute-value"
-			expect(#w.emulator.environment.childrenOf(Support.instance(w.root))):toBe(0)
+			expect(assert(report).code):toBe "props/attribute-value"
+			expect(#w.children(w.root)):toBe(0)
 		end)
 	end)
 
@@ -601,7 +560,7 @@ describe("roblox adapter", function()
 		it("mounts a keyed collection and keeps identity across a reorder", function()
 			local w = world()
 			local rows = Compose.cell { "a", "b", "c" }
-			local dispose, frame = w.runtime.mount(function()
+			local dispose, frame = w.mount(function()
 				return w.create "Frame" {
 					Compose.keyed {
 						from = function(use: Compose.Use)
@@ -612,7 +571,6 @@ describe("roblox adapter", function()
 								Text = function(use)
 									return use(value)
 								end,
-
 								LayoutOrder = function(use)
 									return use(index)
 								end,
@@ -620,23 +578,17 @@ describe("roblox adapter", function()
 						end,
 					},
 				}
-			end, w.root)
-
-			local before = w.emulator.environment.childrenOf(Support.instance(frame))
+			end)
+			local before = w.children(frame)
 			rows:set { "c", "a", "b" }
 			w.runtime:settle()
-
-			local after = w.emulator.environment.childrenOf(Support.instance(frame))
+			local after = w.children(frame)
 			expect(#after):toBe(3)
 			local byText: { [string]: number } = {}
 			for _, child in after do
-				byText[tostring(w.emulator.environment.propertyOf(Support.instance(child), "Text"))] =
-					numberValue(w.emulator.environment.propertyOf(Support.instance(child), "LayoutOrder"))
+				byText[tostring(w.prop(child, "Text"))] = numberValue(w.prop(child, "LayoutOrder"))
 			end
-			expect(byText.c):toBe(1)
-			expect(byText.a):toBe(2)
-			expect(byText.b):toBe(3)
-
+			expect(byText):toEqual { c = 1, a = 2, b = 3 }
 			for _, child in before do
 				expect(after):toContain(child)
 			end
@@ -655,8 +607,7 @@ describe("roblox adapter", function()
 					},
 				}
 			end
-			local first = ComposeRoblox.codecs(source(0))
-			local second = ComposeRoblox.codecs(source(100))
+			local first, second = ComposeRoblox.codecs(source(0)), ComposeRoblox.codecs(source(100))
 			local components: { number } = {}
 			local codec = assert(first.Vector2)
 			codec.encode({ X = 2, Y = 4 }, components)
@@ -667,8 +618,7 @@ describe("roblox adapter", function()
 		end)
 
 		it("supplies a codec for every datatype the engine supplies", function()
-			local emulator = Support.emulator()
-			expect(ComposeRoblox.animatableTypes(emulator.engine)):toEqual {
+			expect(ComposeRoblox.animatableTypes(Support.emulator().engine)):toEqual {
 				"CFrame",
 				"Color3",
 				"UDim",
@@ -682,8 +632,7 @@ describe("roblox adapter", function()
 			local w = world()
 			local UDim2 = Support.datatypes.UDim2.new
 			local target = Compose.cell(UDim2(0, 0, 0, 0))
-
-			local dispose, frame = w.runtime.mount(function()
+			local dispose, frame = w.mount(function()
 				local smooth = w.runtime
 					.motion(assert(ComposeRoblox.codecs(w.emulator.engine).UDim2))
 					.spring(function(use)
@@ -694,15 +643,11 @@ describe("roblox adapter", function()
 						return use(smooth)
 					end,
 				}
-			end, w.root)
-
+			end)
 			target:set(UDim2(1, 100, 0.5, 20))
 			w.runtime:settle()
-			for _ = 1, 240 do
-				w.emulator.environment.step(1 / 60)
-			end
-
-			local size = w.emulator.environment.propertyOf(Support.instance(frame), "Size")
+			w.step(240)
+			local size = w.prop(frame, "Size")
 			local x, y = Support.read(size, "X"), Support.read(size, "Y")
 			expect(Support.read(x, "Scale")):toBeCloseTo(1, 1e-6)
 			expect(Support.read(x, "Offset")):toBe(100)
@@ -715,8 +660,7 @@ describe("roblox adapter", function()
 			local w = world()
 			local Color3 = Support.datatypes.Color3.new
 			local target = Compose.cell(Color3(0, 0, 0))
-
-			local dispose, frame = w.runtime.mount(function()
+			local dispose, frame = w.mount(function()
 				local smooth = w.runtime
 					.motion(assert(ComposeRoblox.codecs(w.emulator.engine).Color3))
 					.spring(function(use)
@@ -727,17 +671,16 @@ describe("roblox adapter", function()
 						return use(smooth)
 					end,
 				}
-			end, w.root)
-
+			end)
 			target:set(Color3(1, 1, 1))
 			w.runtime:settle()
 			local sawOvershoot = false
 			for _ = 1, 200 do
-				w.emulator.environment.step(1 / 60)
-				local colour = w.emulator.environment.propertyOf(Support.instance(frame), "BackgroundColor3")
-				expect(Support.read(colour, "R")):toBeLessThanOrEqual(1)
-				expect(Support.read(colour, "R")):toBeGreaterThanOrEqual(0)
-				if Support.read(colour, "R") == 1 then
+				w.env.step(1 / 60)
+				local r = Support.read(w.prop(frame, "BackgroundColor3"), "R")
+				expect(r):toBeLessThanOrEqual(1)
+				expect(r):toBeGreaterThanOrEqual(0)
+				if r == 1 then
 					sawOvershoot = true
 				end
 			end
@@ -748,7 +691,7 @@ describe("roblox adapter", function()
 		it("disconnects from the heartbeat once settled and after disposal", function()
 			local w = world()
 			local target = Compose.cell(0)
-			local dispose = w.runtime.mount(function()
+			local dispose = w.mount(function()
 				local smooth = w.runtime.spring(function(use)
 					return use(target)
 				end, { period = 0.1 })
@@ -757,25 +700,19 @@ describe("roblox adapter", function()
 						return math.round(use(smooth))
 					end,
 				}
-			end, w.root)
-
-			local idle = w.emulator.environment.liveConnections()
+			end)
+			local idle = w.env.liveConnections()
 			target:set(10)
 			w.runtime:settle()
-			expect(w.emulator.environment.liveConnections()):toBe(idle + 1)
-
-			for _ = 1, 200 do
-				w.emulator.environment.step(1 / 60)
-			end
-			expect(w.emulator.environment.liveConnections()):toBe(idle)
-
+			expect(w.env.liveConnections()):toBe(idle + 1)
+			w.step(200)
+			expect(w.env.liveConnections()):toBe(idle)
 			dispose()
-			expect(w.emulator.environment.liveConnections()):toBe(0)
+			expect(w.env.liveConnections()):toBe(0)
 		end)
 
 		it("round-trips a CFrame through the quaternion codec", function()
 			local Codecs = require "../../src/roblox/codecs"
-
 			local rotation = { 0, 0, 1, 0, 1, 0, -1, 0, 0 }
 			local x, y, z, wComponent = Codecs.quaternionFromRotation(rotation)
 			local rebuilt = Codecs.rotationFromQuaternion(x, y, z, wComponent)
@@ -790,28 +727,27 @@ describe("roblox adapter", function()
 			local w = world()
 			local cleanup = ComposeRoblox.createCleanup(w.emulator.engine.typeName)
 			local button = Support.instance(w.emulator.engine.new "TextButton")
-			local dispose = w.runtime.mount(function()
-				local connection = Support.invokeMethod(Support.instance(button).Activated, "Connect", function() end)
+			local dispose = w.mount(function()
+				local connection = Support.invokeMethod(button.Activated, "Connect", function() end)
 				cleanup(connection)
 				return w.create "Frame" {}
-			end, w.root)
-
-			expect(w.emulator.environment.liveConnections()):toBe(1)
+			end)
+			expect(w.env.liveConnections()):toBe(1)
 			dispose()
-			expect(w.emulator.environment.liveConnections()):toBe(0)
+			expect(w.env.liveConnections()):toBe(0)
 		end)
 
 		it("destroys an engine object handed to it", function()
 			local w = world()
 			local cleanup = ComposeRoblox.createCleanup(w.emulator.engine.typeName)
 			local extra = Support.instance(w.emulator.engine.new "Folder")
-			local before = w.emulator.environment.liveObjects()
-			local dispose = w.runtime.mount(function()
+			local before = w.env.liveObjects()
+			local dispose = w.mount(function()
 				cleanup(extra)
 				return w.create "Frame" {}
-			end, w.root)
+			end)
 			dispose()
-			expect(w.emulator.environment.liveObjects()):toBe(before - 1)
+			expect(w.env.liveObjects()):toBe(before - 1)
 		end)
 	end)
 end)

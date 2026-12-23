@@ -1,29 +1,23 @@
 --!strict
-
 local Compose = require "../src/core"
-local RobloxEmulator = require "../test-scene/roblox"
 local Engine = require "../src/roblox/engine"
+local RobloxEmulator = require "../test-scene/roblox"
 local Verify = require "@verify/src/roblox"
 
 local function run(): string
-	local environment = Verify.testEnvironment()
-	local emulator = RobloxEmulator.create(environment, Verify.environmentEngine(environment))
-	local runtime = Compose.createRuntime(emulator.adapter)
+	local inst = Verify.assertInstance
+	local env = Verify.testEnvironment()
+	local emu = RobloxEmulator.create(env, Verify.environmentEngine(env))
+	local runtime = Compose.createRuntime(emu.adapter)
 	local Host = runtime.constructors
-
-	local rig = emulator.createInstance("Model", {
+	local rig = emu.createInstance("Model", {
 		Name = "Rig",
-		emulator.createInstance("Humanoid", { emulator.createInstance "Animator" }),
-		Parent = emulator.root,
+		emu.createInstance("Humanoid", { emu.createInstance "Animator" }),
+		Parent = emu.root,
 	})
-	local humanoid = rig:FindFirstChildOfClass "Humanoid"
-	local animator = (Verify.assertInstance(humanoid)):FindFirstChildOfClass "Animator"
-	local clip = emulator.createInstance "Animation"
-
-	local tier = Compose.cell(1)
-	local track: Verify.Instance? = nil
-
-	local arm: Verify.Instance? = nil
+	local animator = inst(rig:FindFirstChildOfClass "Humanoid"):FindFirstChildOfClass "Animator"
+	local clip, tier = emu.createInstance "Animation", Compose.cell(1)
+	local track: Verify.Instance?, arm: Verify.Instance? = nil, nil
 
 	local dispose, mounted = runtime.mount(function()
 		return Host.ScreenGui {
@@ -38,50 +32,41 @@ local function run(): string
 							return use(tier)
 						end,
 					},
-
 					Activated = function()
-						(Verify.assertInstance(arm)):SetAttribute("State", "armed")
+						inst(arm):SetAttribute("State", "armed")
 						tier:set(tier:peek() + 1)
-						track = Verify.assertInstance(Engine.invoke(Engine.readMember, animator, "LoadAnimation", clip))
-						local playing = Verify.assertInstance(track)
-						Engine.invoke(Engine.readMember, playing, "Play")
+						local loaded = inst(Engine.invoke(Engine.readMember, animator, "LoadAnimation", clip))
+						track = loaded
+						Engine.invoke(Engine.readMember, loaded, "Play")
 					end,
 				},
 			},
 		}
-	end, emulator.root)
+	end, emu.root)
 
-	local gui = Verify.assertInstance(mounted)
-	arm = gui:FindFirstChild("Arm", true)
-	assert((Verify.assertInstance(arm)):IsA "GuiObject", "the simulated class chain answers IsA")
-	assert((Verify.assertInstance(arm)):GetAttribute "Tier" == 1, "the declarative attribute reached the instance")
-
-	emulator.environment.fire(Verify.assertInstance(arm), "Activated")
+	local gui = inst(mounted)
+	local button = inst(gui:FindFirstChild("Arm", true))
+	arm = button
+	assert(button:IsA "GuiObject" and button:GetAttribute "Tier" == 1, "mounted button mismatch")
+	env.fire(button, "Activated")
 	runtime:settle()
-
-	assert((Verify.assertInstance(arm)):GetAttribute "State" == "armed", "the handler's own SetAttribute took")
-	assert((Verify.assertInstance(track)).IsPlaying, "the loaded track was told to play")
+	local playing = inst(track)
 	assert(
-		(Verify.assertInstance(track)).ClassName == "AnimationTrack",
-		"LoadAnimation returns a track, not a stub table"
+		button:GetAttribute "State" == "armed" and playing.IsPlaying and playing.ClassName == "AnimationTrack",
+		"activation mismatch"
 	)
 
-	local before = emulator.environment.liveObjects()
-	emulator.failNext "setProperty"
+	local before = env.liveObjects()
+	emu.failNext "setProperty"
 	assert(not pcall(function()
 		runtime.mount(function()
 			return Host.Frame { Name = "Doomed" }
-		end, emulator.root)
-	end), "the injected failure must surface")
-	assert(emulator.environment.liveObjects() == before, "a failed mount leaves no instance behind")
+		end, emu.root)
+	end) and env.liveObjects() == before, "fault injection mismatch")
 
-	local state = tostring((Verify.assertInstance(arm)):GetAttribute "State")
-	local reached = tier:peek()
-
+	local state, reached = tostring(button:GetAttribute "State"), tier:peek()
 	dispose()
-	assert(gui.Parent == nil, "what Compose created is destroyed")
-	assert(rig.Parent == emulator.root, "what it was handed is left standing")
-
+	assert(gui.Parent == nil and rig.Parent == emu.root, "disposal mismatch")
 	return ("%s tier %d"):format(state, reached)
 end
 

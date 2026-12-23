@@ -3,22 +3,10 @@
 local Diagnostics = require "./diagnostics"
 local Set = require "./set"
 
-type Entry = Set.Entry
 type EntrySet = Set.EntrySet
 
-export type RefRule = {
-	field: string,
-	into: EntrySet?,
-	oneOf: { string }?,
-}
-
-export type Rules = {
-	idPattern: string?,
-	unique: boolean?,
-	required: { string }?,
-	refs: { RefRule }?,
-}
-
+export type RefRule = { field: string, into: EntrySet?, oneOf: { string }? }
+export type Rules = { idPattern: string?, unique: boolean?, required: { string }?, refs: { RefRule }? }
 export type Violation = {
 	setName: string,
 	entryId: string,
@@ -69,11 +57,9 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 	local firstIndexOf: { [string]: number } = {}
 	for index, entry in ipairs(set.entries) do
 		local id = set:idOf(entry)
-
 		if rules.idPattern ~= nil and string.match(id, rules.idPattern) == nil then
 			violate(id, "idPattern", ("id %q does not match pattern %q"):format(id, rules.idPattern))
 		end
-
 		if rules.unique == true then
 			local first = firstIndexOf[id]
 			if first ~= nil then
@@ -86,7 +72,6 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 				firstIndexOf[id] = index
 			end
 		end
-
 		if rules.required ~= nil then
 			for _, field in rules.required do
 				if entry[field] == nil then
@@ -94,28 +79,24 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 				end
 			end
 		end
-
 		if refs ~= nil then
 			for position, rule in refs do
 				local value = entry[rule.field]
 				if value == nil then
 					continue
 				end
-				local into = rule.into
-				if into ~= nil then
-					if type(value) ~= "string" or targets[position][value] == nil then
-						violate(
-							id,
-							"refs",
-							("field %q = %s is not an id in set %q"):format(
-								rule.field,
-								Diagnostics.describe(value),
-								into.name
-							)
+				local into, oneOf = rule.into, rule.oneOf
+				if into ~= nil and (type(value) ~= "string" or targets[position][value] == nil) then
+					violate(
+						id,
+						"refs",
+						("field %q = %s is not an id in set %q"):format(
+							rule.field,
+							Diagnostics.describe(value),
+							into.name
 						)
-					end
+					)
 				end
-				local oneOf = rule.oneOf
 				if oneOf ~= nil and (type(value) ~= "string" or table.find(oneOf, value) == nil) then
 					violate(
 						id,
@@ -130,10 +111,7 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 			end
 		end
 	end
-
 	return #violations == 0, violations
 end
 
-return {
-	validate = validate,
-}
+return { validate = validate }

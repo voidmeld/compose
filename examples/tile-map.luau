@@ -7,13 +7,10 @@ local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
 	local Host = runtime.constructors
-	local initialViewport: Compose.TileCollectionViewport = { x = 0, y = 0, width = 96, height = 64 }
-	local viewport = Compose.cell(initialViewport)
-	local edited = Compose.cell((function(value: string?): string?
-		return value
-	end) "grass")
-	local reads = 0
-	local rectangles: { Compose.FocusRect } = {}
+	local viewport = Compose.cell<<Compose.TileCollectionViewport>> { x = 0, y = 0, width = 96, height = 64 }
+	local edited = Compose.cell<<string?>> "grass"
+	local reads, rectangles: { Compose.FocusRect } = 0, {}
+
 	local dispose, root = runtime.mount(function()
 		return Host.Frame {
 			Compose.TileCollection {
@@ -31,30 +28,30 @@ local function run(): string
 						rectangles,
 						{ x = placement.x, y = placement.y, width = placement.width, height = placement.height }
 					)
-					return Host.Tile {
-						Image = value,
-						X = placement.x,
-						Y = placement.y,
-					}
+					return Host.Tile { Image = value, X = placement.x, Y = placement.y }
 				end,
 			},
 		}
 	end, test.root)
-	assert(reads == 6, "mount scanned beyond the viewport")
-	assert(#test.childrenOf(root) == 6, "mount retained more than the visible tiles")
-	local selected = Compose.focusNeighbor(rectangles[1], rectangles, "right")
-	assert(selected == 2, "directional focus did not reach the adjacent tile")
+	assert(reads == 6 and #test.childrenOf(root) == 6, "mount scanned or retained beyond the viewport")
+	assert(
+		Compose.focusNeighbor(rectangles[1], rectangles, "right") == 2,
+		"directional focus did not reach the adjacent tile"
+	)
 
 	test.resetCounts()
 	edited:set "water"
-	assert(test.counts().setProperty == 1, "editing one tile wrote unrelated host properties")
-	assert(test.counts().createNode == 0, "editing a tile rebuilt it")
+	assert(
+		test.counts().setProperty == 1 and test.counts().createNode == 0,
+		"editing one tile did unexpected host work"
+	)
 
 	test.resetCounts()
 	viewport:set { x = 32, y = 0, width = 96, height = 64 }
-	assert(test.counts().createNode == 2, "panning rebuilt retained tiles")
-	assert(test.counts().destroyNode == 2, "panning kept departed tiles")
-	assert(#test.childrenOf(root) == 6, "panning grew the mounted population")
+	assert(
+		test.counts().createNode == 2 and test.counts().destroyNode == 2 and #test.childrenOf(root) == 6,
+		"panning work mismatch"
+	)
 	dispose()
 	assert(test.liveNodes() == 1, "tile map disposal leaked nodes")
 	return "6 of 1000000 tiles | edit 1 write | pan 2 enter, 2 leave | focus 2"

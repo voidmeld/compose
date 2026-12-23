@@ -3,17 +3,10 @@
 local Compose = require "../src/core"
 local TestScene = require "../test-scene"
 
-local function stringValue(value: unknown): string
-	assert(type(value) == "string")
-	return value
-end
-
 local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
-
-	local count = Compose.cell(0)
+	local Host, count = runtime.constructors, Compose.cell(0)
 
 	local dispose, root = runtime.mount(function()
 		return Host.Panel {
@@ -26,8 +19,7 @@ local function run(): string
 
 	count:set(3)
 	runtime:settle()
-
-	local label = stringValue(test.propertyOf(root, "Label"))
+	local label = tostring(test.propertyOf(root, "Label"))
 	dispose()
 	return label
 end

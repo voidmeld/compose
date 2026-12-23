@@ -9,59 +9,78 @@ type Literal = Types.Literal
 type Library = Types.Library
 type Value = Types.Value
 type Record = { [string | number]: Literal }
+type TokenKind = "name" | "string" | "number" | "symbol"
+type Token = { kind: TokenKind, text: string, start: number, finish: number }
+
+export type ImportGroup = { kind: "require" | "service", name: string }
 
 local source = {}
 
-type Token = { kind: "name" | "string" | "number" | "symbol", text: string, start: number, finish: number }
+local INPUT_KINDS: { [string]: Types.InputKind } = { value = "value", readable = "readable", cell = "cell" }
+local INPUT_TYPES: { [string]: Types.InputType } = {
+	string = "string",
+	number = "number",
+	boolean = "boolean",
+	color = "color",
+	image = "image",
+	vector3 = "vector3",
+	list = "list",
+	record = "record",
+	slot = "slot",
+	node = "node",
+}
 
 local function tokenize(code: string): { Token }
 	local tokens: { Token } = {}
 	local at = 1
+	local function push(kind: TokenKind, text: string, finish: number)
+		tokens[#tokens + 1] = { kind = kind, text = text, start = at, finish = finish }
+		at = finish + 1
+	end
 	while at <= #code do
-		local character = string.sub(code, at, at)
+		local ch = string.sub(code, at, at)
 		local _, space = string.find(code, "^%s+", at)
 		if space then
 			at = space + 1
 		elseif string.sub(code, at, at + 1) == "--" then
 			local stop = string.find(code, "\n", at, true)
 			at = if stop then stop + 1 else #code + 1
-		elseif character == '"' then
+		elseif ch == '"' then
 			local stop = at + 1
 			while stop <= #code and string.sub(code, stop, stop) ~= '"' do
 				stop += if string.sub(code, stop, stop) == "\\" then 2 else 1
 			end
-			tokens[#tokens + 1] = { kind = "string", text = string.sub(code, at, stop), start = at, finish = stop }
-			at = stop + 1
-		elseif string.match(character, "[%a_]") then
+			push("string", string.sub(code, at, stop), stop)
+		elseif string.match(ch, "[%a_]") then
 			local word = assert(string.match(code, "^[%w_]+", at))
-			tokens[#tokens + 1] = { kind = "name", text = word, start = at, finish = at + #word - 1 }
-			at += #word
+			push("name", word, at + #word - 1)
 		elseif string.match(code, "^%-?%d", at) then
-			local number = string.match(code, "^%-?%d+%.?%d*[eE][%+%-]?%d+", at)
+			local num = string.match(code, "^%-?%d+%.?%d*[eE][%+%-]?%d+", at)
 				or assert(string.match(code, "^%-?%d+%.?%d*", at))
-			tokens[#tokens + 1] = { kind = "number", text = number, start = at, finish = at + #number - 1 }
-			at += #number
+			push("number", num, at + #num - 1)
 		elseif string.sub(code, at, at + 2) == "..." then
-			tokens[#tokens + 1] = { kind = "symbol", text = "...", start = at, finish = at + 2 }
-			at += 3
+			push("symbol", "...", at + 2)
 		else
-			tokens[#tokens + 1] = { kind = "symbol", text = character, start = at, finish = at }
-			at += 1
+			push("symbol", ch, at)
 		end
 	end
 	return tokens
 end
 
 local function unquote(text: string): string
-	local inner = string.sub(text, 2, -2)
 	return (
-		string.gsub(inner, "\\(.)", function(escaped: string): string
+		string.gsub(string.sub(text, 2, -2), "\\(.)", function(escaped: string): string
 			return if escaped == "n" then "\n" elseif escaped == "t" then "\t" else escaped
 		end)
 	)
 end
 
-export type ImportGroup = { kind: "require" | "service", name: string }
+local function caseNode(base: Node, props: { [string]: Value }, children: { Node }): Node
+	local wrapper = table.clone(base)
+	wrapper.rowVariant = nil
+	wrapper.props, wrapper.children = props, children
+	return wrapper
+end
 
 function source.importGroup(line: string): ImportGroup?
 	if string.sub(line, 1, 6) ~= "local " or string.find(line, "\n", 1, true) ~= nil then
@@ -159,76 +178,73 @@ function source.typeImports(code: string, provided: string): { string }?
 			known[name.text] = true
 		end
 	end
-	local function declarations(text: string): { string }
-		local tokens = tokenize(text)
-		local result: { string } = {}
-		local at = 1
-		local function peek(offset: number?): string
-			local token = tokens[at + (offset or 0)]
-			return if token then token.text else ""
+	local tokens = tokenize(code)
+	local result: { string } = {}
+	local at = 1
+	local function peek(offset: number?): string
+		local token = tokens[at + (offset or 0)]
+		return if token then token.text else ""
+	end
+	local function take(expected: string)
+		assert(peek() == expected, "Type imports require a static module path")
+		at += 1
+	end
+	while tokens[at] do
+		if peek() == "local" and (peek(1) == "design" or peek(1) == "_design") then
+			break
 		end
-		local function take(expected: string)
-			assert(peek() == expected, "Type imports require a static module path")
+		if peek() ~= "local" or peek(2) ~= "=" or peek(3) ~= "require" then
+			at += 1
+			continue
+		end
+		local start = at
+		local imported = tokens[at + 1]
+		assert(imported.kind == "name", "Type imports declare a local name")
+		at += 4
+		if known[imported.text] then
+			continue
+		end
+		local parenthesized = peek() == "("
+		if parenthesized then
 			at += 1
 		end
-		while tokens[at] do
-			if peek() == "local" and (peek(1) == "design" or peek(1) == "_design") then
-				break
-			end
-			if peek() ~= "local" or peek(2) ~= "=" or peek(3) ~= "require" then
+		local first = assert(tokens[at], "Type imports require a module path")
+		at += 1
+		if first.kind ~= "string" then
+			assert(parenthesized and first.kind == "name", "Type imports require a static module path")
+			if first.text == "game" and peek() == ":" then
+				take ":"
+				take "GetService"
+				take "("
+				assert(tokens[at] and tokens[at].kind == "string", "Type imports name a service")
 				at += 1
-				continue
-			end
-			local start = at
-			local imported = tokens[at + 1]
-			assert(imported.kind == "name", "Type imports declare a local name")
-			at += 4
-			if known[imported.text] then
-				continue
-			end
-			local parenthesized = peek() == "("
-			if parenthesized then
-				at += 1
-			end
-			local first = assert(tokens[at], "Type imports require a module path")
-			at += 1
-			if first.kind ~= "string" then
-				assert(parenthesized and first.kind == "name", "Type imports require a static module path")
-				if first.text == "game" and peek() == ":" then
-					take ":"
-					take "GetService"
-					take "("
-					assert(tokens[at] and tokens[at].kind == "string", "Type imports name a service")
-					at += 1
-					take ")"
-				end
-				while peek() == "." or peek() == "[" do
-					local bracketed = peek() == "["
-					at += 1
-					local segment = assert(tokens[at], "Type imports require a path segment")
-					assert(
-						segment.kind == (if bracketed then "string" else "name"),
-						"Type imports require static path segments"
-					)
-					at += 1
-					if bracketed then
-						take "]"
-					end
-				end
-			end
-			if parenthesized then
 				take ")"
 			end
-			assert(
-				peek() == "" or peek() == "local" or peek() == "export" or peek() == "type" or peek() == "return",
-				"Type imports require a static module path"
-			)
-			table.insert(result, string.sub(text, tokens[start].start, tokens[at - 1].finish))
+			while peek() == "." or peek() == "[" do
+				local bracketed = peek() == "["
+				at += 1
+				local segment = assert(tokens[at], "Type imports require a path segment")
+				assert(
+					segment.kind == (if bracketed then "string" else "name"),
+					"Type imports require static path segments"
+				)
+				at += 1
+				if bracketed then
+					take "]"
+				end
+			end
 		end
-		return result
+		if parenthesized then
+			take ")"
+		end
+		local nextTok = peek()
+		assert(
+			nextTok == "" or nextTok == "local" or nextTok == "export" or nextTok == "type" or nextTok == "return",
+			"Type imports require a static module path"
+		)
+		table.insert(result, string.sub(code, tokens[start].start, tokens[at - 1].finish))
 	end
-	local imports = declarations(code)
-	return if #imports > 0 then imports else nil
+	return if #result > 0 then result else nil
 end
 
 local function readLiteral(
@@ -310,6 +326,15 @@ local function text(record: Record, key: string): string
 	return found
 end
 
+local function optional(record: Record, key: string): string?
+	return if record[key] == nil then nil else text(record, key)
+end
+
+local function optStr(record: Record, key: string): string?
+	local found = record[key]
+	return if type(found) == "string" then found else nil
+end
+
 local function list(record: Record, key: string): { Record }
 	local found = record[key]
 	local result: { Record } = {}
@@ -324,27 +349,31 @@ local function list(record: Record, key: string): { Record }
 	return result
 end
 
+local function stringList(found: Literal?, listErr: string?, itemErr: string): { string }?
+	if found == nil or (listErr == nil and type(found) ~= "table") then
+		return nil
+	end
+	assert(type(found) == "table", listErr)
+	local items: { string } = {}
+	for _, entry in found do
+		assert(type(entry) == "string", itemErr)
+		table.insert(items, entry)
+	end
+	return items
+end
+
 local function inputKind(name: string): Types.InputKind
-	if name == "value" or name == "readable" or name == "cell" then
-		return name
+	local found = INPUT_KINDS[name]
+	if found then
+		return found
 	end
 	error(`Unknown input kind {name}`, 0)
 end
 
 local function inputType(name: string): Types.InputType
-	if
-		name == "string"
-		or name == "number"
-		or name == "boolean"
-		or name == "color"
-		or name == "image"
-		or name == "vector3"
-		or name == "list"
-		or name == "record"
-		or name == "slot"
-		or name == "node"
-	then
-		return name
+	local found = INPUT_TYPES[name]
+	if found then
+		return found
 	end
 	error(`Unknown input type {name}`, 0)
 end
@@ -355,9 +384,8 @@ local function stateFrom(header: Record): { Types.State }?
 	end
 	local state: { Types.State } = {}
 	for _, entry in list(header, "state") do
-		local initial = entry.initial
-		assert(initial ~= nil, "State needs an initial value")
-		table.insert(state, { id = text(entry, "id"), type = inputType(text(entry, "type")), initial = initial })
+		assert(entry.initial ~= nil, "State needs an initial value")
+		table.insert(state, { id = text(entry, "id"), type = inputType(text(entry, "type")), initial = entry.initial })
 	end
 	return state
 end
@@ -370,17 +398,13 @@ local function sequencesFrom(header: Record): { Types.Sequence }?
 	for _, entry in list(header, "sequences") do
 		local steps: { Types.SequenceStep } = {}
 		for _, step in list(entry, "steps") do
-			local function token(key: string): string?
-				local found = step[key]
-				return if type(found) == "string" then found else nil
-			end
 			table.insert(steps, {
-				delay = token "delay",
-				duration = token "duration",
-				easing = token "easing",
-				state = token "state",
+				delay = optStr(step, "delay"),
+				duration = optStr(step, "duration"),
+				easing = optStr(step, "easing"),
+				state = optStr(step, "state"),
 				to = step.to,
-				output = token "output",
+				output = optStr(step, "output"),
 			})
 		end
 		table.insert(
@@ -394,20 +418,12 @@ end
 local function fieldsFrom(entry: Record): { Types.ItemField }
 	local declared: { Types.ItemField } = {}
 	for _, field in list(entry, "fields") do
-		local options: { string }? = nil
-		if type(field.options) == "table" then
-			options = {}
-			for _, option in field.options do
-				assert(type(option) == "string", "Item options are text")
-				table.insert(options, option)
-			end
-		end
 		table.insert(declared, {
 			id = text(field, "id"),
 			type = inputType(text(field, "type")),
-			luauType = if field.luauType ~= nil then text(field, "luauType") else nil,
+			luauType = optional(field, "luauType"),
 			fields = if field.fields ~= nil then fieldsFrom(field) else nil,
-			options = options,
+			options = stringList(field.options, nil, "Item options are text"),
 		})
 	end
 	return declared
@@ -418,63 +434,31 @@ local function contractOf(header: Record): Types.Contract
 	assert(type(found) == "table", "The design header needs a contract")
 	local inputs: { Types.Input } = {}
 	for _, entry in list(found, "inputs") do
-		local fields: { Types.ItemField }? = if entry.fields ~= nil then fieldsFrom(entry) else nil
-		local options: { string }? = nil
-		if entry.options ~= nil then
-			assert(type(entry.options) == "table", "Input options are a list")
-			local choices: { string } = {}
-			for _, option in entry.options do
-				assert(type(option) == "string", "Input options are text")
-				table.insert(choices, option)
-			end
-			options = choices
-		end
 		table.insert(inputs, {
 			id = text(entry, "id"),
 			kind = inputKind(text(entry, "kind")),
-			luauType = if entry.luauType ~= nil then text(entry, "luauType") else nil,
+			luauType = optional(entry, "luauType"),
 			type = inputType(text(entry, "type")),
 			preview = entry.preview,
-			fields = fields,
+			fields = if entry.fields ~= nil then fieldsFrom(entry) else nil,
 			required = if entry.required == true then true else nil,
-			options = options,
+			options = stringList(entry.options, "Input options are a list", "Input options are text"),
 		})
 	end
 	local outputs: { Types.Output } = {}
 	for _, entry in list(found, "outputs") do
+		local rawArgs = stringList(entry.args, "Output arguments are a list", "Output arguments name input types")
 		local args: { Types.InputType }? = nil
-		local declared = entry.args
-		if declared ~= nil then
-			assert(type(declared) == "table", "Output arguments are a list")
+		if rawArgs then
 			local typed: { Types.InputType } = {}
-			for _, argument in declared do
-				assert(type(argument) == "string", "Output arguments name input types")
+			for _, argument in rawArgs do
 				table.insert(typed, inputType(argument))
 			end
 			args = typed
 		end
-		local row = entry.row
-		table.insert(outputs, { id = text(entry, "id"), args = args, row = if type(row) == "string" then row else nil })
+		table.insert(outputs, { id = text(entry, "id"), args = args, row = optStr(entry, "row") })
 	end
 	return { inputs = inputs, outputs = outputs }
-end
-
-local function optional(record: Record, key: string): string?
-	return if record[key] == nil then nil else text(record, key)
-end
-
-local function sceneOptions(record: Record): { string }?
-	local found = record.whenIs
-	if found == nil then
-		return nil
-	end
-	assert(type(found) == "table", "Scene enum conditions list text options")
-	local options: { string } = {}
-	for _, option in found do
-		assert(type(option) == "string", "Scene enum conditions list text options")
-		table.insert(options, option)
-	end
-	return options
 end
 
 local function sceneProps(record: Record): { [string]: Value }
@@ -537,7 +521,11 @@ function sceneNode(record: Record): Node
 		nameField = optional(record, "nameField"),
 		nameInput = optional(record, "nameInput"),
 		when = optional(record, "when"),
-		whenIs = sceneOptions(record),
+		whenIs = stringList(
+			record.whenIs,
+			"Scene enum conditions list text options",
+			"Scene enum conditions list text options"
+		),
 		slot = optional(record, "slot"),
 		hidden = if record.hidden == true then true else nil,
 		locked = if record.locked == true then true else nil,
@@ -639,10 +627,7 @@ local function editorNodes(node: Node, path: string, visit: (Node, string) -> ()
 	end
 	if node.rowVariant then
 		for _, case in node.rowVariant.cases do
-			local wrapper = table.clone(node)
-			wrapper.rowVariant = nil
-			wrapper.props, wrapper.children = case.props, case.children
-			editorNodes(wrapper, `{path}/variant/{case.value}`, visit)
+			editorNodes(caseNode(node, case.props, case.children), `{path}/variant/{case.value}`, visit)
 		end
 	end
 end
@@ -660,42 +645,62 @@ function source.parse(code: string, library: Library): Types.Document
 		at += 1
 		return token
 	end
+	local function seq(...: string)
+		for index = 1, select("#", ...) do
+			take(select(index, ...))
+		end
+	end
+	local function comma()
+		if peek() == "," then
+			take ","
+		end
+	end
 	local function name(): string
 		local token = take()
 		assert(token.kind == "name", `Expected a name but found {token.text}`)
 		return token.text
 	end
+	local function dotted(): string
+		local path = name()
+		while peek() == "." do
+			take "."
+			path ..= "." .. name()
+		end
+		return path
+	end
 	local function annotation(stop: string)
-		if peek() == ":" then
-			take ":"
-			local depth = 0
-			local previous = ""
-			while depth > 0 or peek() ~= stop do
-				local part = take().text
-				if part == "(" or part == "{" or part == "[" or part == "<" then
-					depth += 1
-				elseif part == ")" or part == "}" or part == "]" or (part == ">" and previous ~= "-") then
-					depth -= 1
-				end
-				if
-					stop == "return"
-					and depth == 0
-					and part ~= "."
-					and part ~= "|"
-					and part ~= "&"
-					and part ~= "-"
-					and not (part == ">" and previous == "-")
-					and peek() ~= "."
-					and peek() ~= "<"
-					and peek() ~= "?"
-					and peek() ~= "|"
-					and peek() ~= "&"
-					and peek() ~= "-"
-				then
-					break
-				end
-				previous = part
+		if peek() ~= ":" then
+			return
+		end
+		take ":"
+		local depth = 0
+		local previous = ""
+		while depth > 0 or peek() ~= stop do
+			local part = take().text
+			if part == "(" or part == "{" or part == "[" or part == "<" then
+				depth += 1
+			elseif part == ")" or part == "}" or part == "]" or (part == ">" and previous ~= "-") then
+				depth -= 1
 			end
+			local ahead = peek()
+			if
+				stop == "return"
+				and depth == 0
+				and part ~= "."
+				and part ~= "|"
+				and part ~= "&"
+				and part ~= "-"
+				and not (part == ">" and previous == "-")
+				and ahead ~= "."
+				and ahead ~= "<"
+				and ahead ~= "?"
+				and ahead ~= "|"
+				and ahead ~= "&"
+				and ahead ~= "-"
+			then
+				break
+			end
+			previous = part
 		end
 	end
 	local layoutMessage =
@@ -712,12 +717,14 @@ function source.parse(code: string, library: Library): Types.Document
 		return parameter
 	end
 	local currentRow = "current"
+	local function takeRowPeek()
+		seq(currentRow, ":", "peek", "(", ")", ".")
+	end
 	local function rowAlias()
 		if peek() == "local" and string.match(peek(1), "^row_[%w]+$") then
 			take "local"
 			take()
-			take "="
-			take(currentRow)
+			seq("=", currentRow)
 		end
 	end
 	local function referenceMessage()
@@ -748,21 +755,14 @@ function source.parse(code: string, library: Library): Types.Document
 		local item: string? = nil
 		while peek() == "if" do
 			take "if"
-			take(currentRow)
-			take ":"
-			take "peek"
-			take "("
-			take ")"
-			take "."
+			takeRowPeek()
 			local field = name()
 			assert(item == nil or item == field, "Row variants read one enum field")
 			item = field
-			take "="
-			take "="
+			seq("=", "=")
 			local selected = take()
 			assert(selected.kind == "string", "Row variants select text enum options")
-			take "then"
-			take "return"
+			seq("then", "return")
 			local alternative = node()
 			table.insert(alternatives, alternative)
 			table.insert(cases, {
@@ -794,16 +794,11 @@ function source.parse(code: string, library: Library): Types.Document
 		local value, after = readLiteral(tokens, at, function(position: number): (Literal, number)
 			at = position
 			if peek() == "props" then
-				take "props"
-				take "."
+				seq("props", ".")
 				return { ["$input"] = name() }, at
 			end
 			if peek() ~= "function" then
-				local rowName = name()
-				while peek() == "." do
-					take "."
-					rowName ..= "." .. name()
-				end
+				local rowName = dotted()
 				assert(
 					peek() ~= "(",
 					`{rowName} is custom code; compute it in the caller and bind props.<input> or a library token`
@@ -813,8 +808,7 @@ function source.parse(code: string, library: Library): Types.Document
 				local reference: Record = { ["$template"] = cell.id }
 				return reference, at
 			end
-			take "function"
-			take "("
+			seq("function", "(")
 			assert(peek() ~= "use", layoutMessage)
 			if (tokens[at] and tokens[at].kind == "name") or peek() == ")" then
 				local outerRow = currentRow
@@ -832,45 +826,23 @@ function source.parse(code: string, library: Library): Types.Document
 				local reference: Record = { ["$template"] = cell.id }
 				return reference, at
 			end
-			take "..."
-			take ")"
-			take "if"
-			take "props"
-			take "."
+			seq("...", ")", "if", "props", ".")
 			local output = name()
-			take "then"
-			take "props"
-			take "."
-			take(output)
-			take "("
+			seq("then", "props", ".", output, "(")
 			local marker: Record = { ["$output"] = output }
 			if peek() == currentRow then
-				take(currentRow)
-				take ":"
-				take "peek"
-				take "("
-				take ")"
+				seq(currentRow, ":", "peek", "(", ")")
 				marker["$row"] = true
 			else
 				take "..."
 			end
-			take ")"
-			take "end"
-			take "end"
+			seq(")", "end", "end")
 			return marker, at
 		end)
 		at = after
 		return value
 	end
 	local nextId = 1
-	local function dotted(): string
-		local path = name()
-		while peek() == "." do
-			take "."
-			path ..= "." .. name()
-		end
-		return path
-	end
 	local function token(): string?
 		local call = library.token
 		if call == nil or tokens[at] == nil or tokens[at].kind ~= "name" then
@@ -885,12 +857,12 @@ function source.parse(code: string, library: Library): Types.Document
 			if wrapped then
 				take "("
 			end
-			local name = plain()
+			local label = plain()
 			if wrapped then
 				take ")"
 			end
-			assert(type(name) == "string", "Token names are text")
-			return name
+			assert(type(label) == "string", "Token names are text")
+			return label
 		end
 		at = start
 		return nil
@@ -916,49 +888,37 @@ function source.parse(code: string, library: Library): Types.Document
 			return moving, nil
 		end
 		local bare = tokens[at]
-		if bare and bare.kind == "name" and rows[bare.text] ~= nil and (peek(1) == "," or peek(1) == "}") then
-			take()
-			return nil, rows[bare.text]
-		end
-		if bare and bare.kind == "name" and typedLiterals[bare.text] ~= nil and (peek(1) == "," or peek(1) == "}") then
-			take()
-			local carried: { Node } = typedCells[bare.text] or {}
-			for _, cell in carried do
-				table.insert(pendingCells, cell)
+		if bare and bare.kind == "name" and (peek(1) == "," or peek(1) == "}") then
+			if rows[bare.text] ~= nil then
+				take()
+				return nil, rows[bare.text]
+			elseif typedLiterals[bare.text] ~= nil then
+				take()
+				for _, cell in typedCells[bare.text] or {} do
+					table.insert(pendingCells, cell)
+				end
+				return { literal = typedLiterals[bare.text] }, nil
 			end
-			return { literal = typedLiterals[bare.text] }, nil
 		end
 		if peek() == "sequences" and peek(1) == "." then
-			take "sequences"
-			take "."
+			seq("sequences", ".")
 			local played = name()
-			take "."
-			take "play"
+			seq(".", "play")
 			return { play = played }, nil
-		end
-		if peek() == "state" and peek(1) == "." then
-			take "state"
-			take "."
+		elseif peek() == "state" and peek(1) == "." then
+			seq("state", ".")
 			return { state = name() }, nil
 		elseif peek() == "assert" then
-			take "assert"
-			take "("
-			take "refs"
-			take "."
+			seq("assert", "(", "refs", ".")
 			local target = name()
-			take ":"
-			take "peek"
-			take "("
-			take ")"
+			seq(":", "peek", "(", ")")
 			referenceMessage()
 			return { node = target }, nil
 		elseif peek() == "refs" then
-			take "refs"
-			take "."
+			seq("refs", ".")
 			return { node = name() }, nil
 		elseif peek() == "props" then
-			take "props"
-			take "."
+			seq("props", ".")
 			local input = name()
 			local path: { string } = {}
 			while peek() == "." do
@@ -967,8 +927,7 @@ function source.parse(code: string, library: Library): Types.Document
 			end
 			return { input = input, path = if #path > 0 then path else nil }, nil
 		elseif peek() == "function" then
-			take "function"
-			take "("
+			seq("function", "(")
 			local reactive = peek() == "use"
 			if reactive then
 				take "use"
@@ -977,40 +936,25 @@ function source.parse(code: string, library: Library): Types.Document
 				annotation "return"
 			end
 			if reactive and peek() == "local" and peek(1) == "chosen" then
-				take "local"
-				take "chosen"
-				take "="
-				take "named"
-				take "["
+				seq("local", "chosen", "=", "named", "[")
 				local wrapped = peek() == "use"
 				if wrapped then
-					take "use"
-					take "("
+					seq("use", "(")
 				end
 				local holder = name()
 				take "."
-				local source = name()
+				local refSource = name()
 				if wrapped then
 					take ")"
 				end
 				assert(holder == "props" or holder == "state", "A chosen node follows an input or state")
-				take "]"
-				take "return"
-				local captured = peek() == "assert"
-				if captured then
-					take "assert"
-					take "("
+				seq("]", "return")
+				local cap = peek() == "assert"
+				if cap then
+					seq("assert", "(")
 				end
-				take "if"
-				take "chosen"
-				take "then"
-				take "use"
-				take "("
-				take "chosen"
-				take ")"
-				take "else"
-				take "nil"
-				if captured then
+				seq("if", "chosen", "then", "use", "(", "chosen", ")", "else", "nil")
+				if cap then
 					referenceMessage()
 				end
 				take "end"
@@ -1019,17 +963,12 @@ function source.parse(code: string, library: Library): Types.Document
 					table.insert(candidates, id)
 				end
 				table.sort(candidates)
-				return { nodeFrom = source, nodes = candidates }, nil
+				return { nodeFrom = refSource, nodes = candidates }, nil
 			elseif reactive then
 				assert(peek() == "return", layoutMessage)
 				take "return"
 				if peek() == "assert" then
-					take "assert"
-					take "("
-					take "use"
-					take "("
-					take "refs"
-					take "."
+					seq("assert", "(", "use", "(", "refs", ".")
 					local target = name()
 					take ")"
 					referenceMessage()
@@ -1044,11 +983,9 @@ function source.parse(code: string, library: Library): Types.Document
 				end
 				local converted = peek() == "tostring"
 				if converted then
-					take "tostring"
-					take "("
+					seq("tostring", "(")
 				end
-				take "use"
-				take "("
+				seq("use", "(")
 				local row = name()
 				assert(row ~= "environment" or row == currentRow, layoutMessage)
 				if row == "props" then
@@ -1065,13 +1002,11 @@ function source.parse(code: string, library: Library): Types.Document
 						readable,
 						"Input formulas read a declared readable or cell input; bind props.<input> directly"
 					)
-					take ")"
-					take "end"
+					seq(")", "end")
 					return { input = input }, nil
 				end
 				assert(row == currentRow or string.match(row, "^row_[%w]+$") ~= nil, itemMessage)
-				take ")"
-				take "."
+				seq(")", ".")
 				local field = name()
 				if converted then
 					take ")"
@@ -1090,47 +1025,29 @@ function source.parse(code: string, library: Library): Types.Document
 					take ":"
 					local depth = 0
 					repeat
-						local text = take().text
-						if text == "(" or text == "{" or text == "[" or text == "<" then
+						local part = take().text
+						if part == "(" or part == "{" or part == "[" or part == "<" then
 							depth += 1
-						elseif text == ")" or text == "}" or text == "]" or text == ">" then
+						elseif part == ")" or part == "}" or part == "]" or part == ">" then
 							depth -= 1
 						end
 					until depth == 0 and (peek() == "," or peek() == ")")
-					if peek() == "," then
-						take ","
-					end
+					comma()
 				end
-				take ")"
-				take "if"
-				take "props"
-				take "."
+				seq(")", "if", "props", ".")
 				local id = name()
-				take "then"
-				take "props"
-				take "."
-				take(id)
-				take "("
+				seq("then", "props", ".", id, "(")
 				local arguments: { Types.ActionArgument } = {}
 				while peek() ~= ")" do
 					if peek() == currentRow then
-						take(currentRow)
-						take ":"
-						take "peek"
-						take "("
-						take ")"
-						take "."
+						takeRowPeek()
 						table.insert(arguments, { item = name() })
 					else
 						table.insert(arguments, { event = assert(parameters[name()], "Unknown action event argument") })
 					end
-					if peek() == "," then
-						take ","
-					end
+					comma()
 				end
-				take ")"
-				take "end"
-				take "end"
+				seq(")", "end", "end")
 				return { output = id, arguments = arguments }, nil
 			elseif (tokens[at] and tokens[at].kind == "name") or peek() == ")" then
 				local outerRow = currentRow
@@ -1148,8 +1065,8 @@ function source.parse(code: string, library: Library): Types.Document
 					return nil, child
 				end
 				take "return"
-				local next = tokens[at]
-				if next ~= nil and (next.text == "{" or next.kind == "string" or next.kind == "number") then
+				local ahead = tokens[at]
+				if ahead ~= nil and (ahead.text == "{" or ahead.kind == "string" or ahead.kind == "number") then
 					local perRow = plain()
 					take "end"
 					currentRow = outerRow
@@ -1160,17 +1077,9 @@ function source.parse(code: string, library: Library): Types.Document
 				currentRow = outerRow
 				return nil, child
 			end
-			take "..."
-			take ")"
-			take "if"
-			take "props"
-			take "."
+			seq("...", ")", "if", "props", ".")
 			local id = name()
-			take "then"
-			take "props"
-			take "."
-			take(id)
-			take "("
+			seq("then", "props", ".", id, "(")
 			local args: { Literal }? = nil
 			local passed: { string }? = nil
 			if peek() == "..." then
@@ -1180,19 +1089,12 @@ function source.parse(code: string, library: Library): Types.Document
 				local fields: { string } = {}
 				while peek() ~= ")" do
 					if peek() == currentRow then
-						take(currentRow)
-						take ":"
-						take "peek"
-						take "("
-						take ")"
-						take "."
+						takeRowPeek()
 						table.insert(fields, name())
 					else
 						table.insert(supplied, plain())
 					end
-					if peek() == "," then
-						take ","
-					end
+					comma()
 				end
 				if #supplied > 0 or #fields == 0 then
 					args = supplied
@@ -1201,9 +1103,7 @@ function source.parse(code: string, library: Library): Types.Document
 					passed = fields
 				end
 			end
-			take ")"
-			take "end"
-			take "end"
+			seq(")", "end", "end")
 			return { output = id, args = args, fields = passed }, nil
 		end
 		if tokens[at] and tokens[at].kind == "name" and peek(1) == "." then
@@ -1242,18 +1142,16 @@ function source.parse(code: string, library: Library): Types.Document
 				take "("
 				local components: { Types.DatatypeComponent } = {}
 				while peek() ~= ")" do
-					local name = token()
-					if name then
-						components[#components + 1] = { token = name }
+					local tok = token()
+					if tok then
+						components[#components + 1] = { token = tok }
 					elseif peek() == "props" or peek() == "use" then
 						local live = peek() == "use"
 						if live then
-							take "use"
-							take "("
+							seq("use", "(")
 						end
 						assert(peek() ~= "environment", layoutMessage)
-						take "props"
-						take "."
+						seq("props", ".")
 						local id = take()
 						assert(id.kind == "name", "A datatype component names an input")
 						if live then
@@ -1261,32 +1159,26 @@ function source.parse(code: string, library: Library): Types.Document
 						end
 						components[#components + 1] = { input = id.text }
 					else
-						local number = plain()
-						assert(
-							type(number) == "number",
-							"Datatype constructors take numeric, token or input components"
-						)
-						components[#components + 1] = number
+						local num = plain()
+						assert(type(num) == "number", "Datatype constructors take numeric, token or input components")
+						components[#components + 1] = num
 					end
-					if peek() == "," then
-						take ","
-					end
+					comma()
 				end
 				take ")"
 				if path == "UDim2.fromOffset" or path == "UDim2.fromScale" then
 					assert(#components == 2, `{path} takes two components`)
-					local expanded: { Types.DatatypeComponent } = if path == "UDim2.fromOffset"
+					components = if path == "UDim2.fromOffset"
 						then { 0, components[1], 0, components[2] }
 						else { components[1], 0, components[2], 0 }
-					components = expanded
 				end
 				return { literal = Datatype.literal(components) }, nil
 			end
 			at = start
 		end
-		local name = token()
-		if name then
-			return { token = name }, nil
+		local tok = token()
+		if tok then
+			return { token = tok }, nil
 		end
 		return { literal = plain() }, nil
 	end
@@ -1294,24 +1186,19 @@ function source.parse(code: string, library: Library): Types.Document
 	local sharedContent: Node? = nil
 	node = function(): Node
 		if peek() == "props" or peek() == "if" then
-			local optional = peek() == "if"
+			local opt = peek() == "if"
 			local condition: string? = nil
-			if optional then
-				take "if"
-				take "props"
-				take "."
+			if opt then
+				seq("if", "props", ".")
 				condition = name()
 				take "then"
 			end
-			take "props"
-			take "."
+			seq("props", ".")
 			local input = name()
-			take "("
-			take ")"
-			if optional then
+			seq("(", ")")
+			if opt then
 				assert(condition == input, "Optional slot children test their own factory")
-				take "else"
-				take "nil"
+				seq("else", "nil")
 			end
 			local child: Node =
 				{ id = `n{nextId}`, kind = "$slot", name = input, slot = input, props = {}, children = {} }
@@ -1319,21 +1206,18 @@ function source.parse(code: string, library: Library): Types.Document
 			return child
 		end
 		if peek() == "rootContent" then
-			take "rootContent"
-			take "("
-			take ")"
+			seq("rootContent", "(", ")")
 			local content = assert(sharedContent, "Root content needs its shared function")
 			return content
 		end
 		if peek() == "capture" then
-			take "capture"
-			take "("
-			local source = take()
-			assert(source.kind == "string", "A captured node names its id")
+			seq("capture", "(")
+			local capId = take()
+			assert(capId.kind == "string", "A captured node names its id")
 			take ","
 			local inner = node()
 			take ")"
-			captured[unquote(source.text)] = inner.id
+			captured[unquote(capId.text)] = inner.id
 			return inner
 		end
 		local call = dotted()
@@ -1364,12 +1248,7 @@ function source.parse(code: string, library: Library): Types.Document
 		local kind = library.kinds[kindName]
 		local templated = kind.children == "template"
 		if kind.design then
-			take "("
-			take(library.parameter)
-			take ","
-			take "{"
-			take(kind.design.nameInput)
-			take "="
+			seq("(", library.parameter, ",", "{", kind.design.nameInput, "=")
 		end
 		local nodeName = take()
 		local nameField: string? = nil
@@ -1396,12 +1275,7 @@ function source.parse(code: string, library: Library): Types.Document
 				take "tostring"
 			end
 			take "("
-			take(currentRow)
-			take ":"
-			take "peek"
-			take "("
-			take ")"
-			take "."
+			takeRowPeek()
 			nameField = name()
 			take ")"
 			if nodeName.text == "(" then
@@ -1476,8 +1350,7 @@ function source.parse(code: string, library: Library): Types.Document
 					local condition: string
 					local chosen: { string }? = nil
 					if peek() == "function" then
-						take "function"
-						take "("
+						seq("function", "(")
 						local item = peek() == "use"
 						if item then
 							take "use"
@@ -1490,20 +1363,14 @@ function source.parse(code: string, library: Library): Types.Document
 						local read: string? = nil
 						local function accessor()
 							if item then
-								take "use"
-								take "("
-								take(currentRow)
-								take ")"
-								take "."
+								seq("use", "(", currentRow, ")", ".")
 							else
-								take "props"
-								take "."
+								seq("props", ".")
 							end
 							local found = name()
 							assert(read == nil or read == found, "A shown node compares one enum")
 							read = found
-							take "="
-							take "="
+							seq("=", "=")
 						end
 						accessor()
 						if peek() == "true" then
@@ -1530,57 +1397,34 @@ function source.parse(code: string, library: Library): Types.Document
 						take "."
 						condition = name()
 					end
-					take ","
-					take "function"
-					take "("
-					take ")"
-					take "return"
+					seq(",", "function", "(", ")", "return")
 					local shown = node()
-					take "end"
-					take ")"
+					seq("end", ")")
 					shown.when = condition
 					shown.whenIs = chosen
 					table.insert(result.children, shown)
 				elseif library.keyed ~= nil and lead == library.keyed then
-					take "{"
-					take "from"
-					take "="
-					local list: string
+					seq("{", "from", "=")
+					local listName: string
 					if peek() == "function" and peek(2) == ")" then
-						take "function"
-						take "("
-						take ")"
-						take "return"
-						take "props"
-						take "."
-						list = name()
+						seq("function", "(", ")", "return", "props", ".")
+						listName = name()
 						take "end"
 					else
 						local listValue = assert(value(), "A keyed list reads a list")
-						list =
+						listName =
 							assert(listValue.input or listValue.item, "A keyed list reads a list input or item field")
 					end
-					take ","
-					take "key"
-					take "="
-					take "function"
-					take "("
-					take "row"
+					seq(",", "key", "=", "function", "(", "row")
 					annotation ")"
 					take ")"
 					annotation "return"
-					take "return"
-					take "row"
-					take "."
+					seq("return", "row", ".")
 					local itemKey = name()
-					take "end"
-					take ","
-					take "render"
-					take "="
+					seq("end", ",", "render", "=")
 					local row: Node
 					if peek() == "function" then
-						take "function"
-						take "("
+						seq("function", "(")
 						local parameter = rowParameter()
 						annotation ")"
 						take ")"
@@ -1591,20 +1435,16 @@ function source.parse(code: string, library: Library): Types.Document
 						local rowName = name()
 						row = assert(rows[rowName], `{rowName} is not a row function`)
 					end
-					if peek() == "," then
-						take ","
-					end
+					comma()
 					take "}"
-					from, key, rowId = list, itemKey, row.id
+					from, key, rowId = listName, itemKey, row.id
 					table.insert(result.children, row)
 				else
 					at = start
 					table.insert(result.children, node())
 				end
 			end
-			if peek() == "," then
-				take ","
-			end
+			comma()
 		end
 		take "}"
 		if kind.design then
@@ -1642,48 +1482,34 @@ function source.parse(code: string, library: Library): Types.Document
 	local alternative: Node? = nil
 	while not (peek() == "return" and peek(1) ~= "node") do
 		if peek() == "if" and peek(1) == "props" then
-			take "if"
-			take "props"
-			take "."
+			seq("if", "props", ".")
 			local input = name()
-			take "="
-			take "="
+			seq("=", "=")
 			local selected = plain()
 			assert(type(selected) == "string", "A root variant selects an enum option")
-			take "then"
-			take "return"
+			seq("then", "return")
 			alternative = node()
 			local found: Types.RootVariant =
 				{ input = input, value = selected, kind = alternative.kind, props = alternative.props }
 			variant = found
 			take "end"
 		elseif peek() == "local" and peek(1) == "function" and peek(2) == "rootContent" then
-			take "local"
-			take "function"
-			take "rootContent"
-			take "("
-			take ")"
+			seq("local", "function", "rootContent", "(", ")")
 			annotation "return"
 			take "return"
 			sharedContent = node()
 			take "end"
 		elseif peek() == "local" and peek(1) == "named" then
-			take "local"
-			take "named"
+			seq("local", "named")
 			while peek() ~= "=" do
 				take()
 			end
-			take "="
-			take "{"
+			seq("=", "{")
 			while peek() ~= "}" do
 				local chosenName = name()
-				take "="
-				take "refs"
-				take "."
+				seq("=", "refs", ".")
 				namedRefs[chosenName] = name()
-				if peek() == "," then
-					take ","
-				end
+				comma()
 			end
 			take "}"
 		elseif
@@ -1706,19 +1532,14 @@ function source.parse(code: string, library: Library): Types.Document
 			typedCells[literalName] = pendingCells
 			pendingCells = outerCells
 		elseif peek() == "local" and peek(1) == "function" and peek(2) ~= "capture" then
-			take "local"
-			take "function"
+			seq("local", "function")
 			local rowName = name()
 			take "("
 			local parameter = rowParameter()
 			annotation ")"
 			take ")"
 			annotation "return"
-			local outerRow = currentRow
-			currentRow = parameter
-			rowAlias()
-			rows[rowName] = rowBody()
-			currentRow = outerRow
+			rows[rowName] = rowBody(parameter)
 			take "end"
 		else
 			take()
@@ -1773,8 +1594,7 @@ function source.parse(code: string, library: Library): Types.Document
 			if candidates then
 				local remapped: { string } = {}
 				for _, candidate in candidates do
-					local mapped: string = assert(captured[candidate], `refs.{candidate} names no captured node`)
-					table.insert(remapped, mapped)
+					remapped[#remapped + 1] = assert(captured[candidate], `refs.{candidate} names no captured node`)
 				end
 				property.nodes = remapped
 			end
@@ -1784,18 +1604,13 @@ function source.parse(code: string, library: Library): Types.Document
 		end
 		if current.rowVariant then
 			for _, case in current.rowVariant.cases do
-				local wrapper = table.clone(current)
-				wrapper.rowVariant = nil
-				wrapper.props, wrapper.children = case.props, case.children
-				remap(wrapper)
+				remap(caseNode(current, case.props, case.children))
 			end
 		end
 	end
 	remap(root)
 	if alternative then
-		local wrapper = table.clone(alternative)
-		wrapper.children = if sharedContent then {} else alternative.children
-		remap(wrapper)
+		remap(caseNode(alternative, alternative.props, if sharedContent then {} else alternative.children))
 	end
 	do
 		local ids: { [string]: string } = {}
@@ -1856,44 +1671,34 @@ function source.parse(code: string, library: Library): Types.Document
 			end
 			if current.rowVariant then
 				for _, case in current.rowVariant.cases do
-					local wrapper = table.clone(current)
-					wrapper.rowVariant = nil
-					wrapper.props, wrapper.children = case.props, case.children
-					bindings(wrapper)
+					bindings(caseNode(current, case.props, case.children))
 				end
 			end
 		end
 		bindings(root)
 		if variant then
-			local wrapper = table.clone(root)
-			wrapper.rowVariant = nil
-			wrapper.props = variant.props
-			wrapper.children = variant.children or {}
-			bindings(wrapper)
+			bindings(caseNode(root, variant.props, variant.children or {}))
 		end
 	end
 	local editor = header.editor
 	if editor ~= nil then
 		assert(type(editor) == "table", "The editor header is a table")
-		local function restore(node: Node, path: string)
+		local function restore(current: Node, path: string)
 			local flags = editor[path]
 			if flags ~= nil then
 				assert(type(flags) == "table", "Editor flags are a table")
 				assert(flags.hidden == nil or type(flags.hidden) == "boolean", "Hidden is a boolean")
 				assert(flags.locked == nil or type(flags.locked) == "boolean", "Locked is a boolean")
 				if flags.name ~= nil then
-					node.name = text(flags, "name")
+					current.name = text(flags, "name")
 				end
-				node.hidden = if flags.hidden == true then true else nil
-				node.locked = if flags.locked == true then true else nil
+				current.hidden = if flags.hidden == true then true else nil
+				current.locked = if flags.locked == true then true else nil
 			end
 		end
 		editorNodes(root, "root", restore)
 		if variant and variant.children then
-			local wrapper = table.clone(root)
-			wrapper.rowVariant = nil
-			wrapper.props, wrapper.children = variant.props, variant.children
-			editorNodes(wrapper, "alternative", restore)
+			editorNodes(caseNode(root, variant.props, variant.children), "alternative", restore)
 		end
 	end
 	return Document.validate({

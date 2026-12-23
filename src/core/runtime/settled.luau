@@ -1,4 +1,5 @@
 --!strict
+--!native
 
 local CoreTypes = require "../types"
 local Host = require "../host"
@@ -29,14 +30,15 @@ return function(host: Host.Host, ownerOf: (string) -> Owner.Owner)
 		end
 		local last: { value: T }? = nil
 		local equal: Types.Equals<T> = options.equals or Cell.defaultEquals
+		local readyFn, sampleFn, timeout = options.ready, options.sample, options.timeout
 		local stable, waited = 0, 0
 		pump = ownedFrame(owner, frames.onFrame, function(delta)
-			if options.ready and not options.ready() then
+			if readyFn and not readyFn() then
 				stable, waited = 0, 0
 				return
 			end
 			local mine = generation
-			local current = options.sample()
+			local current = sampleFn()
 			if mine ~= generation or Owner.isDisposed(owner) then
 				return
 			end
@@ -47,7 +49,7 @@ return function(host: Host.Host, ownerOf: (string) -> Owner.Owner)
 			else
 				last.value = current
 			end
-			if stable >= count or (options.timeout ~= nil and waited >= options.timeout) then
+			if stable >= count or (timeout ~= nil and waited >= timeout) then
 				halt()
 				value:set(true)
 			end

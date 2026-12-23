@@ -7,23 +7,17 @@ local function run(): string
 	local test = TestScene.create()
 	local runtime = Compose.createRuntime(test.adapter)
 	local Host = runtime.constructors
-	local cell = Compose.cell
-
-	local tier = cell(1)
-	local faction = cell "north"
+	local tier, faction = Compose.cell(1), Compose.cell "north"
 
 	local dispose, node = runtime.mount(function()
 		return Host.Prop {
-
 			Name = "Banner",
-
 			Attributes = {
 				Faction = faction,
 				Tier = tier,
 				Label = function(use: Compose.Use)
 					return ("%s tier %d"):format(use(faction), use(tier))
 				end,
-
 				Optional = nil,
 			},
 		}
@@ -48,10 +42,8 @@ local function run(): string
 	assert(report ~= nil and report.code == "props/attribute-value", "the refusal names the contract")
 
 	local label = tostring(test.attributeOf(node, "Label"))
-
 	dispose()
 	assert(test.liveNodes() == 1, "everything but the borrowed root should be gone")
-
 	return label
 end
 

@@ -27,7 +27,7 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	local route: { Segment } = {}
 	local target: Design.Node? = nil
 	local function visit(node: Design.Node): boolean
-		table.insert(route, { id = node.id, name = node.name, kind = node.kind })
+		route[#route + 1] = { id = node.id, name = node.name, kind = node.kind }
 		if node.id == selected then
 			target = node
 			return true
@@ -45,7 +45,7 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	local tokens: { string } = {}
 	local function token(name: string)
 		if not table.find(tokens, name) then
-			table.insert(tokens, name)
+			tokens[#tokens + 1] = name
 		end
 	end
 	local function literal(value: Design.Literal)
@@ -69,7 +69,6 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	end
 	table.sort(tokens)
 	local counted = string.gsub(string.gsub(string.lower(text), "%f[%a]two%f[%A]", "2"), "%f[%a]three%f[%A]", "3")
-	local count = tonumber(string.match(counted, "%f[%d]([23])%s+variants?%f[%A]")) or 1
 	return {
 		designPath = path,
 		nodePath = route,
@@ -78,7 +77,7 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 		frame = device,
 		source = Design.emit(document, session.library),
 		request = text,
-		count = count,
+		count = tonumber(string.match(counted, "%f[%d]([23])%s+variants?%f[%A]")) or 1,
 	}
 end
 
@@ -91,29 +90,46 @@ local function create(
 	render: Drafts.Render
 )
 	local Theme = require "./theme"(ui)
-	local panel = Theme.frame("DesignPrompt", Theme.color.panel)
-	ui.set(panel, "AnchorPoint", ui.values.vector2(0, 1))
-	Theme.place(panel, parent, ui.values.udim2(1, 0, 0, 140), ui.values.udim2(0, 0, 1, 0))
-	ui.set(canvas.root, "Size", ui.values.udim2(1, 0, 1, -140))
-	local caption = Theme.label("", Theme.color.secondary, Theme.size.small)
-	ui.set(caption, "Name", "PromptTarget")
-	Theme.place(caption, panel, ui.values.udim2(1, -24, 0, 24), ui.values.udim2(0, 12, 0, 4))
-	local field = Theme.field ""
-	ui.set(field, "Name", "PromptRequest")
-	ui.set(field, "PlaceholderText", "Describe a change to the selected node")
-	ui.set(field, "MultiLine", true)
-	ui.set(field, "TextWrapped", true)
-	ui.set(field, "TextYAlignment", ui.values.enum("TextYAlignment", "Top"))
-	Theme.place(field, panel, ui.values.udim2(1, -24, 0, 56), ui.values.udim2(0, 12, 0, 32))
-	local send = Theme.button("SendPrompt", "Apply prompt", Theme.color.white)
-	ui.set(send, "BackgroundTransparency", 0)
-	ui.set(send, "BackgroundColor3", Theme.color.accent)
-	Theme.place(send, panel, ui.values.udim2(0, 140, 0, 32), ui.values.udim2(1, -152, 0, 100))
+	local set = Theme.set
+	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
+	local panel = set(Theme.frame("DesignPrompt", Theme.color.panel), {
+		AnchorPoint = vec2(0, 1),
+		Size = udim2(1, 0, 0, 140),
+		Position = udim2(0, 0, 1, 0),
+		Parent = parent,
+	})
+	ui.set(canvas.root, "Size", udim2(1, 0, 1, -140))
+	local caption = set(Theme.label("", Theme.color.secondary, Theme.size.small), {
+		Name = "PromptTarget",
+		Size = udim2(1, -24, 0, 24),
+		Position = udim2(0, 12, 0, 4),
+		Parent = panel,
+	})
+	local field = set(Theme.field "", {
+		Name = "PromptRequest",
+		PlaceholderText = "Describe a change to the selected node",
+		MultiLine = true,
+		TextWrapped = true,
+		TextYAlignment = enum("TextYAlignment", "Top"),
+		Size = udim2(1, -24, 0, 56),
+		Position = udim2(0, 12, 0, 32),
+		Parent = panel,
+	})
+	local send = set(Theme.button("SendPrompt", "Apply prompt", Theme.color.white), {
+		BackgroundTransparency = 0,
+		BackgroundColor3 = Theme.color.accent,
+		Size = udim2(0, 140, 0, 32),
+		Position = udim2(1, -152, 0, 100),
+		Parent = panel,
+	})
 	Theme.corner(send, 6)
-	local status = Theme.label("", Theme.color.secondary, Theme.size.small)
-	ui.set(status, "Name", "PromptStatus")
-	Theme.place(status, panel, ui.values.udim2(1, -176, 0, 32), ui.values.udim2(0, 12, 0, 100))
-	local disposed, busy = false, false
+	local status = set(Theme.label("", Theme.color.secondary, Theme.size.small), {
+		Name = "PromptStatus",
+		Size = udim2(1, if options.theme then -384 else -280, 0, 32),
+		Position = udim2(0, 12, 0, 100),
+		Parent = panel,
+	})
+	local disposed, busy, count, theming = false, false, 1, false
 	local draft: { dispose: () -> (), choose: (number) -> () }? = nil
 	local function clear()
 		if draft then
@@ -122,29 +138,29 @@ local function create(
 		end
 		ui.set(canvas.root, "Visible", true)
 	end
-	local count = 1
-	local variants = Theme.button("PromptVariants", "1 variant")
-	ui.set(variants, "Position", ui.values.udim2(1, if options.theme then -360 else -256, 0, 100))
-	Theme.place(variants, panel, ui.values.udim2(0, 96, 0, 32))
-	ui.set(status, "Size", ui.values.udim2(1, if options.theme then -384 else -280, 0, 32))
-	local countConnection = ui.connect(variants, "Activated", function()
-		if not busy then
-			count = count % 3 + 1
-			ui.set(variants, "Text", if count == 1 then "1 variant" else `{count} variants`)
-		end
-	end)
-	local theming = false
-	local scopeConnection: UI.Connection? = nil
+	local variants = set(Theme.button("PromptVariants", "1 variant"), {
+		Position = udim2(1, if options.theme then -360 else -256, 0, 100),
+		Size = udim2(0, 96, 0, 32),
+		Parent = panel,
+	})
+	local connections: { UI.Connection } = {
+		ui.connect(variants, "Activated", function()
+			if not busy then
+				count = count % 3 + 1
+				ui.set(variants, "Text", if count == 1 then "1 variant" else `{count} variants`)
+			end
+		end),
+	}
 	if options.theme then
 		local scope = Theme.button("PromptScope", "Design")
-		Theme.place(scope, panel, ui.values.udim2(0, 96, 0, 32), ui.values.udim2(1, -256, 0, 100))
-		scopeConnection = ui.connect(scope, "Activated", function()
+		Theme.place(scope, panel, udim2(0, 96, 0, 32), udim2(1, -256, 0, 100))
+		connections[#connections + 1] = ui.connect(scope, "Activated", function()
 			if not busy then
 				theming = not theming
 				ui.set(scope, "Text", if theming then "Theme" else "Design")
 				ui.set(send, "Text", if theming then "Apply theme" else "Apply prompt")
 				ui.set(variants, "Visible", not theming)
-				ui.set(status, "Size", ui.values.udim2(1, if theming then -280 else -384, 0, 32))
+				ui.set(status, "Size", udim2(1, if theming then -280 else -384, 0, 32))
 			end
 		end)
 	end
@@ -157,7 +173,7 @@ local function create(
 		)
 		local request = snapshot(session, canvas.current().device, options.designPath, text)
 		local themeRequest = if theme == nil then theming else theme
-		local submit: (Request) -> Result = if themeRequest
+		local sendRequest: (Request) -> Result = if themeRequest
 			then assert(options.theme, "Theme prompt requires a provider")
 			else options.submit
 		busy = true
@@ -173,7 +189,7 @@ local function create(
 			if disposed then
 				return
 			end
-			local submitted, message = pcall(submit, request)
+			local submitted, message = pcall(sendRequest, request)
 			if disposed then
 				return
 			end
@@ -191,7 +207,7 @@ local function create(
 			end
 		end)
 	end
-	local connection = ui.connect(send, "Activated", function()
+	connections[#connections + 1] = ui.connect(send, "Activated", function()
 		if busy then
 			return
 		end
@@ -202,8 +218,7 @@ local function create(
 	end)
 	local owner = Compose.createRootOwner(function()
 		Compose.watch(function(use: Compose.Use)
-			local value, selected = use(session.document), use(session.selected)
-			local node = Design.document.find(value.root, selected)
+			local node = Design.document.find(use(session.document).root, use(session.selected))
 			ui.set(
 				caption,
 				"Text",
@@ -224,10 +239,8 @@ local function create(
 		dispose = function()
 			disposed = true
 			clear()
-			connection:Disconnect()
-			countConnection:Disconnect()
-			if scopeConnection then
-				scopeConnection:Disconnect()
+			for _, connection in connections do
+				connection:Disconnect()
 			end
 			release()
 			ui.destroy(panel)

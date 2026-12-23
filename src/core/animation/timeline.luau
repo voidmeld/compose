@@ -1,4 +1,5 @@
 --!strict
+--!native
 
 local CoreTypes = require "../types"
 local Reactors = require "../reactive/reactor"
@@ -102,18 +103,18 @@ local function createTimelines(host: Host.Host, ownerOf: (primitive: string) -> 
 			end
 		end
 
-		local function publishAtomically(body: () -> ())
-			Reactors.batch(Owner.reactorOf(owner), body)
+		local reactor = Owner.reactorOf(owner)
+		local pendingDelta = 0
+		local function stepFrame()
+			clock += pendingDelta * scale
+			if publish() then
+				completed:set(true)
+				stop()
+			end
 		end
-
 		local function onFrame(delta: number)
-			publishAtomically(function()
-				clock += delta * scale
-				if publish() then
-					completed:set(true)
-					stop()
-				end
-			end)
+			pendingDelta = delta
+			Reactors.batch(reactor, stepFrame)
 		end
 
 		local function start()
@@ -128,37 +129,41 @@ local function createTimelines(host: Host.Host, ownerOf: (primitive: string) -> 
 		Owner.own(owner, stop)
 
 		local function play()
-			publishAtomically(start)
+			Reactors.batch(reactor, start)
 		end
 
 		local function pause()
-			publishAtomically(stop)
+			Reactors.batch(reactor, stop)
 		end
 
+		local seekSeconds = 0
+		local function applySeek()
+			clock = math.max(0, seekSeconds) + delay
+			local finished = publish()
+			completed:set(finished)
+			if finished then
+				stop()
+			end
+		end
 		local function seek(_self: Timeline, seconds: number)
 			if Owner.isDisposed(owner) then
 				return
 			end
-			publishAtomically(function()
-				clock = math.max(0, seconds) + delay
-				local finished = publish()
-				completed:set(finished)
-				if finished then
-					stop()
-				end
-			end)
+			seekSeconds = seconds
+			Reactors.batch(reactor, applySeek)
 		end
 
+		local function applyRestart()
+			clock = 0
+			completed:set(false)
+			publish()
+			start()
+		end
 		local function restart()
 			if Owner.isDisposed(owner) then
 				return
 			end
-			publishAtomically(function()
-				clock = 0
-				completed:set(false)
-				publish()
-				start()
-			end)
+			Reactors.batch(reactor, applyRestart)
 		end
 
 		local function setScale(_self: Timeline, next: number)
@@ -166,7 +171,7 @@ local function createTimelines(host: Host.Host, ownerOf: (primitive: string) -> 
 			scale = next
 		end
 
-		publishAtomically(function()
+		Reactors.batch(reactor, function()
 			publish()
 			if settings.autoplay ~= false then
 				start()

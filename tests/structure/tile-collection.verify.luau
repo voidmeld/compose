@@ -10,6 +10,10 @@ local function view(x: number, y: number, width: number, height: number): Compos
 	return { x = x, y = y, width = width, height = height }
 end
 
+local function ground(): string
+	return "ground"
+end
+
 local function nodes(world: Support.World, root: Compose.Node): { [string]: Compose.Node }
 	local found: { [string]: Compose.Node } = {}
 	for _, node in world.host.childrenOf(root) do
@@ -46,93 +50,65 @@ end
 
 describe("TileCollection", function()
 	it("queries only intersecting coordinates including negative positions and exact edges", function()
-		local world = Support.world()
-		local queried: { string } = {}
-		local viewport = Compose.cell(view(-10, -20, 20, 40))
-		local dispose, root = mount(world, viewport, function(_use, column, row)
+		local world, queried: { string } = Support.world(), {}
+		local dispose, root = mount(world, Compose.cell(view(-10, -20, 20, 40)), function(_use, column, row)
 			table.insert(queried, column .. ":" .. row)
 			return "ground"
 		end)
 		expect(queried):toEqual { "-1:-1", "0:-1", "-1:0", "0:0" }
-		local held = nodes(world, root)
-		expect(world.host.propertyOf(held["-1:-1"], "X")):toBe(-10)
-		expect(world.host.propertyOf(held["-1:-1"], "Y")):toBe(-20)
+		local held = nodes(world, root)["-1:-1"]
+		expect({ world.host.propertyOf(held, "X"), world.host.propertyOf(held, "Y") }):toEqual { -10, -20 }
 		dispose()
 		expect(world.host.liveNodes()):toBe(1)
 	end)
 
 	it("includes partially intersecting tiles and expands overscan on both axes", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(1, 1, 10, 20))
-		local reads = 0
+		local world, viewport, reads = Support.world(), Compose.cell(view(1, 1, 10, 20)), 0
 		local dispose, root = mount(world, viewport, function()
 			reads += 1
 			return "ground"
 		end, 1)
-		expect(reads):toBe(16)
-		expect(#world.host.childrenOf(root)):toBe(16)
+		expect({ reads, #world.host.childrenOf(root) }):toEqual { 16, 16 }
 		expect(nodes(world, root)["-1:-1"]).never:toBeNil()
 		expect(nodes(world, root)["2:2"]).never:toBeNil()
 		viewport:set(view(0, 0, 0, 20))
-		expect(#world.host.childrenOf(root)):toBe(0)
-		expect(reads):toBe(16)
+		expect({ #world.host.childrenOf(root), reads }):toEqual { 0, 16 }
 		dispose()
 	end)
 
 	it("preserves intersecting nodes and changes only the entering and leaving strip", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(0, 0, 30, 40))
-		local dispose, root = mount(world, viewport, function()
-			return "ground"
-		end)
+		local world, viewport = Support.world(), Compose.cell(view(0, 0, 30, 40))
+		local dispose, root = mount(world, viewport, ground)
 		local before = nodes(world, root)
 		world.host.resetCounts()
 		viewport:set(view(10, 0, 30, 40))
 		local after = nodes(world, root)
-		expect(after["1:0"]):toBe(before["1:0"])
-		expect(after["2:1"]):toBe(before["2:1"])
-		expect(world.host.isAlive(before["0:0"])):toBe(false)
-		expect(world.host.counts().createNode):toBe(2)
-		expect(world.host.counts().destroyNode):toBe(2)
-		expect(#world.host.childrenOf(root)):toBe(6)
+		expect({
+			after["1:0"] == before["1:0"],
+			after["2:1"] == before["2:1"],
+			world.host.isAlive(before["0:0"]),
+			world.host.counts().createNode,
+			world.host.counts().destroyNode,
+			#world.host.childrenOf(root),
+		}):toEqual { true, true, false, 2, 2, 6 }
 		dispose()
 	end)
 
 	it("performs no host work while a camera stays within the same covered coordinates", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(1, 1, 10, 20))
-		local dispose = mount(world, viewport, function()
-			return "ground"
-		end)
+		local world, viewport = Support.world(), Compose.cell(view(1, 1, 10, 20))
+		local dispose = mount(world, viewport, ground)
 		world.host.resetCounts()
 		viewport:set(view(2, 2, 10, 20))
-		local counts = world.host.counts()
-		expect(
-			counts.createNode
-				+ counts.destroyNode
-				+ counts.setProperty
-				+ counts.moveChild
-				+ counts.insertChild
-				+ counts.removeChild
-		):toBe(0)
+		local c = world.host.counts()
+		expect(c.createNode + c.destroyNode + c.setProperty + c.moveChild + c.insertChild + c.removeChild):toBe(0)
 		dispose()
 	end)
 
 	it("edits one tile in place, observes empty cells and ignores offscreen changes", function()
 		local world = Support.world()
-		local values = {
-			Compose.cell((function(value: string?): string?
-				return value
-			end) "grass"),
-			Compose.cell((function(value: string?): string?
-				return value
-			end)(nil)),
-			Compose.cell((function(value: string?): string?
-				return value
-			end) "water"),
-		}
-		local reads = 0
-		local viewport = Compose.cell(view(0, 0, 20, 20))
+		local values =
+			{ Compose.cell<<string?>> "grass", Compose.cell<<string?>>(nil), Compose.cell<<string?>> "water" }
+		local reads, viewport = 0, Compose.cell(view(0, 0, 20, 20))
 		local dispose, root = mount(world, viewport, function(use, column)
 			reads += 1
 			return use(values[column + 1])
@@ -140,10 +116,12 @@ describe("TileCollection", function()
 		local original = nodes(world, root)["0:0"]
 		world.host.resetCounts()
 		values[1]:set "sand"
-		expect(nodes(world, root)["0:0"]):toBe(original)
-		expect(world.host.propertyOf(original, "Image")):toBe "sand"
-		expect(world.host.counts().setProperty):toBe(1)
-		expect(world.host.counts().createNode):toBe(0)
+		expect({
+			nodes(world, root)["0:0"] == original,
+			world.host.propertyOf(original, "Image"),
+			world.host.counts().setProperty,
+			world.host.counts().createNode,
+		}):toEqual { true, "sand", 1, 0 }
 		values[2]:set "stone"
 		expect(#world.host.childrenOf(root)):toBe(2)
 		values[1]:set(nil)
@@ -159,8 +137,7 @@ describe("TileCollection", function()
 		dispose()
 		before = reads
 		values[3]:set "water"
-		expect(reads):toBe(before)
-		expect(world.host.liveNodes()):toBe(1)
+		expect({ reads, world.host.liveNodes() }):toEqual { before, 1 }
 	end)
 
 	it("mounts false as data and leaves nil coordinates empty", function()
@@ -180,23 +157,21 @@ describe("TileCollection", function()
 				},
 			}
 		end, world.root)
-		expect(#world.host.childrenOf(root)):toBe(1)
-		expect(world.host.propertyOf(world.host.childrenOf(root)[1], "Flag")):toBe(false)
+		local children = world.host.childrenOf(root)
+		expect({ #children, world.host.propertyOf(children[1], "Flag") }):toEqual { 1, false }
 		dispose()
 	end)
 
 	it("retains bounded nodes through long two dimensional movement on an unordered host", function()
 		local world = Support.world { ordersChildren = false }
-		local viewport = Compose.cell(view(0, 0, 30, 40))
-		local reads = 0
+		local viewport, reads = Compose.cell(view(0, 0, 30, 40)), 0
 		local dispose, root = mount(world, viewport, function()
 			reads += 1
 			return "ground"
 		end)
 		for step = 1, 100 do
 			viewport:set(view(step * 10000, -step * 20000, 30, 40))
-			expect(#world.host.childrenOf(root)):toBe(6)
-			expect(world.host.liveNodes()):toBe(8)
+			expect({ #world.host.childrenOf(root), world.host.liveNodes() }):toEqual { 6, 8 }
 		end
 		expect(reads):toBe(606)
 		dispose()
@@ -204,8 +179,7 @@ describe("TileCollection", function()
 	end)
 
 	it("unwinds a failed tile build and releases owned resources exactly once", function()
-		local world = Support.world()
-		local released = 0
+		local world, released = Support.world(), 0
 		expect(function()
 			world.runtime.mount(function()
 				return world.create "Frame" {
@@ -229,16 +203,12 @@ describe("TileCollection", function()
 				}
 			end, world.root)
 		end):toThrow "tile build failed"
-		expect(released):toBe(2)
-		expect(world.host.liveNodes()):toBe(1)
+		expect({ released, world.host.liveNodes() }):toEqual { 2, 1 }
 	end)
 
 	it("keeps survivors after a failed admission and retries without rebuilding them", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(0, 0, 10, 20))
-		local dispose, root = mount(world, viewport, function()
-			return "ground"
-		end)
+		local world, viewport = Support.world(), Compose.cell(view(0, 0, 10, 20))
+		local dispose, root = mount(world, viewport, ground)
 		local survivor = nodes(world, root)["0:0"]
 		world.host.failNext "createNode"
 		expect(function()
@@ -247,8 +217,7 @@ describe("TileCollection", function()
 		world.host.clearFailures()
 		expect(nodes(world, root)["0:0"]):toBe(survivor)
 		viewport:set(view(0, 0, 20, 20))
-		expect(#world.host.childrenOf(root)):toBe(2)
-		expect(nodes(world, root)["0:0"]):toBe(survivor)
+		expect({ #world.host.childrenOf(root), nodes(world, root)["0:0"] == survivor }):toEqual { 2, true }
 		dispose()
 		dispose()
 		expect(world.host.liveNodes()):toBe(1)
@@ -273,16 +242,16 @@ describe("TileCollection", function()
 			}
 		end, world.root)
 		dispose()
-		expect(world.host.isAlive(borrowed)):toBe(true)
-		expect(world.host.propertyOf(borrowed, "Image")):toBeNil()
-		expect(world.host.liveNodes()):toBe(2)
+		expect({ world.host.isAlive(borrowed), world.host.propertyOf(borrowed, "Image") == nil, world.host.liveNodes() }):toEqual {
+			true,
+			true,
+			2,
+		}
 	end)
 
 	it("leaves prior tiles intact when a data read fails and applies the next successful snapshot", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(0, 0, 20, 20))
-		local revision = Compose.cell(0)
-		local failing = false
+		local world, viewport, revision, failing =
+			Support.world(), Compose.cell(view(0, 0, 20, 20)), Compose.cell(0), false
 		local dispose, root = mount(world, viewport, function(use, column)
 			use(revision)
 			if failing and column == 1 then
@@ -304,9 +273,7 @@ describe("TileCollection", function()
 	end)
 
 	it("keeps independent layer identities and surrounding siblings through sparse edits", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(0, 0, 20, 20))
-		local filled = Compose.cell(false)
+		local world, viewport, filled = Support.world(), Compose.cell(view(0, 0, 20, 20)), Compose.cell(false)
 		local tiles = Compose.TileCollection {
 			viewport = viewport,
 			tileSize = { width = 10, height = 20 },
@@ -333,12 +300,13 @@ describe("TileCollection", function()
 		for _, node in children do
 			table.insert(ids, world.host.propertyOf(node, "Id"))
 		end
-		expect(ids):toEqual((function(value: { unknown }): { unknown }
-			return value
-		end) { "before", 0, 1, "between", 0, 1, "after" })
-		expect(children[3]):toBe(original[2])
-		expect(children[6]):toBe(original[4])
-		expect(children[3]).never:toBe(children[6])
+		local expectedIds: { unknown } = { "before", 0, 1, "between", 0, 1, "after" }
+		expect(ids):toEqual(expectedIds)
+		expect({ children[3] == original[2], children[6] == original[4], children[3] ~= children[6] }):toEqual {
+			true,
+			true,
+			true,
+		}
 		filled:set(false)
 		expect(#world.host.childrenOf(root)):toBe(5)
 		dispose()
@@ -346,23 +314,23 @@ describe("TileCollection", function()
 	end)
 
 	it("uses the same coordinate identity for positive and negative zero", function()
-		local world = Support.world()
-		local viewport = Compose.cell(view(0, 0, 10, 20))
-		local dispose, root = mount(world, viewport, function()
-			return "ground"
-		end)
+		local world, viewport = Support.world(), Compose.cell(view(0, 0, 10, 20))
+		local dispose, root = mount(world, viewport, ground)
 		local original = world.host.childrenOf(root)[1]
 		world.host.resetCounts()
 		viewport:set(view(-0, -0, 10, 20))
-		expect(world.host.childrenOf(root)[1]):toBe(original)
-		expect(world.host.counts().createNode + world.host.counts().destroyNode):toBe(0)
+		expect({
+			world.host.childrenOf(root)[1] == original,
+			world.host.counts().createNode + world.host.counts().destroyNode,
+		}):toEqual {
+			true,
+			0,
+		}
 		dispose()
 	end)
 
 	it("rejects fractional overscan and unsafe coordinate ranges before mounting", function()
-		local world = Support.world()
-		local reads = 0
-		local viewport = Compose.cell(view(0, 0, 10, 20))
+		local world, reads, viewport = Support.world(), 0, Compose.cell(view(0, 0, 10, 20))
 		local function read(): string
 			reads += 1
 			return "ground"
@@ -376,8 +344,7 @@ describe("TileCollection", function()
 		expect(function()
 			mount(world, viewport, read)
 		end):toThrow "tile-collection/invalid-viewport"
-		expect(reads):toBe(0)
-		expect(world.host.liveNodes()):toBe(1)
+		expect({ reads, world.host.liveNodes() }):toEqual { 0, 1 }
 	end)
 
 	it("rejects invalid dimensions before reading tiles and recovers from an invalid viewport", function()
@@ -397,9 +364,7 @@ describe("TileCollection", function()
 			end):toThrow "tile-collection/invalid-size"
 		end
 		local viewport = Compose.cell(view(0, 0, 10, 20))
-		local dispose, root = mount(world, viewport, function()
-			return "ground"
-		end)
+		local dispose, root = mount(world, viewport, ground)
 		local original = nodes(world, root)["0:0"]
 		expect(function()
 			viewport:set(view(math.huge, 0, 10, 20))

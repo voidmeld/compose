@@ -5,6 +5,25 @@ local Support = require "../support"
 local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
+local function steps(list: { Compose.SequenceStep }): { Compose.SequenceStep }
+	return list
+end
+
+local function advance(world: Support.World, dt: number, count: number?)
+	for _ = 1, count or 1 do
+		world.host.step(dt)
+	end
+end
+
+local function frames(world: Support.World): number
+	return world.host.counts().frameListeners
+end
+
+local function expectIdle(world: Support.World)
+	expect(frames(world)):toBe(0)
+	expect(world.host.liveSubscriptions()):toBe(0)
+end
+
 describe("runtime primitives", function()
 	it("keeps styled readables separate and requires their explicit host capability", function()
 		local world = Support.world()
@@ -51,9 +70,8 @@ describe("runtime primitives", function()
 		local world = Support.world()
 		local node = world.host.makeNode "Frame"
 		local observation = assert(world.host.adapter.observation)
-		local current = 10
+		local current, subscriptions = 10, 0
 		local listeners: { () -> () } = {}
-		local subscriptions = 0
 		observation.readStyledProperty = function()
 			return current
 		end
@@ -76,15 +94,13 @@ describe("runtime primitives", function()
 		end
 		expect(values[1]:peek()):toBe(10)
 		world.host.step(0)
-		expect(values[1]:peek()):toBe(20)
-		expect(values[2]:peek()):toBe(20)
+		expect({ values[1]:peek(), values[2]:peek() }):toEqual { 20, 20 }
 		current = 30
 		world.host.step(0)
-		expect(values[1]:peek()):toBe(20)
-		expect(values[2]:peek()):toBe(30)
+		expect({ values[1]:peek(), values[2]:peek() }):toEqual { 20, 30 }
 		Compose.owner.dispose(owner)
 		expect(subscriptions):toBe(0)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 	end)
 
 	it("samples frame observations before publishing one coherent change", function()
@@ -108,10 +124,10 @@ describe("runtime primitives", function()
 		world.host.poke(node, "Width", 20)
 		world.host.poke(node, "Height", 30)
 		expect(pair[1]:peek()):toBe(0)
-		expect(world.host.counts().frameListeners):toBe(1)
+		expect(frames(world)):toBe(1)
 		world.host.step(1 / 60)
 		expect(seen):toEqual { "20:30" }
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		Compose.owner.dispose(owner)
 		expect(world.host.liveSubscriptions()):toBe(0)
 	end)
@@ -124,8 +140,7 @@ describe("runtime primitives", function()
 			return world.runtime.observe(node, "AbsolutePosition", { frame = true })
 		end)
 		local observation = assert(world.host.adapter.observation)
-		local read = observation.readProperty
-		local reads = 0
+		local read, reads = observation.readProperty, 0
 		observation.readProperty = function(target, property)
 			reads += 1
 			expect(reads):toBe(1)
@@ -142,27 +157,22 @@ describe("runtime primitives", function()
 		world.host.step(1 / 60)
 		expect(value:peek()):toBe(20)
 		Compose.owner.dispose(owner)
-		expect(world.host.counts().frameListeners):toBe(0)
-		expect(world.host.liveSubscriptions()):toBe(0)
+		expectIdle(world)
 	end)
 
 	it("stops polling after three unchanged frames and polls again after a notification", function()
 		local world = Support.world()
 		local node = world.host.makeNode "Text"
-		local displayed: unknown = 10
-		local reads = 0
-		local observation = assert(world.host.adapter.observation)
-		observation.readProperty = function()
+		local displayed: unknown, reads = 10, 0
+		assert(world.host.adapter.observation).readProperty = function()
 			reads += 1
 			return displayed
 		end
 		local value, owner = Support.owned(function()
 			return world.runtime.observe(node, "Bounds", { frame = true, poll = true })
 		end)
-		for _ = 1, 4 do
-			world.host.step(1 / 60)
-		end
-		expect(world.host.counts().frameListeners):toBe(0)
+		advance(world, 1 / 60, 4)
+		expect(frames(world)):toBe(0)
 		reads = 0
 		displayed = 15
 		world.host.step(1 / 60)
@@ -175,10 +185,8 @@ describe("runtime primitives", function()
 		displayed = 25
 		world.host.step(1 / 60)
 		expect(value:peek()):toBe(25)
-		for _ = 1, 3 do
-			world.host.step(1 / 60)
-		end
-		expect(world.host.counts().frameListeners):toBe(0)
+		advance(world, 1 / 60, 3)
+		expect(frames(world)):toBe(0)
 		Compose.owner.dispose(owner)
 		expect(world.host.liveSubscriptions()):toBe(0)
 	end)
@@ -206,8 +214,7 @@ describe("runtime primitives", function()
 		world.host.step(1 / 60)
 		expect(second:peek()):toBe(nil)
 		Compose.owner.dispose(b)
-		expect(world.host.counts().frameListeners):toBe(0)
-		expect(world.host.liveSubscriptions()):toBe(0)
+		expectIdle(world)
 	end)
 
 	it("does not restart settled sampling for an equal restart key", function()
@@ -223,15 +230,15 @@ describe("runtime primitives", function()
 				end,
 			}
 		end)
-		world.host.step(0)
-		world.host.step(0)
+		advance(world, 0, 2)
 		revision:set(1)
 		expect(value:peek()):toBe(true)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		revision:set(2)
 		expect(value:peek()):toBe(false)
 		Compose.owner.dispose(owner)
 	end)
+
 	it("unwinds failed acquisitions and starts no work without host capabilities", function()
 		local world = Support.world()
 		local node = world.host.makeNode "Panel"
@@ -296,7 +303,7 @@ describe("runtime primitives", function()
 		expect(result:peek()):toBe(false)
 		world.host.step(0.5)
 		expect(result:peek()):toBe(true)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		Compose.owner.dispose(owner)
 	end)
 
@@ -309,9 +316,7 @@ describe("runtime primitives", function()
 				world.runtime.sequence {
 					steps = {
 						{
-							parallel = (function(value: { Compose.SequenceStep }): { Compose.SequenceStep }
-								return value
-							end) {
+							parallel = steps {
 								{
 									wait = 2,
 									onComplete = function()
@@ -319,9 +324,7 @@ describe("runtime primitives", function()
 									end,
 								},
 								{
-									steps = (function(value: { Compose.SequenceStep }): { Compose.SequenceStep }
-										return value
-									end) {
+									steps = steps {
 										{ wait = 1 },
 										{
 											run = function()
@@ -344,15 +347,17 @@ describe("runtime primitives", function()
 				expect(calls):toEqual { 1, 2, 3 }
 				local bad = world.runtime.sequence {
 					autoplay = false,
-					steps = { {
-						run = function()
-							error "callback failed"
-						end,
-					} },
+					steps = {
+						{
+							run = function()
+								error "callback failed"
+							end,
+						},
+					},
 				}
 				expect(bad.play):toThrow "callback failed"
 				expect(bad.running:peek()):toBe(false)
-				expect(world.host.counts().frameListeners):toBe(0)
+				expect(frames(world)):toBe(0)
 				local before = Compose.owner.size(owner)
 				expect(function()
 					world.runtime.sequence { steps = { { wait = -1 } } }
@@ -376,7 +381,7 @@ describe("runtime primitives", function()
 			expect(value:peek()):toBe(0)
 			expect(elapsed:peek()):toBe(3)
 			Compose.owner.dispose(reader)
-			expect(world.host.counts().frameListeners):toBe(0)
+			expect(frames(world)):toBe(0)
 			local invalidOptions: { Compose.ClockOptions } = {
 				{ duration = -1 },
 				{ interval = math.huge },
@@ -390,6 +395,7 @@ describe("runtime primitives", function()
 			end
 		end)
 	end)
+
 	it("shares one property signal until the last holder releases it", function()
 		local world = Support.world()
 		local node = world.host.makeNode "Frame"
@@ -407,7 +413,7 @@ describe("runtime primitives", function()
 			end
 		end)
 		expect(world.host.liveSubscriptions()):toBe(1)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		world.host.poke(node, "AbsoluteSize", 20)
 		expect(first:peek()):toBe(20)
 		Compose.owner.dispose(a)
@@ -458,12 +464,12 @@ describe("runtime primitives", function()
 		expect(value:peek()):toBe(false)
 		world.host.step(1)
 		expect(value:peek()):toBe(true)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		restart:set(1)
 		expect(value:peek()):toBe(false)
-		expect(world.host.counts().frameListeners):toBe(1)
+		expect(frames(world)):toBe(1)
 		Compose.owner.dispose(owner)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 	end)
 
 	it("settles nil snapshots and custom equality and rejects invalid frame counts", function()
@@ -482,8 +488,7 @@ describe("runtime primitives", function()
 					return a.x == b.x
 				end,
 			}
-			world.host.step(0)
-			world.host.step(0)
+			advance(world, 0, 2)
 			expect(value:peek()):toBe(true)
 			expect(tables:peek()):toBe(true)
 			expect(function()
@@ -504,22 +509,20 @@ describe("runtime primitives", function()
 		end)
 		world.host.step(10)
 		expect(value:peek()):toBe(0)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		local reader = Compose.createOwner(world.runtime.reactor)
 		local reads = 0
 		Compose.owner.watch(reader, function(use)
 			use(value)
 			reads += 1
 		end)
-		for _ = 1, 3 do
-			world.host.step(0.25)
-		end
+		advance(world, 0.25, 3)
 		expect(reads):toBe(1)
 		world.host.step(0.25)
 		expect(value:peek()):toBe(1)
 		expect(reads):toBe(2)
 		Compose.owner.dispose(reader)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		world.host.step(10)
 		local resume = Compose.createOwner(world.runtime.reactor)
 		Compose.owner.watch(resume, function(use)
@@ -528,7 +531,7 @@ describe("runtime primitives", function()
 		world.host.step(1)
 		expect(value:peek()):toBe(2)
 		Compose.owner.dispose(owner)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		Compose.owner.dispose(resume)
 	end)
 
@@ -540,9 +543,7 @@ describe("runtime primitives", function()
 			Compose.owner.watch(owner, function(use)
 				table.insert(publications, use(remaining))
 			end)
-			for _ = 1, 10 do
-				world.host.step(0.25)
-			end
+			advance(world, 0.25, 10)
 		end)
 		expect(publications):toEqual { 2.5, 1.75, 0.75, 0 }
 		Compose.withRootOwner(function()
@@ -561,12 +562,12 @@ describe("runtime primitives", function()
 				use(duration)
 				use(deadline)
 			end)
-			expect(world.host.counts().frameListeners):toBe(1)
+			expect(frames(world)):toBe(1)
 			world.host.step(1)
 			expect(duration:peek()):toBe(0)
 			world.host.step(2)
 			expect(deadline:peek()):toBe(0)
-			expect(world.host.counts().frameListeners):toBe(0)
+			expect(frames(world)):toBe(0)
 		end, world.runtime.reactor)
 	end)
 
@@ -601,9 +602,9 @@ describe("runtime primitives", function()
 			Compose.owner.watch(owner, function(use)
 				use(clock)
 			end)
-			expect(world.host.counts().frameListeners):toBe(1)
+			expect(frames(world)):toBe(1)
 		end, world.runtime.reactor)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 	end)
 
 	it("sequences waits, callbacks, eased samples and parallel timelines across a large frame", function()
@@ -620,9 +621,7 @@ describe("runtime primitives", function()
 						end,
 					},
 					{
-						parallel = (function(value: { Compose.SequenceStep }): { Compose.SequenceStep }
-							return value
-						end) {
+						parallel = steps {
 							{
 								tween = { seconds = 1, ease = Compose.easing.inQuad },
 								sample = function(n)
@@ -650,7 +649,7 @@ describe("runtime primitives", function()
 		expect(progress):toBe(1)
 		expect(calls[2]):toBe "end"
 		expect(sequence.completed:peek()):toBe(true)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		Compose.owner.dispose(owner)
 	end)
 
@@ -673,12 +672,12 @@ describe("runtime primitives", function()
 				},
 			}
 		end)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		sequence.play()
 		reduced:set(true)
 		expect(calls):toBe(1)
 		expect(sequence.completed:peek()):toBe(true)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 		sequence.play()
 		expect(calls):toBe(2)
 		Compose.owner.dispose(owner)
@@ -701,7 +700,7 @@ describe("runtime primitives", function()
 			}
 		end)
 		expect(called):toBe(false)
-		expect(world.host.counts().frameListeners):toBe(0)
+		expect(frames(world)):toBe(0)
 	end)
 end)
 

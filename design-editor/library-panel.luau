@@ -1,40 +1,35 @@
 --!strict
 
 local UI = require "./ui"
-
 local Compose = require "../src/core"
 local Design = require "../src/design"
 
-export type LibraryPanel = {
-	root: Compose.Node,
-	filter: (text: string) -> (),
-	dispose: () -> (),
-}
+export type LibraryPanel = { root: Compose.Node, filter: (text: string) -> (), dispose: () -> () }
 
 return function(ui: UI.UI)
 	local Theme = require "./theme"(ui)
-	local color = Theme.color
-	local size = Theme.size
+	local set, color, size = Theme.set, Theme.color, Theme.size
+	local udim2, enum = ui.values.udim2, ui.values.enum
 
 	return function(session: Design.Session, parent: Compose.Node): LibraryPanel
 		local library = session.library
 		local connections: { UI.Connection } = {}
 		local root = Theme.frame "DesignLibrary"
-		Theme.place(root, parent, ui.values.udim2(1, 0, 1, 0))
-
-		local search = Theme.field ""
-		ui.set(search, "Name", "Search")
-		ui.set(search, "Position", ui.values.udim2(0, 8, 0, 4))
-		ui.set(search, "Size", ui.values.udim2(1, -16, 0, size.row))
-		ui.set(search, "PlaceholderText", "Search")
-		ui.set(search, "Parent", root)
-
-		local scroller = Theme.scroller "Kinds"
-		ui.set(scroller, "Position", ui.values.udim2(0, 0, 0, size.row + 8))
-		ui.set(scroller, "Size", ui.values.udim2(1, 0, 1, -(size.row + 8)))
-		Theme.list(scroller, ui.values.enum("FillDirection", "Vertical"), 1)
+		Theme.place(root, parent, udim2(1, 0, 1, 0))
+		local search = set(Theme.field "", {
+			Name = "Search",
+			Position = udim2(0, 8, 0, 4),
+			Size = udim2(1, -16, 0, size.row),
+			PlaceholderText = "Search",
+			Parent = root,
+		})
+		local scroller = set(Theme.scroller "Kinds", {
+			Position = udim2(0, 0, 0, size.row + 8),
+			Size = udim2(1, 0, 1, -(size.row + 8)),
+			Parent = root,
+		})
+		Theme.list(scroller, enum("FillDirection", "Vertical"), 1)
 		Theme.pad(scroller, 8, 8, 4, 8)
-		ui.set(scroller, "Parent", root)
 
 		local groups: { [string]: { string } } = {}
 		local order: { string } = {}
@@ -44,9 +39,9 @@ return function(ui: UI.UI)
 			if members == nil then
 				members = {}
 				groups[category] = members
-				table.insert(order, category)
+				order[#order + 1] = category
 			end
-			table.insert(members, name)
+			members[#members + 1] = name
 		end
 		local preferred = library.categories or {}
 		table.sort(order, function(left: string, right: string): boolean
@@ -67,38 +62,41 @@ return function(ui: UI.UI)
 			local members = groups[category]
 			table.sort(members)
 			layout += 1
-			local header = Theme.label(category, color.tertiary, size.small, Theme.font.bold)
-			ui.set(header, "Name", category)
-			ui.set(header, "Size", ui.values.udim2(1, 0, 0, size.row))
-			ui.set(header, "LayoutOrder", layout)
-			ui.set(header, "Parent", scroller)
+			local header = set(Theme.label(category, color.tertiary, size.small, Theme.font.bold), {
+				Name = category,
+				Size = udim2(1, 0, 0, size.row),
+				LayoutOrder = layout,
+				Parent = scroller,
+			})
 			headers[category] = header
 			for _, name in members do
 				layout += 1
-				local button = Theme.button(name, "")
-				ui.set(button, "Size", ui.values.udim2(1, 0, 0, size.row))
-				ui.set(button, "BackgroundColor3", color.hover)
-				ui.set(button, "LayoutOrder", layout)
+				local button = set(Theme.button(name, ""), {
+					Size = udim2(1, 0, 0, size.row),
+					BackgroundColor3 = color.hover,
+					LayoutOrder = layout,
+					Parent = scroller,
+				})
 				Theme.corner(button, 4)
-				local glyph = Theme.label(Theme.glyph[name] or "◇", color.tertiary, size.small, Theme.font.bold)
-				ui.set(glyph, "Name", "Glyph")
-				ui.set(glyph, "Size", ui.values.udim2(0, 16, 1, 0))
-				ui.set(glyph, "TextXAlignment", ui.values.enum("TextXAlignment", "Center"))
-				ui.set(glyph, "Parent", button)
-				local title = Theme.label(name, color.secondary, size.text)
-				ui.set(title, "Name", "Title")
-				Theme.place(title, button, ui.values.udim2(1, -22, 1, 0), ui.values.udim2(0, 22, 0, 0))
-				ui.set(button, "Parent", scroller)
+				set(Theme.label(Theme.glyph[name] or "◇", color.tertiary, size.small, Theme.font.bold), {
+					Name = "Glyph",
+					Size = udim2(0, 16, 1, 0),
+					TextXAlignment = enum("TextXAlignment", "Center"),
+					Parent = button,
+				})
+				set(Theme.label(name, color.secondary, size.text), {
+					Name = "Title",
+					Size = udim2(1, -22, 1, 0),
+					Position = udim2(0, 22, 0, 0),
+					Parent = button,
+				})
 				for _, connection in Theme.hover(button, color.panel, color.hover, 1) do
-					table.insert(connections, connection)
+					connections[#connections + 1] = connection
 				end
-				table.insert(
-					connections,
-					ui.connect(button, "Activated", function()
-						session.insert(name)
-					end)
-				)
-				table.insert(entries, { name = name, button = button, header = header })
+				connections[#connections + 1] = ui.connect(button, "Activated", function()
+					session.insert(name)
+				end)
+				entries[#entries + 1] = { name = name, button = button, header = header }
 			end
 		end
 
@@ -117,12 +115,9 @@ return function(ui: UI.UI)
 			end
 		end
 
-		table.insert(
-			connections,
-			ui.changed(search, "Text", function()
-				filter(ui.text(search, "Text"))
-			end)
-		)
+		connections[#connections + 1] = ui.changed(search, "Text", function()
+			filter(ui.text(search, "Text"))
+		end)
 
 		return {
 			root = root,

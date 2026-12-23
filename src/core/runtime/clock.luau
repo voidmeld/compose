@@ -1,4 +1,5 @@
 --!strict
+--!native
 
 local CoreTypes = require "../types"
 local Host = require "../host"
@@ -47,13 +48,17 @@ return function(host: Host.Host, ownerOf: (string) -> Owner.Owner)
 		end
 		local value = Cell.cell(read())
 		local producer = Graph.nodeOf(value)
+		local hasLimit = duration ~= nil or deadline ~= nil
 		local function finished(current: number): boolean
-			return (duration ~= nil or deadline ~= nil) and current == 0
+			return hasLimit and current == 0
 		end
 		local pump: ownedFrame.Pump
 		pump = ownedFrame(owner, frames.onFrame, function(delta)
 			elapsed += delta
 			pending += delta
+			if not hasLimit and step == nil and pending < interval then
+				return
+			end
 			local current = read()
 			local done = finished(current)
 			if step then

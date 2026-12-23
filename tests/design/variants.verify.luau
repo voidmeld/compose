@@ -6,6 +6,8 @@ local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
+local Doc, Variants = Design.document, Design.variants
+local SCHEMA: "compose-design-variant/1" = "compose-design-variant/1"
 
 type Built = { kind: string, props: { [string]: Design.Resolved }, children: { unknown }, name: string }
 
@@ -40,11 +42,7 @@ local library: Design.Library = {
 			build = builder "Group",
 		},
 		Block = {
-			fields = {
-				color = { type = "string" },
-				height = { type = "number" },
-				material = { type = "string" },
-			},
+			fields = { color = { type = "string" }, height = { type = "number" }, material = { type = "string" } },
 			children = "none",
 			call = "UI.Block",
 			build = builder "Block",
@@ -58,65 +56,88 @@ local library: Design.Library = {
 	},
 }
 
+local function findNode(root: Design.Node, id: string): Design.Node
+	local found = Doc.find(root, id)
+	return assert(found)
+end
+
+local function emit(doc: Design.Document): string
+	return Design.emit(doc, library)
+end
+
+local function apply(doc: Design.Document, variant: Design.Variant): Design.Document
+	return Variants.apply(doc, variant, library)
+end
+
+local function group(value: Design.Document, parent: string, name: string): (Design.Document, string)
+	local id
+	value, id = Doc.insert(value, library, parent, "Group")
+	return Doc.rename(value, library, id, name), id
+end
+
 local function block(value: Design.Document, parent: string, name: string, color: string): (Design.Document, string)
 	local id
-	value, id = Design.document.insert(value, library, parent, "Block")
-	value = Design.document.rename(value, library, id, name)
-	value = Design.document.change(value, library, id, "color", { literal = color })
-	value = Design.document.change(value, library, id, "height", { literal = 4 })
+	value, id = Doc.insert(value, library, parent, "Block")
+	value = Doc.rename(value, library, id, name)
+	value = Doc.change(value, library, id, "color", { literal = color })
+	value = Doc.change(value, library, id, "height", { literal = 4 })
 	return value, id
+end
+
+local function childNames(doc: Design.Document): string
+	local found: { string } = {}
+	for _, child in doc.root.children do
+		table.insert(found, child.name)
+	end
+	return table.concat(found, " ")
 end
 
 local function hall(): (Design.Document, { [string]: string })
 	local ids: { [string]: string } = {}
-	local value = Design.document.new("Hall", library, "Group")
-	value = Design.document.setContract(value, library, {
+	local value = Doc.setContract(Doc.new("Hall", library, "Group"), library, {
 		inputs = {
 			{ id = "banner", kind = "value", type = "string", required = true, preview = "blue" },
 			{ id = "trim", kind = "value", type = "string", required = true, preview = "oak" },
 		},
 		outputs = {},
 	})
-	value, ids.walls = Design.document.insert(value, library, "n1", "Group")
-	value = Design.document.rename(value, library, ids.walls, "Walls")
+	value, ids.walls = group(value, "n1", "Walls")
 	value, ids.north = block(value, ids.walls, "North", "grey")
 	value, ids.south = block(value, ids.walls, "South", "grey")
-	value, ids.roof = Design.document.insert(value, library, "n1", "Group")
-	value = Design.document.rename(value, library, ids.roof, "Roof")
+	value, ids.roof = group(value, "n1", "Roof")
 	value, ids.thatch = block(value, ids.roof, "Thatch", "straw")
 	value, ids.ridge = block(value, ids.roof, "Ridge", "oak")
-	value = Design.document.change(value, library, ids.ridge, "material", { literal = "Wood" })
-	value = Design.document.change(value, library, ids.ridge, "color", { input = "trim" })
+	value = Doc.change(value, library, ids.ridge, "material", { literal = "Wood" })
+	value = Doc.change(value, library, ids.ridge, "color", { input = "trim" })
 	return value, ids
 end
 
 local function northern(): Design.Document
 	local value, ids = hall()
-	value = Design.document.setContract(value, library, {
+	value = Doc.setContract(value, library, {
 		inputs = {
 			{ id = "banner", kind = "value", type = "string", required = true, preview = "red" },
 			{ id = "trim", kind = "value", type = "string", required = true, preview = "oak" },
 		},
 		outputs = {},
 	})
-	value = Design.document.rename(value, library, ids.thatch, "Turf")
-	value = Design.document.change(value, library, ids.thatch, "color", { literal = "green" })
-	value = Design.document.change(value, library, ids.thatch, "height", { literal = 6 })
-	value = Design.document.change(value, library, ids.ridge, "material", nil)
-	value = Design.document.remove(value, library, ids.south)
+	value = Doc.rename(value, library, ids.thatch, "Turf")
+	value = Doc.change(value, library, ids.thatch, "color", { literal = "green" })
+	value = Doc.change(value, library, ids.thatch, "height", { literal = 6 })
+	value = Doc.change(value, library, ids.ridge, "material", nil)
+	value = Doc.remove(value, library, ids.south)
 	local standard, pole, flash
-	value, standard = Design.document.insert(value, library, "n1", "Group")
-	value = Design.document.rename(value, library, standard, "Standard")
+	value, standard = group(value, "n1", "Standard")
 	value, pole = block(value, standard, "Pole", "oak")
-	value = Design.document.change(value, library, pole, "color", { input = "banner" })
-	value, flash = Design.document.insert(value, library, standard, "Flash")
-	value = Design.document.change(value, library, flash, "target", { node = pole })
-	value, flash = Design.document.insert(value, library, standard, "Flash")
-	value = Design.document.rename(value, library, flash, "Glint")
-	value = Design.document.change(value, library, flash, "target", { node = ids.north })
-	local renamed = Design.document.copy(value)
+	value = Doc.change(value, library, pole, "color", { input = "banner" })
+	value, flash = Doc.insert(value, library, standard, "Flash")
+	value = Doc.change(value, library, flash, "target", { node = pole })
+	value, flash = Doc.insert(value, library, standard, "Flash")
+	value = Doc.rename(value, library, flash, "Glint")
+	value = Doc.change(value, library, flash, "target", { node = ids.north })
+	local renamed = Doc.copy(value)
 	renamed.name = "HallNorthern"
-	return Design.document.validate(renamed, library)
+	return Doc.validate(renamed, library)
 end
 
 local function count<V>(map: { [string]: V }?): number
@@ -130,9 +151,9 @@ end
 describe("Design variants", function()
 	it("applies property overrides, removals and insertions to a copy of the base", function()
 		local base = hall()
-		local before = Design.emit(base, library)
+		local before = emit(base)
 		local variant: Design.Variant = {
-			schema = "compose-design-variant/1",
+			schema = SCHEMA,
 			name = "HallStone",
 			previews = { banner = "gold" },
 			remove = { "/Roof/Ridge" },
@@ -154,8 +175,8 @@ describe("Design variants", function()
 				},
 			},
 		}
-		local resolved = Design.variants.apply(base, variant, library)
-		expect(Design.emit(base, library)):toBe(before)
+		local resolved = apply(base, variant)
+		expect(emit(base)):toBe(before)
 		expect(resolved.name):toBe "HallStone"
 		expect(resolved.contract.inputs[1].preview):toBe "gold"
 		local walls, roof = resolved.root.children[1], resolved.root.children[2]
@@ -174,7 +195,7 @@ describe("Design variants", function()
 
 	it("records a variant as the difference from its base and rebuilds it exactly", function()
 		local base, edited = hall(), northern()
-		local variant = Design.variants.diff(base, edited)
+		local variant = Variants.diff(base, edited)
 		expect(variant.name):toBe "HallNorthern"
 		expect(variant.previews):toEqual { banner = "red" }
 		expect(variant.contract):toBe(nil)
@@ -196,102 +217,73 @@ describe("Design variants", function()
 			["/Walls/North"] = "Block",
 			["/Walls/South"] = "Block",
 		}
-		local rebuilt = Design.variants.apply(base, variant, library)
-		expect(Design.emit(rebuilt, library)):toBe(Design.emit(edited, library))
+		expect(emit(apply(base, variant))):toBe(emit(edited))
 	end)
 
 	it("matches nodes by name path, so renumbered ids and a grown base keep a variant valid", function()
 		local base, edited = hall(), northern()
-		local parsedBase = Design.parse(Design.emit(base, library), library)
-		local parsedEdited = Design.parse(Design.emit(edited, library), library)
-		local variant = Design.variants.diff(parsedBase, parsedEdited)
-		expect(Design.emit(Design.variants.apply(parsedBase, variant, library), library)):toBe(
-			Design.emit(edited, library)
-		)
-		local grown = block(base, "n1", "Porch", "grey")
-		local resolved = Design.variants.apply(grown, variant, library)
-		local names: { string } = {}
-		for _, child in resolved.root.children do
-			table.insert(names, child.name)
-		end
-		expect(names):toEqual { "Walls", "Roof", "Standard", "Porch" }
+		local parsedBase = Design.parse(emit(base), library)
+		local parsedEdited = Design.parse(emit(edited), library)
+		local variant = Variants.diff(parsedBase, parsedEdited)
+		expect(emit(apply(parsedBase, variant))):toBe(emit(edited))
+		local resolved = apply(block(base, "n1", "Porch", "grey"), variant)
+		expect(childNames(resolved)):toBe "Walls Roof Standard Porch"
 		local standard = resolved.root.children[3]
 		expect(standard.children[2].props.target.node):toBe(standard.children[1].id)
 		expect(standard.children[3].props.target.node):toBe(resolved.root.children[1].children[1].id)
 	end)
 
 	it("keeps an insertion beside its sibling when the base grows or reorders around it", function()
-		local base = Design.document.new("Row", library, "Group")
-		local a, b
+		local base = Doc.new("Row", library, "Group")
+		local a: string, b: string
 		base, a = block(base, "n1", "A", "oak")
 		base, b = block(base, "n1", "B", "oak")
-		local edited = block(base, "n1", "Tail", "ash")
-		edited = Design.document.move(edited, library, "n4", "n1", 2)
-		local variant = Design.variants.diff(base, edited)
+		local edited = Doc.move(block(base, "n1", "Tail", "ash"), library, "n4", "n1", 2)
+		local variant = Variants.diff(base, edited)
 		expect(assert(variant.insert)[1].after):toBe "A"
-		local function names(document: Design.Document): string
-			local found: { string } = {}
-			for _, child in document.root.children do
-				table.insert(found, child.name)
-			end
-			return table.concat(found, " ")
-		end
-		expect(names(Design.variants.apply(base, variant, library))):toBe "A Tail B"
-		local fronted = block(base, "n1", "Front", "oak")
-		fronted = Design.document.move(fronted, library, "n4", "n1", 1)
-		expect(names(Design.variants.apply(fronted, variant, library))):toBe "Front A Tail B"
-		local swapped = Design.document.move(base, library, b, "n1", 1)
-		expect(names(Design.variants.apply(swapped, variant, library))):toBe "B A Tail"
-		local gone = Design.document.remove(base, library, a)
+		expect(childNames(apply(base, variant))):toBe "A Tail B"
+		expect(childNames(apply(Doc.move(block(base, "n1", "Front", "oak"), library, "n4", "n1", 1), variant))):toBe "Front A Tail B"
+		expect(childNames(apply(Doc.move(base, library, b, "n1", 1), variant))):toBe "B A Tail"
 		expect(function()
-			Design.variants.apply(gone, variant, library)
+			apply(Doc.remove(base, library, a), variant)
 		end):toThrow "A variant expects a node at /A, which the base no longer has"
 		local leading: Design.Variant = {
-			schema = "compose-design-variant/1",
+			schema = SCHEMA,
 			insert = { { into = "/", after = "Missing", node = assert(variant.insert)[1].node } },
 		}
 		expect(function()
-			Design.variants.apply(base, leading, library)
+			apply(base, leading)
 		end):toThrow "A variant inserts Tail after Missing, which / no longer holds"
 	end)
 
 	it("refuses a base whose touched node became ambiguous or changed kind", function()
-		local base = Design.document.new("Posts", library, "Group")
-		local post
-		base, post = block(base, "n1", "Post", "oak")
-		local edited = Design.document.change(base, library, post, "color", { literal = "ash" })
-		local variant = Design.variants.diff(base, edited)
+		local base, post = block(Doc.new("Posts", library, "Group"), "n1", "Post", "oak")
+		local variant = Variants.diff(base, Doc.change(base, library, post, "color", { literal = "ash" }))
 		expect(variant.expect):toEqual { ["/"] = "Group", ["/Post"] = "Block" }
-		local doubled = block(base, "n1", "Post", "elm")
-		doubled = Design.document.move(doubled, library, "n3", "n1", 1)
+		local doubled = Doc.move(block(base, "n1", "Post", "elm"), library, "n3", "n1", 1)
 		expect(function()
-			Design.variants.apply(doubled, variant, library)
+			apply(doubled, variant)
 		end):toThrow "A variant expects Block at /Post, but the base has Block*2; record the variant from the current base"
-		local regrouped = Design.document.remove(base, library, post)
-		local group
-		regrouped, group = Design.document.insert(regrouped, library, "n1", "Group")
-		regrouped = Design.document.rename(regrouped, library, group, "Post")
+		local regrouped = group(Doc.remove(base, library, post), "n1", "Post")
 		expect(function()
-			Design.variants.apply(regrouped, variant, library)
+			apply(regrouped, variant)
 		end):toThrow "A variant expects Block at /Post, but the base has Group"
-		local recoloured = Design.document.change(base, library, post, "height", { literal = 9 })
-		expect(Design.variants.apply(recoloured, variant, library).root.children[1].props.color.literal):toBe "ash"
+		expect(
+			apply(Doc.change(base, library, post, "height", { literal = 9 }), variant).root.children[1].props.color.literal
+		):toBe "ash"
 	end)
 
 	it("refuses a base that gained a same-named ancestor or a same-named reference target", function()
-		local base = Design.document.new("Keep", library, "Group")
+		local base = Doc.new("Keep", library, "Group")
 		local walls, a, c, roof
-		base, walls = Design.document.insert(base, library, "n1", "Group")
-		base = Design.document.rename(base, library, walls, "Walls")
+		base, walls = group(base, "n1", "Walls")
 		base, a = block(base, walls, "A", "grey")
 		base, c = block(base, walls, "C", "grey")
-		base, roof = Design.document.insert(base, library, "n1", "Group")
-		base = Design.document.rename(base, library, roof, "Roof")
-		local edited = Design.document.change(base, library, a, "color", { literal = "white" })
-		local flash
-		edited, flash = Design.document.insert(edited, library, roof, "Flash")
-		edited = Design.document.change(edited, library, flash, "target", { node = c })
-		local variant = Design.variants.diff(base, edited)
+		base, roof = group(base, "n1", "Roof")
+		local edited, flash =
+			Doc.insert(Doc.change(base, library, a, "color", { literal = "white" }), library, roof, "Flash")
+		edited = Doc.change(edited, library, flash, "target", { node = c })
+		local variant = Variants.diff(base, edited)
 		expect(variant.expect):toEqual {
 			["/"] = "Group",
 			["/Roof"] = "Group",
@@ -299,80 +291,80 @@ describe("Design variants", function()
 			["/Walls/A"] = "Block",
 			["/Walls/C"] = "Block",
 		}
-		local resolved = Design.variants.apply(base, variant, library)
-		expect(resolved.root.children[2].children[1].props.target.node):toBe(c)
+		expect(apply(base, variant).root.children[2].children[1].props.target.node):toBe(c)
 
-		local outer
-		local shadowed = Design.document.copy(base)
-		shadowed, outer = Design.document.insert(shadowed, library, "n1", "Group")
-		shadowed = Design.document.rename(shadowed, library, outer, "Walls")
-		shadowed = Design.document.move(shadowed, library, outer, "n1", 1)
-		shadowed = block(shadowed, outer, "A", "red")
-		shadowed = block(shadowed, outer, "C", "red")
+		local shadowed, outer = group(Doc.copy(base), "n1", "Walls")
+		shadowed = Doc.move(shadowed, library, outer, "n1", 1)
+		shadowed = block(block(shadowed, outer, "A", "red"), outer, "C", "red")
 		expect(function()
-			Design.variants.apply(shadowed, variant, library)
+			apply(shadowed, variant)
 		end):toThrow "A variant expects Group at /Walls, but the base has Group*2"
 
 		local retargeted, decoy = block(base, walls, "C", "red")
-		retargeted = Design.document.move(retargeted, library, decoy, walls, 1)
+		retargeted = Doc.move(retargeted, library, decoy, walls, 1)
 		expect(function()
-			Design.variants.apply(retargeted, variant, library)
+			apply(retargeted, variant)
 		end):toThrow "A variant expects Block at /Walls/C, but the base has Block*2"
 	end)
 
 	it("refuses an insertion that carries an index", function()
 		local variant: Design.Variant = {
-			schema = "compose-design-variant/1",
+			schema = SCHEMA,
 			insert = { { into = "/", node = { id = "", kind = "Block", name = "B", props = {}, children = {} } } },
 		}
 		Support.invoke(rawset, assert(variant.insert)[1], "at", 1)
 		expect(function()
-			Design.variants.apply(hall(), variant, library)
+			apply(hall(), variant)
 		end):toThrow "A variant inserts B at an index"
 	end)
 
 	it("refuses misspelled fields instead of dropping them", function()
-		local function parsing(body: string): () -> ()
-			return function()
-				Design.variants.parse('return { schema = "compose-design-variant/1", ' .. body .. " }")
-			end
+		local cases = {
+			{ 'change = { ["/A"] = { node = { hiden = true } } }', "A design variant node change has no field hiden" },
+			{ 'change = { ["/A"] = { clear = { "wen" } } }', "A design variant cannot clear node field wen" },
+			{ 'change = { ["/A"] = { prop = {} } }', "A design variant change has no field prop" },
+			{
+				'insert = { { into = "/", node = { kind = "Block", name = "B", colour = "red" } } }',
+				"An inserted node has no field colour",
+			},
+			{
+				'insert = { { into = "/", at = 2, node = { kind = "Block", name = "B" } } }',
+				"A design variant insertion has no field at",
+			},
+			{ "contract = { inputs = 3, outputs = {} }", "A design variant contract field inputs is not a table" },
+			{ "contract = { inputs = { 3 }, outputs = {} }", "A design variant contract input list holds records" },
+			{ "contract = { inputs = {} }", "A design variant contract has inputs and outputs" },
+		}
+		for _, case in cases do
+			expect(function()
+				Variants.parse(`return \{ schema = "{SCHEMA}", {case[1]} }`)
+			end):toThrow(case[2])
 		end
-		expect(parsing 'change = { ["/A"] = { node = { hiden = true } } }'):toThrow "A design variant node change has no field hiden"
-		expect(parsing 'change = { ["/A"] = { clear = { "wen" } } }'):toThrow "A design variant cannot clear node field wen"
-		expect(parsing 'change = { ["/A"] = { prop = {} } }'):toThrow "A design variant change has no field prop"
-		expect(parsing 'insert = { { into = "/", node = { kind = "Block", name = "B", colour = "red" } } }'):toThrow "An inserted node has no field colour"
-		expect(parsing 'insert = { { into = "/", at = 2, node = { kind = "Block", name = "B" } } }'):toThrow "A design variant insertion has no field at"
-		expect(parsing "contract = { inputs = 3, outputs = {} }"):toThrow "A design variant contract field inputs is not a table"
-		expect(parsing "contract = { inputs = { 3 }, outputs = {} }"):toThrow "A design variant contract input list holds records"
-		expect(parsing "contract = { inputs = {} }"):toThrow "A design variant contract has inputs and outputs"
 	end)
 
 	it("produces an empty variant for an unchanged design", function()
 		local base = hall()
-		expect(Design.variants.diff(base, Design.parse(Design.emit(base, library), library))):toEqual {
-			schema = "compose-design-variant/1",
-		}
+		expect(Variants.diff(base, Design.parse(emit(base), library))):toEqual { schema = SCHEMA }
 	end)
 
 	it("writes a variant as a plain module and reads it back without running it", function()
 		local base, edited = hall(), northern()
-		local variant = Design.variants.diff(base, edited)
-		local code = Design.variants.emit(variant)
+		local code = Variants.emit(Variants.diff(base, edited))
 		expect(string.sub(code, 1, 19)):toBe "--!strict\n\nreturn {"
-		local parsed = Design.variants.parse(code)
-		expect(Design.variants.emit(parsed)):toBe(code)
-		expect(Design.emit(Design.variants.apply(base, parsed, library), library)):toBe(Design.emit(edited, library))
-		expect(#code < #Design.emit(edited, library)):toBe(true)
+		local parsed = Variants.parse(code)
+		expect(Variants.emit(parsed)):toBe(code)
+		expect(emit(apply(base, parsed))):toBe(emit(edited))
+		expect(#code < #emit(edited)):toBe(true)
 		expect(function()
-			Design.variants.parse '--!strict\n\nreturn { schema = "compose-design-variant/1", rename = {} }\n'
+			Variants.parse '--!strict\n\nreturn { schema = "compose-design-variant/1", rename = {} }\n'
 		end):toThrow "A design variant has no field rename"
 		expect(function()
-			Design.variants.parse "--!strict\n\nreturn { schema = 2 }\n"
+			Variants.parse "--!strict\n\nreturn { schema = 2 }\n"
 		end):toThrow "Unsupported design variant format"
 	end)
 
 	it("reads a hand-written insertion without node ids", function()
-		local variant = Design.variants.parse [[
+		local variant = Variants.parse [[
 return {
 	schema = "compose-design-variant/1",
 	insert = {
@@ -380,49 +372,61 @@ return {
 	},
 }
 ]]
-		local resolved = Design.variants.apply(hall(), variant, library)
-		local roof = resolved.root.children[2]
-		expect(roof.children[3].name):toBe "Vane"
-		expect(resolved.nextId > assert(tonumber(string.sub(roof.children[3].id, 2)))):toBe(true)
+		local resolved = apply(hall(), variant)
+		local vane = resolved.root.children[2].children[3]
+		expect(vane.name):toBe "Vane"
+		expect(resolved.nextId > assert(tonumber(string.sub(vane.id, 2)))):toBe(true)
 	end)
 
 	it("names the path when a variant no longer fits its base", function()
 		local base = hall()
-		local function refused(variant: Design.Variant): () -> ()
-			return function()
-				Design.variants.apply(base, variant, library)
-			end
+		local cases: { { variant: Design.Variant, err: string? } } = {
+			{
+				variant = {
+					schema = SCHEMA,
+					change = { ["/Roof/Tiles"] = { props = { color = { literal = "red" } } } },
+				},
+				err = "A variant changes unknown node /Roof/Tiles",
+			},
+			{ variant = { schema = SCHEMA, remove = { "/Cellar" } }, err = "A variant removes unknown node /Cellar" },
+			{ variant = { schema = SCHEMA, remove = { "/" } }, err = "A variant cannot remove the root" },
+			{
+				variant = { schema = SCHEMA, change = { ["/Roof/Thatch"] = { props = { shine = { literal = 1 } } } } },
+				err = "Block has no property shine",
+			},
+			{
+				variant = {
+					schema = SCHEMA,
+					change = { ["/Roof/Thatch"] = { props = { color = { input = "missing" } } } },
+				},
+			},
+		}
+		for _, case in cases do
+			expect(function()
+				apply(base, case.variant)
+			end):toThrow(case.err)
 		end
-		expect(refused {
-			schema = "compose-design-variant/1",
-			change = { ["/Roof/Tiles"] = { props = { color = { literal = "red" } } } },
-		}):toThrow "A variant changes unknown node /Roof/Tiles"
-		expect(refused { schema = "compose-design-variant/1", remove = { "/Cellar" } }):toThrow "A variant removes unknown node /Cellar"
-		expect(refused { schema = "compose-design-variant/1", remove = { "/" } }):toThrow "A variant cannot remove the root"
-		expect(refused {
-			schema = "compose-design-variant/1",
-			change = { ["/Roof/Thatch"] = { props = { shine = { literal = 1 } } } },
-		}):toThrow "Block has no property shine"
-		expect(refused {
-			schema = "compose-design-variant/1",
-			change = { ["/Roof/Thatch"] = { props = { color = { input = "missing" } } } },
-		}):toThrow()
 	end)
 
 	it("addresses same-named siblings by occurrence and escapes path characters", function()
-		local base = Design.document.new("Posts", library, "Group")
+		local base = Doc.new("Posts", library, "Group")
 		local first, second, odd
 		base, first = block(base, "n1", "Post", "oak")
 		base, second = block(base, "n1", "Post", "oak")
 		base, odd = block(base, "n1", "a/b#c", "oak")
-		local edited = Design.document.change(base, library, second, "color", { literal = "ash" })
-		edited = Design.document.change(edited, library, odd, "color", { literal = "elm" })
-		local variant = Design.variants.diff(base, edited)
+		local edited = Doc.change(
+			Doc.change(base, library, second, "color", { literal = "ash" }),
+			library,
+			odd,
+			"color",
+			{ literal = "elm" }
+		)
+		local variant = Variants.diff(base, edited)
 		expect(assert(variant.change)["/Post#2"].props):toEqual { color = { literal = "ash" } }
 		expect(assert(variant.change)["/a~1b~2c"].props):toEqual { color = { literal = "elm" } }
 		expect(assert(variant.change)["/Post"]):toBe(nil)
 		expect(first ~= second):toBe(true)
-		expect(Design.emit(Design.variants.apply(base, variant, library), library)):toBe(Design.emit(edited, library))
+		expect(emit(apply(base, variant))):toBe(emit(edited))
 	end)
 
 	it("keeps unchanged root and row variants out of a variant, and replaces a changed one whole", function()
@@ -430,8 +434,7 @@ return {
 			{ id = "id", type = "string" },
 			{ id = "tier", type = "string", options = { "plain", "grand" } },
 		}
-		local base = Design.document.new("Market", library, "Group")
-		base = Design.document.setContract(base, library, {
+		local base = Doc.setContract(Doc.new("Market", library, "Group"), library, {
 			inputs = {
 				{
 					id = "layout",
@@ -446,15 +449,13 @@ return {
 			outputs = {},
 		})
 		local row, post
-		base, row = Design.document.insert(base, library, "n1", "Group")
-		base = Design.document.rename(base, library, row, "Stall")
-		base = Design.document.bind(base, library, "n1", { from = "stalls", key = "id" })
+		base, row = group(base, "n1", "Stall")
+		base = Doc.bind(base, library, "n1", { from = "stalls", key = "id" })
 		base, post = block(base, row, "Post", "oak")
 		local rowId: string = row
 		local function grand(gap: number): Design.Document
-			local copy = Design.document.copy(base)
-			local stall = Design.document.find(copy.root, rowId)
-			assert(stall).rowVariant = {
+			local copy = Doc.copy(base)
+			findNode(copy.root, rowId).rowVariant = {
 				item = "tier",
 				cases = {
 					{
@@ -481,35 +482,31 @@ return {
 				},
 			}
 			copy.nextId = 6
-			return Design.document.validate(copy, library)
+			return Doc.validate(copy, library)
 		end
 		base = grand(2)
-		local reread = Design.parse(Design.emit(base, library), library)
-		expect(Design.variants.diff(base, reread)):toEqual { schema = "compose-design-variant/1" }
+		local reread = Design.parse(emit(base), library)
+		expect(Variants.diff(base, reread)):toEqual { schema = SCHEMA }
 
-		local edited = Design.document.change(base, library, post, "color", { literal = "ash" })
-		local variant = Design.variants.diff(reread, edited)
+		local variant = Variants.diff(reread, Doc.change(base, library, post, "color", { literal = "ash" }))
 		expect(count(variant.change)):toBe(1)
 		expect(assert(variant.change)["/Stall/Post"].node):toBe(nil)
 
 		local regrouped = grand(6)
-		local replaced = Design.variants.diff(reread, regrouped)
+		local replaced = Variants.diff(reread, regrouped)
 		local stall = assert(replaced.change)["/Stall"]
 		expect(assert(assert(stall.node).rowVariant).cases[1].children[2].props.target.node):toBe "/Stall?grand/Pillar"
-		local pointed, pointing = Design.document.insert(base, library, rowId, "Flash")
-		pointed = Design.document.change(pointed, library, pointing, "target", { node = "n4" })
-		local inward = Design.variants.diff(base, pointed)
+		local pointed, pointing = Doc.insert(base, library, rowId, "Flash")
+		local inward = Variants.diff(base, Doc.change(pointed, library, pointing, "target", { node = "n4" }))
 		expect(inward.expect):toEqual {
 			["/"] = "Group",
 			["/Stall"] = "Group",
 			["/Stall/Post"] = "Block",
 			["/Stall?grand/Pillar"] = "Block",
 		}
-		local aimed = Design.variants.apply(base, inward, library)
-		expect(aimed.root.children[1].children[2].props.target.node):toBe "n4"
-		local crowded = Design.document.copy(base)
-		local crowdedStall = Design.document.find(crowded.root, rowId)
-		table.insert(assert(assert(crowdedStall).rowVariant).cases[1].children, 1, {
+		expect(apply(base, inward).root.children[1].children[2].props.target.node):toBe "n4"
+		local crowded = Doc.copy(base)
+		table.insert(assert(findNode(crowded.root, rowId).rowVariant).cases[1].children, 1, {
 			id = "n6",
 			kind = "Block",
 			name = "Pillar",
@@ -517,21 +514,21 @@ return {
 			children = {},
 		})
 		crowded.nextId = 7
-		crowded = Design.document.validate(crowded, library)
+		crowded = Doc.validate(crowded, library)
 		expect(function()
-			Design.variants.apply(crowded, inward, library)
+			apply(crowded, inward)
 		end):toThrow "A variant expects Block at /Stall?grand/Pillar, but the base has Block*2"
 
-		local rebuilt = Design.variants.apply(reread, Design.variants.parse(Design.variants.emit(replaced)), library)
-		expect(Design.variants.diff(regrouped, rebuilt)):toEqual { schema = "compose-design-variant/1" }
+		local rebuilt = apply(reread, Variants.parse(Variants.emit(replaced)))
+		expect(Variants.diff(regrouped, rebuilt)):toEqual { schema = SCHEMA }
 		local cases = assert(rebuilt.root.children[1].rowVariant).cases
 		expect(cases[1].children[2].props.target.node):toBe(cases[1].children[1].id)
 	end)
 
 	it("lets a design link edit a variant and store only its difference", function()
 		local base = hall()
-		local baseSource = Design.emit(base, library)
-		local deltaSource = Design.variants.emit(Design.variants.diff(base, northern()))
+		local baseSource = emit(base)
+		local deltaSource = Variants.emit(Variants.diff(base, northern()))
 		local listeners: { () -> () } = {}
 		local delta: Design.LinkStore = {
 			read = function(): string
@@ -549,44 +546,39 @@ return {
 				return function() end
 			end,
 		}
-		local store = Design.variants.store(function(): string
+		local store = Variants.store(function(): string
 			return baseSource
 		end, delta, library)
 		local opened = Design.parse(store.read(), library)
-		expect(Design.variants.diff(northern(), opened)):toEqual { schema = "compose-design-variant/1" }
+		expect(Variants.diff(northern(), opened)):toEqual { schema = SCHEMA }
 
 		local session = Design.session(library, opened)
 		local link = Design.link(session, store)
 		expect(link.status:peek()):toBe "synchronized"
-		local turf = session.document:peek().root.children[2].children[1]
-		session.select(turf.id)
+		session.select(session.document:peek().root.children[2].children[1].id)
 		expect(session.change("color", { literal = "moss" })):toBe(true)
-		local saved = Design.variants.parse(deltaSource)
-		expect(assert(assert(saved.change)["/Roof/Thatch"].props).color):toEqual { literal = "moss" }
-		expect(baseSource):toBe(Design.emit(base, library))
-		expect(store.read()):toBe(Design.emit(session.document:peek(), library))
+		expect(assert(assert(Variants.parse(deltaSource).change)["/Roof/Thatch"].props).color):toEqual {
+			literal = "moss",
+		}
+		expect(baseSource):toBe(emit(base))
+		expect(store.read()):toBe(emit(session.document:peek()))
 		expect(link.status:peek()):toBe "synchronized"
-
 		expect(store.write("stale", store.read())):toBe(false)
 		link.dispose()
 
 		local before = store.read()
-		baseSource = Design.emit(Design.document.change(base, library, "n3", "color", { literal = "chalk" }), library)
+		baseSource = emit(Doc.change(base, library, "n3", "color", { literal = "chalk" }))
 		expect(store.read() ~= before):toBe(true)
 		expect(store.read()):toContain '"chalk"'
-		expect(Design.variants.parse(deltaSource).expect ~= nil):toBe(true)
+		expect(Variants.parse(deltaSource).expect ~= nil):toBe(true)
 	end)
 
 	describe("store writes", function()
 		local function open(): (Design.LinkStore, { source: string, accepts: boolean, writes: { { string } } }, string)
 			local base = hall()
-			local baseSource = Design.emit(base, library)
-			local delta = {
-				source = Design.variants.emit(Design.variants.diff(base, base)),
-				accepts = true,
-				writes = {},
-			}
-			local store = Design.variants.store(function(): string
+			local baseSource = emit(base)
+			local delta = { source = Variants.emit(Variants.diff(base, base)), accepts = true, writes = {} }
+			local store = Variants.store(function(): string
 				return baseSource
 			end, {
 				read = function(): string
@@ -603,14 +595,14 @@ return {
 					return function() end
 				end,
 			}, library)
-			return store, delta, Design.emit(northern(), library)
+			return store, delta, emit(northern())
 		end
 
 		it("stores the difference between the base and the written design", function()
 			local store, delta, generated = open()
 			local unchanged = delta.source
 			expect(store.write(store.read(), generated)):toBe(true)
-			local difference = Design.variants.emit(Design.variants.diff(hall(), Design.parse(generated, library)))
+			local difference = Variants.emit(Variants.diff(hall(), Design.parse(generated, library)))
 			expect(delta.writes):toEqual { { unchanged, difference } }
 			expect(store.read()):toBe(generated)
 		end)
@@ -619,7 +611,7 @@ return {
 			local store, delta, generated = open()
 			local opened = store.read()
 			expect(store.write("stale", generated)):toBe(false)
-			delta.source = Design.variants.emit(Design.variants.diff(hall(), northern()))
+			delta.source = Variants.emit(Variants.diff(hall(), northern()))
 			expect(store.write(opened, opened)):toBe(false)
 			expect(delta.writes):toEqual {}
 		end)
@@ -645,8 +637,7 @@ describe("Design enum conditions", function()
 	}
 
 	local function conditional(): (Design.Document, string, string)
-		local value = Design.document.new("Stall", library, "Group")
-		value = Design.document.setContract(value, library, {
+		local value = Doc.setContract(Doc.new("Stall", library, "Group"), library, {
 			inputs = {
 				{
 					id = "style",
@@ -663,12 +654,12 @@ describe("Design enum conditions", function()
 		})
 		local awning, shelf, row, ribbon
 		value, awning = block(value, "n1", "Awning", "red")
-		value = Design.document.showWhen(value, library, awning, "style", { "wood", "turf" })
-		value, shelf = Design.document.insert(value, library, "n1", "Group")
-		value, row = Design.document.insert(value, library, shelf, "Group")
-		value = Design.document.bind(value, library, shelf, { from = "stock", key = "id" })
+		value = Doc.showWhen(value, library, awning, "style", { "wood", "turf" })
+		value, shelf = Doc.insert(value, library, "n1", "Group")
+		value, row = Doc.insert(value, library, shelf, "Group")
+		value = Doc.bind(value, library, shelf, { from = "stock", key = "id" })
 		value, ribbon = block(value, row, "Ribbon", "gold")
-		value = Design.document.showWhen(value, library, ribbon, "tier", { "fine", "grand" })
+		value = Doc.showWhen(value, library, ribbon, "tier", { "fine", "grand" })
 		return value, awning, ribbon
 	end
 
@@ -692,43 +683,43 @@ describe("Design enum conditions", function()
 
 	it("writes the condition as an enum comparison and reads it back", function()
 		local value, awning, ribbon = conditional()
-		local code = Design.emit(value, library)
+		local code = emit(value)
 		expect(code):toContain 'return props.style == "wood" or props.style == "turf"'
 		expect(code):toContain 'return use(current).tier == "fine" or use(current).tier == "grand"'
 		local parsed = Design.parse(code, library)
-		expect(Design.emit(parsed, library)):toBe(code)
-		local shown = Design.document.find(value.root, awning)
-		expect(assert(shown).whenIs):toEqual { "wood", "turf" }
+		expect(emit(parsed)):toBe(code)
+		expect(findNode(value.root, awning).whenIs):toEqual { "wood", "turf" }
 		expect(parsed.root.children[1].whenIs):toEqual { "wood", "turf" }
 		expect(parsed.root.children[2].children[1].children[1].whenIs):toEqual { "fine", "grand" }
-		local cleared = Design.document.showWhen(value, library, ribbon, nil)
-		local always = Design.document.find(cleared.root, ribbon)
-		expect(assert(always).whenIs):toBe(nil)
+		expect(findNode(Doc.showWhen(value, library, ribbon, nil).root, ribbon).whenIs):toBe(nil)
 	end)
 
 	it("refuses options outside the enum, every option, and a source that is not an enum", function()
 		local value, awning = conditional()
-		expect(function()
-			Design.document.showWhen(value, library, awning, "style", { "wood", "brick" })
-		end):toThrow "Awning is shown for distinct options of style"
-		expect(function()
-			Design.document.showWhen(value, library, awning, "style", { "stone", "wood", "turf" })
-		end):toThrow "Awning is shown for some enum options, not all or none"
-		expect(function()
-			Design.document.showWhen(value, library, awning, "plain", { "x" })
-		end):toThrow "which is not a text enum input or item field"
-		expect(function()
-			Design.document.showWhen(value, library, awning, "style")
-		end):toThrow "which is not a true or false input"
+		local cases: { { source: string, options: { string }?, err: string } } = {
+			{ source = "style", options = { "wood", "brick" }, err = "Awning is shown for distinct options of style" },
+			{
+				source = "style",
+				options = { "stone", "wood", "turf" },
+				err = "Awning is shown for some enum options, not all or none",
+			},
+			{ source = "plain", options = { "x" }, err = "which is not a text enum input or item field" },
+			{ source = "style", err = "which is not a true or false input" },
+		}
+		for _, case in cases do
+			expect(function()
+				Doc.showWhen(value, library, awning, case.source, case.options)
+			end):toThrow(case.err)
+		end
 	end)
 
 	it("carries an enum condition through a variant", function()
 		local value, awning = conditional()
-		local edited = Design.document.showWhen(value, library, awning, "style", { "turf" })
-		local variant = Design.variants.diff(value, edited)
+		local edited = Doc.showWhen(value, library, awning, "style", { "turf" })
+		local variant = Variants.diff(value, edited)
 		expect(assert(variant.change)["/Awning"].node):toEqual { whenIs = { "turf" } }
-		expect(Design.emit(Design.variants.apply(value, variant, library), library)):toBe(Design.emit(edited, library))
-		local shownAlways = Design.variants.diff(value, Design.document.showWhen(value, library, awning, nil))
+		expect(emit(apply(value, variant))):toBe(emit(edited))
+		local shownAlways = Variants.diff(value, Doc.showWhen(value, library, awning, nil))
 		expect(assert(shownAlways.change)["/Awning"].clear):toEqual { "when", "whenIs" }
 	end)
 end)

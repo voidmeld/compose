@@ -167,18 +167,89 @@ describe("keyed", function()
 		dispose()
 	end)
 
-	it("moves the first row to the end in exactly one host move", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b", "c", "d", "e"))
-		world.host.resetCounts()
-
-		list:set(items("b", "c", "d", "e", "a"))
-		world.settle()
-
-		expect(order(world, root)):toEqual { "b", "c", "d", "e", "a" }
-		expect(world.host.counts().moveChild):toBe(1)
-		dispose()
-	end)
+	local reorderCases: { { name: string, initial: { string }, next: { string }, moves: number?, creates: number?, destroys: number? } } =
+		{
+			{
+				name = "moves the first row to the end in exactly one host move",
+				initial = { "a", "b", "c", "d", "e" },
+				next = { "b", "c", "d", "e", "a" },
+				moves = 1,
+			},
+			{
+				name = "reverses a list in n-1 host moves",
+				initial = { "a", "b", "c", "d" },
+				next = { "d", "c", "b", "a" },
+				moves = 3,
+				creates = 0,
+				destroys = 0,
+			},
+			{
+				name = "keeps a longest increasing subsequence during a shuffle",
+				initial = { "a", "b", "c", "d", "e", "f" },
+				next = { "c", "a", "e", "b", "f", "d" },
+				moves = 3,
+				creates = 0,
+				destroys = 0,
+			},
+			{
+				name = "replaces keys without moving retained increasing rows",
+				initial = { "a", "b", "c", "d", "e" },
+				next = { "x", "b", "y", "d", "z" },
+				moves = 0,
+				creates = 3,
+				destroys = 3,
+			},
+			{
+				name = "appends without touching the rows already there",
+				initial = { "a", "b" },
+				next = { "a", "b", "c" },
+				creates = 1,
+				moves = 0,
+			},
+			{
+				name = "prepends with one create and no moves",
+				initial = { "b", "c" },
+				next = { "a", "b", "c" },
+				creates = 1,
+				moves = 0,
+			},
+			{
+				name = "inserts into the middle without moving its neighbours",
+				initial = { "a", "b", "d" },
+				next = { "a", "b", "c", "d" },
+				creates = 1,
+				moves = 0,
+			},
+			{
+				name = "replaces every key by destroying and rebuilding all rows",
+				initial = { "a", "b" },
+				next = { "x", "y" },
+				creates = 2,
+				destroys = 2,
+				moves = 0,
+			},
+		}
+	for _, case in reorderCases do
+		it(case.name, function()
+			local world = Support.world()
+			local dispose, root, list = mountList(world, items(table.unpack(case.initial)))
+			world.host.resetCounts()
+			list:set(items(table.unpack(case.next)))
+			world.settle()
+			expect(order(world, root)):toEqual(case.next)
+			local counts = world.host.counts()
+			if case.moves ~= nil then
+				expect(counts.moveChild):toBe(case.moves)
+			end
+			if case.creates ~= nil then
+				expect(counts.createNode):toBe(case.creates)
+			end
+			if case.destroys ~= nil then
+				expect(counts.destroyNode):toBe(case.destroys)
+			end
+			dispose()
+		end)
+	end
 
 	it("rotates a long list in exactly one host move", function()
 		local world = Support.world()
@@ -188,81 +259,11 @@ describe("keyed", function()
 		end
 		local dispose, _root, list = mountList(world, initial)
 		world.host.resetCounts()
-
 		local rotated = table.clone(initial)
 		table.insert(rotated, 1, Support.required(table.remove(rotated, #rotated)))
 		list:set(rotated)
 		world.settle()
-
-		expect(world.host.counts().moveChild):toBe(1)
-		expect(world.host.counts().createNode):toBe(0)
-		dispose()
-	end)
-
-	it("reverses a list in n-1 host moves", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b", "c", "d"))
-		world.host.resetCounts()
-
-		list:set(items("d", "c", "b", "a"))
-		world.settle()
-
-		expect(order(world, root)):toEqual { "d", "c", "b", "a" }
-		expect(world.host.counts().moveChild):toBe(3)
-		expect(world.host.counts().createNode):toBe(0)
-		expect(world.host.counts().destroyNode):toBe(0)
-		dispose()
-	end)
-
-	it("keeps a longest increasing subsequence during a shuffle", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b", "c", "d", "e", "f"))
-		world.host.resetCounts()
-		list:set(items("c", "a", "e", "b", "f", "d"))
-		expect(order(world, root)):toEqual { "c", "a", "e", "b", "f", "d" }
-		expect(world.host.counts().moveChild):toBe(3)
-		expect(world.host.counts().createNode):toBe(0)
-		expect(world.host.counts().destroyNode):toBe(0)
-		dispose()
-	end)
-
-	it("replaces keys without moving retained increasing rows", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b", "c", "d", "e"))
-		world.host.resetCounts()
-		list:set(items("x", "b", "y", "d", "z"))
-		expect(order(world, root)):toEqual { "x", "b", "y", "d", "z" }
-		expect(world.host.counts().moveChild):toBe(0)
-		expect(world.host.counts().createNode):toBe(3)
-		expect(world.host.counts().destroyNode):toBe(3)
-		dispose()
-	end)
-
-	it("appends without touching the rows already there", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b"))
-		world.host.resetCounts()
-
-		list:set(items("a", "b", "c"))
-		world.settle()
-
-		expect(order(world, root)):toEqual { "a", "b", "c" }
-		expect(world.host.counts().createNode):toBe(1)
-		expect(world.host.counts().moveChild):toBe(0)
-		dispose()
-	end)
-
-	it("prepends with one create and no moves", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("b", "c"))
-		world.host.resetCounts()
-
-		list:set(items("a", "b", "c"))
-		world.settle()
-
-		expect(order(world, root)):toEqual { "a", "b", "c" }
-		expect(world.host.counts().createNode):toBe(1)
-		expect(world.host.counts().moveChild):toBe(0)
+		expect({ world.host.counts().moveChild, world.host.counts().createNode }):toEqual { 1, 0 }
 		dispose()
 	end)
 
@@ -343,48 +344,19 @@ describe("keyed", function()
 		dispose()
 	end)
 
-	it("inserts into the middle without moving its neighbours", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b", "d"))
-		world.host.resetCounts()
-
-		list:set(items("a", "b", "c", "d"))
-		world.settle()
-
-		expect(order(world, root)):toEqual { "a", "b", "c", "d" }
-		expect(world.host.counts().createNode):toBe(1)
-		expect(world.host.counts().moveChild):toBe(0)
-		dispose()
-	end)
-
 	it("removes from the middle and destroys exactly that row", function()
 		local world = Support.world()
 		local dispose, root, list = mountList(world, items("a", "b", "c"))
 		local before = world.host.childrenOf(root)
 		world.host.resetCounts()
-
 		list:set(items("a", "c"))
 		world.settle()
-
 		expect(order(world, root)):toEqual { "a", "c" }
-		expect(world.host.counts().destroyNode):toBe(1)
-		expect(world.host.isAlive(before[2])):toBe(false)
-		expect(world.host.isAlive(before[1])):toBe(true)
-		dispose()
-	end)
-
-	it("replaces every key by destroying and rebuilding all rows", function()
-		local world = Support.world()
-		local dispose, root, list = mountList(world, items("a", "b"))
-		world.host.resetCounts()
-
-		list:set(items("x", "y"))
-		world.settle()
-
-		expect(order(world, root)):toEqual { "x", "y" }
-		expect(world.host.counts().createNode):toBe(2)
-		expect(world.host.counts().destroyNode):toBe(2)
-		expect(world.host.counts().moveChild):toBe(0)
+		expect({ world.host.counts().destroyNode, world.host.isAlive(before[2]), world.host.isAlive(before[1]) }):toEqual {
+			1,
+			false,
+			true,
+		}
 		dispose()
 	end)
 
@@ -573,36 +545,28 @@ describe("keyed below the root", function()
 		}
 	end
 
-	it("disposes cleanly one level below the mount root", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local items = Compose.cell { { id = 1 }, { id = 2 } }
-
-		local dispose = world.runtime.mount(function()
-			return Frame { Frame { listOf(world, items) } }
-		end, world.root)
-		world.settle()
-
-		dispose()
-		expect(world.host.liveNodes()):toBe(1)
-	end)
-
-	it("disposes cleanly with two lists under two parents", function()
-		local world = Support.world()
-		local Frame = world.create "Frame"
-		local items = Compose.cell { { id = 1 }, { id = 2 } }
-
-		local dispose = world.runtime.mount(function()
-			return Frame {
-				Frame { listOf(world, items) },
-				Frame { listOf(world, items) },
-			}
-		end, world.root)
-		world.settle()
-
-		dispose()
-		expect(world.host.liveNodes()):toBe(1)
-	end)
+	for _, count in { 1, 2 } do
+		it(
+			if count == 1
+				then "disposes cleanly one level below the mount root"
+				else "disposes cleanly with two lists under two parents",
+			function()
+				local world = Support.world()
+				local Frame = world.create "Frame"
+				local list = Compose.cell { { id = 1 }, { id = 2 } }
+				local dispose = world.runtime.mount(function()
+					local children = {}
+					for index = 1, count do
+						children[index] = Frame { listOf(world, list) }
+					end
+					return Frame(children)
+				end, world.root)
+				world.settle()
+				dispose()
+				expect(world.host.liveNodes()):toBe(1)
+			end
+		)
+	end
 end)
 
 return nil

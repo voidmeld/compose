@@ -1,11 +1,26 @@
 --!strict
 
 local UI = require "./ui"
-
 local Compose = require "../src/core"
 
 return function(ui: UI.UI)
+	local v = ui.values
+	local udim, udim2, enum = v.udim, v.udim2, v.enum
 	local Theme = {}
+
+	local function set(target: Compose.Node, props: { [string]: unknown }): Compose.Node
+		local parent = props.Parent
+		for key, value in props do
+			if key ~= "Parent" then
+				ui.set(target, key, value)
+			end
+		end
+		if parent ~= nil then
+			ui.set(target, "Parent", parent)
+		end
+		return target
+	end
+	Theme.set = set
 
 	Theme.color = {
 		canvas = ui.rgb(30, 30, 32),
@@ -25,11 +40,12 @@ return function(ui: UI.UI)
 		shadow = ui.rgb(0, 0, 0),
 	}
 
+	local sans = "rbxasset://fonts/families/BuilderSans.json"
 	Theme.font = {
-		regular = ui.values.font("rbxasset://fonts/families/BuilderSans.json", "Regular"),
-		medium = ui.values.font("rbxasset://fonts/families/BuilderSans.json", "Medium"),
-		bold = ui.values.font("rbxasset://fonts/families/BuilderSans.json", "SemiBold"),
-		mono = ui.values.font("rbxasset://fonts/families/RobotoMono.json", "Regular"),
+		regular = v.font(sans, "Regular"),
+		medium = v.font(sans, "Medium"),
+		bold = v.font(sans, "SemiBold"),
+		mono = v.font("rbxasset://fonts/families/RobotoMono.json", "Regular"),
 	}
 
 	Theme.size = {
@@ -58,88 +74,83 @@ return function(ui: UI.UI)
 	Theme.glyph = glyph
 
 	function Theme.corner(parent: Compose.Node, radius: number?)
-		local corner = ui.call(parent, "FindFirstChildOfClass", "UICorner") or ui.new "UICorner"
-		ui.set(corner, "CornerRadius", ui.values.udim(0, radius or Theme.size.radius))
-		ui.set(corner, "Parent", parent)
+		local corner = ui.node(ui.call(parent, "FindFirstChildOfClass", "UICorner") or ui.new "UICorner")
+		set(corner, { CornerRadius = udim(0, radius or Theme.size.radius), Parent = parent })
 	end
 
 	function Theme.stroke(parent: Compose.Node, color: unknown, thickness: number?, transparency: number?): Compose.Node
-		local stroke = ui.new "UIStroke"
-		ui.set(stroke, "ApplyStrokeMode", ui.values.enum("ApplyStrokeMode", "Border"))
-		ui.set(stroke, "Color", color)
-		ui.set(stroke, "Thickness", thickness or 1)
-		ui.set(stroke, "Transparency", transparency or 0)
-		ui.set(stroke, "Parent", parent)
-		return stroke
+		return set(ui.new "UIStroke", {
+			ApplyStrokeMode = enum("ApplyStrokeMode", "Border"),
+			Color = color,
+			Thickness = thickness or 1,
+			Transparency = transparency or 0,
+			Parent = parent,
+		})
 	end
 
 	function Theme.pad(parent: Compose.Node, left: number, right: number?, top: number?, bottom: number?)
-		local padding = ui.call(parent, "FindFirstChildOfClass", "UIPadding") or ui.new "UIPadding"
-		ui.set(padding, "PaddingLeft", ui.values.udim(0, left))
-		ui.set(padding, "PaddingRight", ui.values.udim(0, right or left))
-		ui.set(padding, "PaddingTop", ui.values.udim(0, top or 0))
-		ui.set(padding, "PaddingBottom", ui.values.udim(0, bottom or top or 0))
-		ui.set(padding, "Parent", parent)
+		local padding = ui.node(ui.call(parent, "FindFirstChildOfClass", "UIPadding") or ui.new "UIPadding")
+		set(padding, {
+			PaddingLeft = udim(0, left),
+			PaddingRight = udim(0, right or left),
+			PaddingTop = udim(0, top or 0),
+			PaddingBottom = udim(0, bottom or top or 0),
+			Parent = parent,
+		})
 	end
 
 	function Theme.list(parent: Compose.Node, direction: unknown, gap: number, align: unknown?): Compose.Node
-		local layout = ui.new "UIListLayout"
-		ui.set(layout, "FillDirection", direction)
-		ui.set(layout, "SortOrder", ui.values.enum("SortOrder", "LayoutOrder"))
-		ui.set(layout, "Padding", ui.values.udim(0, gap))
-		ui.set(layout, "VerticalAlignment", align or ui.values.enum("VerticalAlignment", "Top"))
-		ui.set(layout, "Parent", parent)
-		return layout
+		return set(ui.new "UIListLayout", {
+			FillDirection = direction,
+			SortOrder = enum("SortOrder", "LayoutOrder"),
+			Padding = udim(0, gap),
+			VerticalAlignment = align or enum("VerticalAlignment", "Top"),
+			Parent = parent,
+		})
 	end
 
 	function Theme.frame(name: string, color: unknown?): Compose.Node
-		local frame = ui.new "Frame"
-		ui.set(frame, "Name", name)
-		ui.set(frame, "BorderSizePixel", 0)
-		if color then
-			ui.set(frame, "BackgroundColor3", color)
-		else
-			ui.set(frame, "BackgroundTransparency", 1)
-		end
-		return frame
+		return set(ui.new "Frame", {
+			Name = name,
+			BorderSizePixel = 0,
+			BackgroundColor3 = color,
+			BackgroundTransparency = if color then nil else 1,
+		})
 	end
 
 	function Theme.place(target: Compose.Node, parent: unknown, size: unknown, position: unknown?)
-		if position ~= nil then
-			ui.set(target, "Position", position)
-		end
-		ui.set(target, "Size", size)
-		ui.set(target, "Parent", parent)
+		set(target, { Position = position, Size = size, Parent = parent })
 	end
 
 	function Theme.label(text: string, color: unknown, size: number?, font: unknown?, kind: string?): Compose.Node
-		local label = ui.new(kind or "TextLabel")
-		ui.set(label, "BackgroundTransparency", 1)
-		ui.set(label, "BorderSizePixel", 0)
-		ui.set(label, "Text", text)
-		ui.set(label, "TextColor3", color)
-		ui.set(label, "TextSize", size or Theme.size.text)
-		ui.set(label, "FontFace", font or Theme.font.medium)
-		ui.set(label, "TextXAlignment", ui.values.enum("TextXAlignment", "Left"))
-		ui.set(label, "TextTruncate", ui.values.enum("TextTruncate", "AtEnd"))
-		return label
+		return set(ui.new(kind or "TextLabel"), {
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Text = text,
+			TextColor3 = color,
+			TextSize = size or Theme.size.text,
+			FontFace = font or Theme.font.medium,
+			TextXAlignment = enum("TextXAlignment", "Left"),
+			TextTruncate = enum("TextTruncate", "AtEnd"),
+		})
 	end
 
 	function Theme.button(name: string, text: string, color: unknown?, size: number?): Compose.Node
-		local button = Theme.label(text, color or Theme.color.text, size, nil, "TextButton")
-		ui.set(button, "Name", name)
-		ui.set(button, "AutoButtonColor", false)
-		ui.set(button, "TextXAlignment", ui.values.enum("TextXAlignment", "Center"))
-		return button
+		return set(Theme.label(text, color or Theme.color.text, size, nil, "TextButton"), {
+			Name = name,
+			AutoButtonColor = false,
+			TextXAlignment = enum("TextXAlignment", "Center"),
+		})
 	end
 
 	function Theme.field(text: string, mono: boolean?): Compose.Node
-		local field = Theme.label(text, Theme.color.text, nil, if mono then Theme.font.mono else nil, "TextBox")
-		ui.set(field, "BackgroundTransparency", 0)
-		ui.set(field, "BackgroundColor3", Theme.color.field)
-		ui.set(field, "PlaceholderText", "—")
-		ui.set(field, "PlaceholderColor3", Theme.color.tertiary)
-		ui.set(field, "ClearTextOnFocus", false)
+		local field = set(Theme.label(text, Theme.color.text, nil, if mono then Theme.font.mono else nil, "TextBox"), {
+			BackgroundTransparency = 0,
+			BackgroundColor3 = Theme.color.field,
+			PlaceholderText = "—",
+			PlaceholderColor3 = Theme.color.tertiary,
+			ClearTextOnFocus = false,
+		})
 		Theme.corner(field, 4)
 		Theme.pad(field, 8)
 		return field
@@ -149,28 +160,26 @@ return function(ui: UI.UI)
 		ui.set(button, "BackgroundColor3", rest)
 		return {
 			ui.connect(button, "MouseEnter", function()
-				ui.set(button, "BackgroundColor3", over)
-				ui.set(button, "BackgroundTransparency", 0)
+				set(button, { BackgroundColor3 = over, BackgroundTransparency = 0 })
 			end),
 			ui.connect(button, "MouseLeave", function()
-				ui.set(button, "BackgroundColor3", rest)
-				ui.set(button, "BackgroundTransparency", transparency or 0)
+				set(button, { BackgroundColor3 = rest, BackgroundTransparency = transparency or 0 })
 			end),
 		}
 	end
 
 	function Theme.scroller(name: string): Compose.Node
-		local scroller = ui.new "ScrollingFrame"
-		ui.set(scroller, "Name", name)
-		ui.set(scroller, "BackgroundTransparency", 1)
-		ui.set(scroller, "BorderSizePixel", 0)
-		ui.set(scroller, "ScrollBarThickness", 4)
-		ui.set(scroller, "ScrollBarImageColor3", Theme.color.tertiary)
-		ui.set(scroller, "ScrollBarImageTransparency", 0.3)
-		ui.set(scroller, "AutomaticCanvasSize", ui.values.enum("AutomaticSize", "Y"))
-		ui.set(scroller, "CanvasSize", ui.values.udim2(0, 0, 0, 0))
-		ui.set(scroller, "ScrollingDirection", ui.values.enum("ScrollingDirection", "Y"))
-		return scroller
+		return set(ui.new "ScrollingFrame", {
+			Name = name,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 4,
+			ScrollBarImageColor3 = Theme.color.tertiary,
+			ScrollBarImageTransparency = 0.3,
+			AutomaticCanvasSize = enum("AutomaticSize", "Y"),
+			CanvasSize = udim2(0, 0, 0, 0),
+			ScrollingDirection = enum("ScrollingDirection", "Y"),
+		})
 	end
 
 	function Theme.point(input: Compose.Node): UI.Point
