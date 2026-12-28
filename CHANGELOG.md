@@ -3,6 +3,10 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.12.3
+
+- Narrowed `datatype` in `src/design/source.luau` for clean strict typechecking under both `luau-lsp` 1.70.1 and 1.71.0. Public APIs and runtime behavior are unchanged.
+
 ## 0.12.2
 
 - The repository gate checks file and tree sizes against `tools/bloat.policy`. Public APIs and runtime behavior are unchanged.
