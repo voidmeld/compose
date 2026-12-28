@@ -24,6 +24,7 @@ Read only the reference sections that the task needs. Each fact has one owning d
 - Use existing tools. Add process only for a concrete consumer benefit.
 - Write automation in Lute Luau. Declare dependencies only in `pkg.luau`, pinned to release tags and locked in `pkg.lock.luau`; the `verify` alias in `.config.luau` names the same revision.
 - Add no explanatory source comments. Keep tool directives and required license notices.
+- Keep files and trees within the line ceilings in the [bloat policy](tools/bloat.policy), and run the [bloat check](tools/check-bloat.luau) with `lute run tools/check-bloat.luau` after you change a file size. When a ratcheted file shrinks, lower its ratchet. Delete the ratchet when the file fits its ceiling.
 - Keep adopter identity, destinations, policy and milestones out of the framework. Keep comparisons with other products out of this repository. Keep exact dependency, API and license identifiers.
 
 - Write every test and engine check as a Verify case. Write every benchmark as a Verify benchmark.

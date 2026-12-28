@@ -141,6 +141,7 @@ local draft: Gate.Draft = {
 			"tools/check-code-comments.luau"
 		),
 		script("agentic", "agent instructions satisfy the repository policy", "tools/check-agentic.luau"),
+		script("bloat", "files and trees stay within their recorded line ceilings", "tools/check-bloat.luau"),
 		script("lint", "all maintained files pass the configured lint rules", "tools/run-lint.luau"),
 		check(
 			"types",
