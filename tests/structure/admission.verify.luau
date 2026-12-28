@@ -2,25 +2,13 @@
 
 local Compose = require "../../src/core"
 local Support = require "../support"
+local Budget = require "./budget"
 local Test = require "../harness"
-
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
 
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 
-type Item = { id: number, priority: number }
+type Item = Budget.Item
 local world: Support.World
-
-local function ids(root: Compose.Node): { number }
-	local result: { number } = {}
-	for _, node in world.host.childrenOf(root) do
-		result[#result + 1] = numberValue(world.host.propertyOf(node, "Id"))
-	end
-	return result
-end
 
 local function mountBudgeted(options: {
 	initial: { Item },
@@ -28,28 +16,7 @@ local function mountBudgeted(options: {
 	status: Compose.Value<Compose.MountBudgetStatus>?,
 })
 	local items = Compose.cell(options.initial)
-	local dispose, root = world.runtime.mount(function()
-		return world.create "Root" {
-			Compose.MountBudget {
-				from = items,
-				key = function(item: Item)
-					return item.id
-				end,
-				priority = function(item: Item)
-					return item.priority
-				end,
-				mountsPerFrame = options.mountsPerFrame,
-				status = options.status,
-				render = function(value: Compose.ReadOnlyValue<Item>)
-					return world.create "Item" {
-						Id = function(use)
-							return use(value).id
-						end,
-					}
-				end,
-			},
-		}
-	end, world.root)
+	local dispose, root = Budget.mount(world, items, options.mountsPerFrame, options.status, true)
 	return dispose, root, items
 end
 
@@ -66,12 +33,9 @@ describe("frame-driven admission", function()
 			end
 			local dispose, root = mountBudgeted { initial = backlog, mountsPerFrame = 1 }
 
-			for _ = 1, 19 do
-				world.host.step(1 / 60)
-				world.settle()
-			end
+			Support.stepFrames(world, 19)
 
-			expect(#ids(root)):toBe(20)
+			expect(#Budget.ids(world, root)):toBe(20)
 			expect(world.host.counts().frameListeners):toBe(0)
 			dispose()
 		end)
@@ -92,17 +56,13 @@ describe("frame-driven admission", function()
 				table.insert(population, { id = 100 + arrival, priority = 10 + arrival })
 				items:set(population)
 				world.settle()
-				world.host.step(1 / 60)
-				world.settle()
+				Support.stepFrames(world)
 			end
-			for _ = 1, 6 do
-				world.host.step(1 / 60)
-				world.settle()
-			end
+			Support.stepFrames(world, 6)
 
-			expect(#ids(root)):toBe(#population)
+			expect(#Budget.ids(world, root)):toBe(#population)
 			expect(status:peek().pending):toBe(0)
-			local mounted = ids(root)
+			local mounted = Budget.ids(world, root)
 			table.sort(mounted)
 			expect(mounted[1]):toBe(1)
 			expect(world.host.counts().frameListeners):toBe(0)
@@ -117,17 +77,15 @@ describe("frame-driven admission", function()
 				backlog[index] = { id = index, priority = 0 }
 			end
 			local dispose, root = mountBudgeted { initial = backlog, mountsPerFrame = 2 }
-			world.host.step(1 / 60)
-			world.settle()
-			expect(#ids(root)):toBe(4)
+			Support.stepFrames(world)
+			expect(#Budget.ids(world, root)):toBe(4)
 			expect(world.host.counts().frameListeners):toBe(1)
 
 			dispose()
 
 			expect(world.host.counts().frameListeners):toBe(0)
 			expect(world.host.liveNodes()):toBe(1)
-			world.host.step(1 / 60)
-			world.settle()
+			Support.stepFrames(world)
 			expect(world.host.liveNodes()):toBe(1)
 		end)
 
@@ -161,8 +119,7 @@ describe("frame-driven admission", function()
 
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			world.host.step(1 / 60)
-			world.settle()
+			Support.stepFrames(world)
 			expect(world.host.counts().frameListeners):toBe(1)
 
 			dispose()
@@ -179,23 +136,19 @@ describe("frame-driven admission", function()
 				backlog[index] = { id = index, priority = 0 }
 			end
 			local dispose, root = mountBudgeted { initial = backlog, mountsPerFrame = 2 }
-			expect(#ids(root)):toBe(2)
+			expect(#Budget.ids(world, root)):toBe(2)
 
 			world.host.failNext("createNode", 1)
 			expect(function()
-				world.host.step(1 / 60)
-				world.settle()
+				Support.stepFrames(world)
 			end):toThrow "createNode"
 			world.host.clearFailures()
 
-			expect(ids(root)):toEqual { 1, 2, 4 }
+			expect(Budget.ids(world, root)):toEqual { 1, 2, 4 }
 			expect(world.host.liveNodes()):toBe(5)
 			expect(world.host.counts().frameListeners):toBe(1)
-			for _ = 1, 3 do
-				world.host.step(1 / 60)
-				world.settle()
-			end
-			expect(#ids(root)):toBe(8)
+			Support.stepFrames(world, 3)
+			expect(#Budget.ids(world, root)):toBe(8)
 			expect(world.host.counts().frameListeners):toBe(0)
 
 			dispose()
@@ -204,9 +157,7 @@ describe("frame-driven admission", function()
 
 		it("survives a render body that raises mid-drain and disposes cleanly after", function()
 			local poisoned = true
-			local items = Compose.cell((function(value: { Item }): { Item }
-				return value
-			end) {})
+			local items = Compose.cell<<{ Item }>> {}
 			local dispose, root = world.runtime.mount(function()
 				return world.create "Root" {
 					Compose.MountBudget {
@@ -231,19 +182,15 @@ describe("frame-driven admission", function()
 
 			items:set { { id = 1, priority = 0 }, { id = 2, priority = 0 }, { id = 3, priority = 0 } }
 			world.settle()
-			expect(ids(root)):toEqual { 1 }
+			expect(Budget.ids(world, root)):toEqual { 1 }
 
 			expect(function()
-				world.host.step(1 / 60)
-				world.settle()
+				Support.stepFrames(world)
 			end):toThrow "row 2 refused to build"
 
 			poisoned = false
-			for _ = 1, 3 do
-				world.host.step(1 / 60)
-				world.settle()
-			end
-			local mounted = ids(root)
+			Support.stepFrames(world, 3)
+			local mounted = Budget.ids(world, root)
 			table.sort(mounted)
 			expect(mounted):toEqual { 1, 2, 3 }
 			expect(world.host.counts().frameListeners):toBe(0)
@@ -263,13 +210,11 @@ describe("frame-driven admission", function()
 				runtime.mount(function()
 					return create "Root" {
 						Compose.MountBudget {
-							from = Compose.cell((function(value: { Item }): { Item }
-								return value
-							end) {
+							from = Compose.cell<<{ Item }>> {
 								{ id = 1, priority = 0 },
 								{ id = 2, priority = 0 },
 								{ id = 3, priority = 0 },
-							}),
+							},
 							key = function(item: Item)
 								return item.id
 							end,

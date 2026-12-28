@@ -1,12 +1,10 @@
 --!strict
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 local FRAME = 1 / 60
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
+	local test, runtime, Host = scene()
 	local open, calm, revealed, announced =
 		Compose.cell(false), Compose.cell(false), Compose.cell(0), Compose.cell(false)
 	local cue: Compose.Sequence? = nil

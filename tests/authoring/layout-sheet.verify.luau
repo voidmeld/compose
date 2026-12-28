@@ -1,12 +1,8 @@
 --!strict
 
 local Author = require "../../authoring"
+local Support = require "../support"
 local Test = require "../harness"
-
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
@@ -80,9 +76,9 @@ describe("Author.bake.layoutSheet", function()
 			{ id = "z-parent", kind = "rect", x = 0, y = 0, width = 20, height = 12, label = "Parent" },
 		}
 		expect(result.svg):toContain ".shape{fill:none;"
-		local child = numberValue((string.find(result.svg, '<g id="child"', 1, true)))
-		local parent = numberValue((string.find(result.svg, '<g id="z-parent"', 1, true)))
-		local annotations = numberValue((string.find(result.svg, '<g class="annotations">', 1, true)))
+		local child = Support.numberValue((string.find(result.svg, '<g id="child"', 1, true)))
+		local parent = Support.numberValue((string.find(result.svg, '<g id="z-parent"', 1, true)))
+		local annotations = Support.numberValue((string.find(result.svg, '<g class="annotations">', 1, true)))
 		expect(child < parent):toBe(true)
 		expect(parent < annotations):toBe(true)
 		expect(result.svg):toContain 'data-for="child"'

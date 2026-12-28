@@ -1,12 +1,11 @@
 --!strict
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 type Connection = { name: string }
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host, opened, closed = runtime.constructors, 0, 0
+	local test, runtime, Host = scene()
+	local opened, closed = 0, 0
 	local connect = Compose.createSharedResource(function(): (Connection, () -> ())
 		opened += 1
 		return { name = "connection" }, function()

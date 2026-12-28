@@ -32,22 +32,18 @@ describe("named constructors", function()
 				return world.runtime.constructors.Model { named }
 			end, world.root)
 		end):toThrow "mount/constructor-not-applied"
-		expect(function()
-			Support.invoke(world.runtime.mountFragment, function()
-				return { named }
-			end, world.root)
-		end):toThrow "mount/constructor-not-applied"
+		Support.invalidCall("mount/constructor-not-applied", world.runtime.mountFragment, function()
+			return { named }
+		end, world.root)
 		expect(world.host.liveNodes()):toBe(1)
 	end)
 
 	it("shows how to finish a computed name when a builder escapes the mount", function()
 		local world = Support.world()
 		local name = "Ground"
-		expect(function()
-			Support.invoke(world.runtime.mount, function()
-				return world.runtime.constructors.Part(name)
-			end, world.root)
-		end):toThrow "Control(expression) {}"
+		Support.invalidCall("Control(expression) {}", world.runtime.mount, function()
+			return world.runtime.constructors.Part(name)
+		end, world.root)
 		expect(function()
 			world.runtime.mount(function()
 				return world.runtime.constructors.Model { world.runtime.constructors.Part(name) }

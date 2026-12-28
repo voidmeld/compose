@@ -8,9 +8,7 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 local noop = function() end
 
 local function withRuntime(fn: (Support.Emulator, Compose.Runtime, Compose.Owner) -> ())
-	Compose.__resetForTests()
-	local emulator = Support.emulator()
-	local runtime = Compose.createRuntime(emulator.adapter)
+	local emulator, runtime = Support.emulatedRuntime()
 	local owner = Compose.createOwner(runtime.reactor)
 	fn(emulator, runtime, owner)
 	if not Compose.owner.isDisposed(owner) then

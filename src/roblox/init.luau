@@ -471,25 +471,17 @@ end
 local function animatableTypes(engine: Engine.Engine?): { string }
 	local supplied = codecs(engine)
 	local names: { string } = {}
-	if supplied.CFrame ~= nil then
-		table.insert(names, "CFrame")
+	local function include(name: string, codec: unknown)
+		if codec ~= nil then
+			table.insert(names, name)
+		end
 	end
-	if supplied.Color3 ~= nil then
-		table.insert(names, "Color3")
-	end
-	if supplied.UDim ~= nil then
-		table.insert(names, "UDim")
-	end
-	if supplied.UDim2 ~= nil then
-		table.insert(names, "UDim2")
-	end
-	if supplied.Vector2 ~= nil then
-		table.insert(names, "Vector2")
-	end
-	if supplied.Vector3 ~= nil then
-		table.insert(names, "Vector3")
-	end
-	table.sort(names)
+	include("CFrame", supplied.CFrame)
+	include("Color3", supplied.Color3)
+	include("UDim", supplied.UDim)
+	include("UDim2", supplied.UDim2)
+	include("Vector2", supplied.Vector2)
+	include("Vector3", supplied.Vector3)
 	return names
 end
 

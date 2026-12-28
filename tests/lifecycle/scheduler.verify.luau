@@ -192,21 +192,15 @@ describe("owner scheduler", function()
 		expect(function()
 			world.runtime.scheduler()
 		end):toThrow "owner/no-active-owner"
-		expect(function()
-			Support.invoke(world.runtime.scheduler, {})
-		end):toThrow "scheduler/invalid-owner"
+		Support.invalidCall("scheduler/invalid-owner", world.runtime.scheduler, {})
 	end)
 
 	it("refuses bad delays and bodies without scheduling", function()
 		withScheduler(function(world, scheduler)
 			for _, bad in { -1, math.huge - math.huge, math.huge, "1" } do
-				expect(function()
-					Support.invoke(scheduler.after, bad, function() end)
-				end):toThrow "scheduler/invalid-delay"
+				Support.invalidCall("scheduler/invalid-delay", scheduler.after, bad, function() end)
 			end
-			expect(function()
-				Support.invoke(scheduler.after, 0.1, nil)
-			end):toThrow "scheduler/invalid-body"
+			Support.invalidCall("scheduler/invalid-body", scheduler.after, 0.1, nil)
 			expect({ scheduler.pending(), world.host.counts().frameListeners }):toEqual { 0, 0 }
 		end)
 	end)

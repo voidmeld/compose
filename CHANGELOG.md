@@ -3,6 +3,11 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.12.1
+
+- Shared design tree traversal between preview and source generation, unified editor selection checks and consolidated authoring diagnostics.
+- Reduced repeated test fixtures and example setup. Public APIs and core update paths are unchanged.
+
 ## 0.12.0
 
 - Added architectural part plans, contract shorthand and sample matrices.

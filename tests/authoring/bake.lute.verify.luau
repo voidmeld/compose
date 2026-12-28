@@ -7,11 +7,6 @@ local Author = require "../../authoring"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local MAPPING: Author.AttributeMapping = {
@@ -229,7 +224,7 @@ describe("Author.bake.dataModule", function()
 		local spawnAt = string.find(source, '["spawn-02"]', 1, true)
 		expect(keepAt):toBeOk()
 		expect(spawnAt):toBeOk()
-		expect((numberValue(keepAt)) < (numberValue(spawnAt))):toBe(true)
+		expect((Support.numberValue(keepAt)) < (Support.numberValue(spawnAt))):toBe(true)
 	end)
 
 	it("writes the source to outPath when one is given", function()

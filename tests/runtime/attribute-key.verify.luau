@@ -4,20 +4,11 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("attribute writer lifetime", function()
 	it("uses the current host writer for new bindings while preserving earlier bindings", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local world, owner = Support.worldWithOwner(own)
 		local render = world.host.adapter.render
 		local original = assert(render.setAttribute)
 		local replacementWrites = 0
@@ -54,7 +45,7 @@ local function parse(body: () -> ()): Compose.Diagnostic
 	expect(ok):toBe(false)
 	local parsed = Compose.parseDiagnostic(tostring(err))
 	expect(parsed ~= nil):toBe(true)
-	return required(parsed)
+	return Support.required(parsed)
 end
 
 describe("the Attributes key", function()

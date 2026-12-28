@@ -1,16 +1,14 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 type Signal = { name: string, at: number }
 
 local presses = Compose.sharedCell(0)
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
+	local test, runtime, Host = scene()
 	local signalFired = Compose.cell<<Signal?>>(nil)
 
 	local dispose, root = runtime.mount(function()

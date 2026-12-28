@@ -6,17 +6,8 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function setup(own: (() -> ()) -> ())
-	local world = Support.world()
-	local owner = Compose.createOwner(world.runtime.reactor)
-	own(function()
-		Compose.owner.dispose(owner)
-	end)
-	return world, owner
-end
-
 local function setupTwo(own: (() -> ()) -> ())
-	local world, first = setup(own)
+	local world, first = Support.worldWithOwner(own)
 	local second = Compose.createOwner(world.runtime.reactor)
 	own(function()
 		Compose.owner.dispose(second)
@@ -47,7 +38,7 @@ describe("binding replacement", function()
 	end)
 
 	it("releases a constant binding callback and permits a reactive replacement", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local weak: { { number } } = {}
 		Support.weakValues(weak)
 		local node = Compose.withOwner(owner, function()
@@ -76,7 +67,7 @@ describe("binding replacement", function()
 	end)
 
 	it("replaces attributes independently from properties with the same name", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local property, attribute, other, replacement =
 			Compose.cell(12), Compose.cell(12), Compose.cell(3), Compose.cell(12)
 		local node = Compose.withOwner(owner, function()
@@ -101,7 +92,7 @@ describe("binding replacement", function()
 	end)
 
 	it("replaces an equal literal without disturbing other bindings, children, or events", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local x, y, clicks = Compose.cell(12), Compose.cell(3), 0
 		local node = Compose.withOwner(owner, function()
 			local props: Compose.Props = {
@@ -131,7 +122,7 @@ describe("binding replacement", function()
 	end)
 
 	it("replaces a cell with an equal-valued cell and detaches the old source", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local old, replacement = Compose.cell(12), Compose.cell(12)
 		local node = Compose.withOwner(owner, function()
 			local created = world.create "Frame" { X = old }
@@ -148,7 +139,7 @@ describe("binding replacement", function()
 	end)
 
 	it("replaces a reactive body and stops evaluating its old dependencies", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local old, replacement, oldRuns = Compose.cell(6), Compose.cell(4), 0
 		local node = Compose.withOwner(owner, function()
 			local created = world.create "Frame" {
@@ -210,7 +201,7 @@ describe("binding replacement", function()
 	end)
 
 	it("keeps an unreplaced group member reactive until the last member is replaced", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local source, runs = Compose.cell(12), 0
 		local node = Compose.withOwner(owner, function()
 			local created = world.create "Frame" {
@@ -235,7 +226,7 @@ describe("binding replacement", function()
 	end)
 
 	it("replaces overlapping group properties without taking unrelated members", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local old, replacement = Compose.cell(2), Compose.cell(2)
 		local node = Compose.withOwner(owner, function()
 			local created = world.create "Frame" {
@@ -269,7 +260,7 @@ describe("binding replacement", function()
 	end)
 
 	it("keeps the old binding usable when the first replacement write refuses", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local external = world.host.makeNode "External"
 		local old, replacement = Compose.cell(12), Compose.cell(30)
 		decorate(world, owner, external, { X = old })
@@ -336,7 +327,7 @@ describe("binding replacement", function()
 	end)
 
 	it("releases a group when its owner disposes inside its first host write", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local external = world.host.makeNode "External"
 		local source, runs = Compose.cell(1), 0
 		local write = world.host.adapter.render.setProperty
@@ -362,7 +353,7 @@ describe("binding replacement", function()
 
 	it("detaches failed first-write function and group dependencies", function(own)
 		for _, grouped in { false, true } do
-			local world, owner = setup(own)
+			local world, owner = Support.worldWithOwner(own)
 			local external = world.host.makeNode "External"
 			local old, replacement, runs = Compose.cell(12), Compose.cell(30), 0
 			decorate(world, owner, external, { X = old })
@@ -384,7 +375,7 @@ describe("binding replacement", function()
 	end)
 
 	it("does not overwrite a replacement created while an older source evaluates", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local external = world.host.makeNode "External"
 		local source, runs = Compose.cell(1), 0
 		decorate(world, owner, external, {
@@ -406,7 +397,7 @@ describe("binding replacement", function()
 	end)
 
 	it("keeps the current registry when a host callback replaces an emptied registry", function(own)
-		local world, owner = setup(own)
+		local world, owner = Support.worldWithOwner(own)
 		local node = Compose.withOwner(owner, function()
 			return world.create "Frame" {}
 		end)

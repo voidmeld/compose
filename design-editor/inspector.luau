@@ -1,5 +1,6 @@
 --!strict
 
+local equalList = require "../src/design/equal-list"
 local UI = require "./ui"
 local Compose = require "../src/core"
 local Design = require "../src/design"
@@ -19,21 +20,6 @@ local function equalLiteral(left: Design.Literal?, right: Design.Literal?): bool
 	end
 	for key in right do
 		if left[key] == nil then
-			return false
-		end
-	end
-	return true
-end
-
-local function equalList<T>(left: { T }?, right: { T }?, compare: ((T, T) -> boolean)?): boolean
-	if left == nil or right == nil then
-		return left == right
-	end
-	if #left ~= #right then
-		return false
-	end
-	for index, item in left do
-		if if compare then not compare(item, right[index]) else item ~= right[index] then
 			return false
 		end
 	end

@@ -1,5 +1,6 @@
 --!strict
 
+local apply = require "./apply-property"
 local UI = require "./ui"
 local Environment = require "./environment"
 local Math = require "./math"
@@ -517,19 +518,6 @@ local function create(
 		end
 		slots[cursor], sources[uri] = uri, source
 		cursor = cursor % capacity + 1
-	end
-	local function apply(property: Resolved?, set: (Design.Literal?) -> ())
-		if property == nil then
-			return
-		end
-		if property.readable then
-			local readable = property.readable
-			Compose.watch(function(use: Compose.Use)
-				set(use(readable))
-			end)
-		else
-			set(property.literal)
-		end
 	end
 	local function setMany(target: Compose.Node, entries: { [string]: unknown })
 		for key, value in entries do

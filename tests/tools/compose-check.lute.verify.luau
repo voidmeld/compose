@@ -1,5 +1,6 @@
 --!strict
 
+local Support = require "../support"
 local Test = require "../harness"
 local fs = require "@std/fs"
 local process = require "@lute/process"
@@ -7,11 +8,6 @@ local readableRules = require "../../tools/lib/readable-rules"
 local consumerRules = require "../../tools/lib/consumer-rules"
 local Author = require "../../authoring"
 local Walk = require "@verify/src/checks/walk"
-
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
@@ -411,7 +407,7 @@ describe("compose-check", function()
 		do
 			local lastCall = 0
 			for at in string.gmatch(source, "()%f[%w_]measure%(use%)") do
-				lastCall = numberValue(tonumber(at))
+				lastCall = Support.numberValue(tonumber(at))
 			end
 			expect(lastCall > 0):toBe(true)
 			expect(consumerRules.boundLocalFunctionCalls(consumerRules.mask(source))[lastCall]):toBe(nil)

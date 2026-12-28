@@ -1,5 +1,6 @@
 --!strict
 
+local Tree = require "./tree"
 local Types = require "./types"
 local Document = require "./document"
 local Read = require "./source-read"
@@ -363,26 +364,6 @@ local function appendAll(dst: { string }, src: { string }?)
 	end
 end
 
-local function cellsIn(props: { [string]: Value }): { [string]: true }
-	local found: { [string]: true } = {}
-	for _, property in props do
-		if property.literal ~= nil then
-			Document.cellsOf(property.literal, found)
-		end
-	end
-	return found
-end
-
-local function caseWrapper(base: Node, kind: string?, props: { [string]: Value }, children: { Node }): Node
-	local wrapper = table.clone(base)
-	wrapper.rowVariant = nil
-	if kind then
-		wrapper.kind = kind
-	end
-	wrapper.props, wrapper.children = props, children
-	return wrapper
-end
-
 function source.emit(value: Types.Document, library: Library, options: EmitOptions?): string
 	local exported = if options then options.name else nil
 	if exported ~= nil then
@@ -443,7 +424,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	Read.editorNodes(value.root, "root", recordEditor)
 	if value.rootVariant and value.rootVariant.children then
 		Read.editorNodes(
-			caseWrapper(value.root, nil, value.rootVariant.props, value.rootVariant.children),
+			Tree.caseNode(value.root, nil, value.rootVariant.props, value.rootVariant.children),
 			"alternative",
 			recordEditor
 		)
@@ -479,59 +460,31 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 		end
 	end
 	nameNodes(value.root)
-	local function markRef(id: string)
+	local function markRef(id: string, byName: boolean)
+		if byName then
+			chosenNames[nodeNames[id]] = id
+		end
 		if not referenced[id] then
 			referenced[id] = true
 			referencedIds[#referencedIds + 1] = id
 		end
 	end
-	local function collect(node: Node)
-		for _, property in node.props do
-			if property.node ~= nil then
-				markRef(property.node)
-			end
-			for _, candidate in property.nodes or {} do
-				chosenNames[nodeNames[candidate]] = candidate
-				markRef(candidate)
-			end
-		end
-		for _, child in node.children do
-			collect(child)
-		end
-		if node.rowVariant then
-			for _, case in node.rowVariant.cases do
-				collect(caseWrapper(node, nil, case.props, case.children))
-			end
-		end
-	end
-	collect(value.root)
+	Tree.references(value.root, markRef)
 	local variant = value.rootVariant
 	local alternative: Node? = nil
 	local base = value.root
 	local shared: Node? = nil
 	if variant then
-		local made = caseWrapper(value.root, variant.kind, variant.props, variant.children or value.root.children)
+		local made = Tree.caseNode(value.root, variant.kind, variant.props, variant.children or value.root.children)
 		if variant.children == nil then
-			local rootCells, variantCells = cellsIn(value.root.props), cellsIn(variant.props)
-			local function keep(own: { [string]: true }, other: { [string]: true }): { Node }
-				local list: { Node } = {}
-				for _, child in value.root.children do
-					if own[child.id] or not other[child.id] then
-						list[#list + 1] = child
-					end
-					if not own[child.id] and not other[child.id] then
-						shared = child
-					end
-				end
-				return list
-			end
 			base = table.clone(value.root)
-			base.children = keep(rootCells, variantCells)
-			made.children = keep(variantCells, rootCells)
+			local own, other = Tree.cellsIn(value.root.props), Tree.cellsIn(variant.props)
+			base.children, shared = Tree.content(value.root.children, own, other)
+			made.children = Tree.content(value.root.children, other, own)
 		end
 		alternative = made
 		nameNodes(made)
-		collect(made)
+		Tree.references(made, markRef)
 	end
 	table.sort(referencedIds)
 	local rowFunctions = options ~= nil and options.rowFunctions == true
@@ -662,7 +615,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 			local branches: { string } = {}
 			if template.rowVariant then
 				for _, case in template.rowVariant.cases do
-					local wrapper = caseWrapper(template, case.kind, case.props, case.children)
+					local wrapper = Tree.caseNode(template, case.kind, case.props, case.children)
 					branches[#branches + 1] =
 						`{tabs(level + 1)}if current:peek().{template.rowVariant.item} == {literal(case.value)} then\n{tabs(
 							level + 2

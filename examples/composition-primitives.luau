@@ -1,7 +1,7 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 type Layer = { id: string }
 
@@ -10,9 +10,8 @@ local function idOf(item: Layer): string
 end
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host, resourceCreates, focused = runtime.constructors, 0, ""
+	local test, runtime, Host = scene()
+	local resourceCreates, focused = 0, ""
 
 	local dispose, root = runtime.mount(function()
 		local focus = Compose.createFocusScope { from = Compose.cell { { id = "hud" }, { id = "menu" } }, key = idOf }

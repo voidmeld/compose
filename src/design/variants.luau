@@ -15,6 +15,19 @@ type Library = Types.Library
 type Record = { [string | number]: Literal }
 
 local SCHEMA = "compose-design-variant/1"
+local NODE_KEYS: { keyof<VariantFields> } = {
+	"when",
+	"whenIs",
+	"tags",
+	"bind",
+	"nameField",
+	"nameInput",
+	"hidden",
+	"locked",
+	"tagBinding",
+	"rowVariant",
+	"slot",
+}
 local DOCUMENT_FIELDS = { "state", "sequences", "typeImports", "rootVariant" }
 local ESCAPES: { [string]: string } = { ["~"] = "~0", ["/"] = "~1", ["#"] = "~2", ["?"] = "~3" }
 
@@ -202,33 +215,6 @@ local function same(a: unknown, b: unknown): boolean
 	return sameLiteral(plain(a), plain(b))
 end
 
-local function fieldOf(node: Node, field: string): unknown
-	if field == "when" then
-		return node.when
-	elseif field == "whenIs" then
-		return node.whenIs
-	elseif field == "tags" then
-		return node.tags
-	elseif field == "bind" then
-		return node.bind
-	elseif field == "nameField" then
-		return node.nameField
-	elseif field == "nameInput" then
-		return node.nameInput
-	elseif field == "hidden" then
-		return node.hidden
-	elseif field == "locked" then
-		return node.locked
-	elseif field == "tagBinding" then
-		return node.tagBinding
-	elseif field == "rowVariant" then
-		return node.rowVariant
-	elseif field == "slot" then
-		return node.slot
-	end
-	return error(`Unknown node field {field}`, 0)
-end
-
 local function setFields(node: Node, fields: VariantFields, rewrite: Rewrite, identify: Rewrite?)
 	if fields.when ~= nil then
 		node.when = fields.when
@@ -263,33 +249,6 @@ local function setFields(node: Node, fields: VariantFields, rewrite: Rewrite, id
 	end
 	if fields.slot ~= nil then
 		node.slot = fields.slot
-	end
-end
-
-local function clearField(node: Node, field: string)
-	fieldOf(node, field)
-	if field == "when" then
-		node.when = nil
-	elseif field == "whenIs" then
-		node.whenIs = nil
-	elseif field == "tags" then
-		node.tags = nil
-	elseif field == "bind" then
-		node.bind = nil
-	elseif field == "nameField" then
-		node.nameField = nil
-	elseif field == "nameInput" then
-		node.nameInput = nil
-	elseif field == "hidden" then
-		node.hidden = nil
-	elseif field == "locked" then
-		node.locked = nil
-	elseif field == "tagBinding" then
-		node.tagBinding = nil
-	elseif field == "rowVariant" then
-		node.rowVariant = nil
-	else
-		node.slot = nil
 	end
 end
 
@@ -386,7 +345,11 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 			node.props[key] = nil
 		end
 		for _, field in change.clear or {} do
-			clearField(node, field)
+			local index = table.find(NODE_KEYS, field)
+			if index == nil then
+				error(`Unknown node field {field}`, 0)
+			end
+			node[NODE_KEYS[index]] = nil
 		end
 		local fields = change.node
 		if fields ~= nil then
@@ -697,12 +660,12 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 		local fields: VariantFields = {}
 		local cleared: { string } = {}
 		local replaced = false
-		local function differs(field: string): boolean
-			if same(fieldOf(earlier, field), fieldOf(later, field)) then
+		local function differs(field: keyof<VariantFields>): boolean
+			if same(earlier[field], later[field]) then
 				return false
 			end
 			changed = true
-			if fieldOf(later, field) == nil then
+			if later[field] == nil then
 				table.insert(cleared, field)
 				return false
 			end

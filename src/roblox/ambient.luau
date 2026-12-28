@@ -3,7 +3,6 @@
 local Dynamic = require "../core/dynamic"
 local EngineTypes = require "./types"
 type Connection = EngineTypes.Connection
-type Destroyable = EngineTypes.Destroyable
 type Vector2 = EngineTypes.Vector2
 type Vector3 = EngineTypes.Vector3
 type Color3 = EngineTypes.Color3
@@ -12,10 +11,7 @@ type UDim2 = EngineTypes.UDim2
 type CFrame = EngineTypes.CFrame
 type Instance = EngineTypes.Instance
 type DataModel = EngineTypes.DataModel
-type Datatypes = EngineTypes.Datatypes
 type Engine = EngineTypes.Engine
-type Codecs = EngineTypes.Codecs
-type Source = EngineTypes.Source
 type Signal<A... = ...unknown> = EngineTypes.Signal<A...>
 
 type Library<F> = { new: F }
@@ -171,20 +167,7 @@ local function ambient(): Engine
 		readCFrame = if cframe ~= nil
 			then function(value: CFrame): (number, number, number, { number })
 				local components = { value:GetComponents() }
-				return components[1],
-					components[2],
-					components[3],
-					{
-						components[4],
-						components[5],
-						components[6],
-						components[7],
-						components[8],
-						components[9],
-						components[10],
-						components[11],
-						components[12],
-					}
+				return components[1], components[2], components[3], table.move(components, 4, 12, 1, {})
 			end
 			else nil,
 	}

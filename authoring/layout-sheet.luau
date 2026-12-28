@@ -32,9 +32,7 @@ local function esc(v: string): string
 	return (string.gsub(v, "[&<>\"']", ESCAPE_MAP))
 end
 
-local function fail(code: string, summary: string, fields: Diagnostics.Fields): never
-	return Diagnostics.raise("layout-sheet/" .. code, summary, fields)
-end
+local fail = Diagnostics.reporter "layout-sheet"
 
 local function requireText(v: unknown, key: string): string
 	if type(v) ~= "string" or v == "" then

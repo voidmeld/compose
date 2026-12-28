@@ -42,13 +42,6 @@ describe("SpatialCollection", function()
 		world = Support.world()
 	end)
 
-	local function stepFrames(count: number?)
-		for _ = 1, count or 1 do
-			world.host.step(1 / 60)
-			world.settle()
-		end
-	end
-
 	local function mount(options: {
 		units: { Unit },
 		origin: Compose.Value<Compose.SpatialCollectionPoint>,
@@ -90,14 +83,6 @@ describe("SpatialCollection", function()
 		return dispose, root, units
 	end
 
-	local function idsOf(root: Compose.Node): { string }
-		local names: { string } = {}
-		for _, child in world.host.childrenOf(root) do
-			table.insert(names, tostring(world.host.propertyOf(child, "Id")))
-		end
-		return names
-	end
-
 	local function tierOf(root: Compose.Node, id: string): string?
 		for _, child in world.host.childrenOf(root) do
 			if world.host.propertyOf(child, "Id") == id then
@@ -110,7 +95,7 @@ describe("SpatialCollection", function()
 	describe("retention", function()
 		it("retains only what is inside the outermost radius", function()
 			local dispose, root = mount { units = line(20, 50), origin = originAt() }
-			expect(idsOf(root)):toEqual { "u1", "u2", "u3", "u4", "u5", "u6", "u7" }
+			expect(Support.idsOf(world, root)):toEqual { "u1", "u2", "u3", "u4", "u5", "u6", "u7" }
 			expect({ tierOf(root, "u1"), tierOf(root, "u3"), tierOf(root, "u6") }):toEqual {
 				"full",
 				"simplified",
@@ -125,7 +110,7 @@ describe("SpatialCollection", function()
 			world.host.resetCounts()
 			origin:set { x = 50, y = 0, z = 0 }
 			world.settle()
-			expect(idsOf(root)):toEqual { "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8" }
+			expect(Support.idsOf(world, root)):toEqual { "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8" }
 			expect({ world.host.counts().createNode, world.host.counts().moveChild }):toEqual { 1, 0 }
 			dispose()
 		end)
@@ -150,7 +135,7 @@ describe("SpatialCollection", function()
 				origin = origin,
 				hysteresis = 24,
 			}
-			expect(idsOf(root)):toEqual { "edge" }
+			expect(Support.idsOf(world, root)):toEqual { "edge" }
 			world.host.resetCounts()
 			for _ = 1, 10 do
 				origin:set { x = -5, y = 0, z = 0 }
@@ -158,11 +143,11 @@ describe("SpatialCollection", function()
 				origin:set { x = 5, y = 0, z = 0 }
 				world.settle()
 			end
-			expect(idsOf(root)):toEqual { "edge" }
+			expect(Support.idsOf(world, root)):toEqual { "edge" }
 			expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 0, 0 }
 			origin:set { x = -100, y = 0, z = 0 }
 			world.settle()
-			expect(idsOf(root)):toEqual {}
+			expect(Support.idsOf(world, root)):toEqual {}
 			dispose()
 		end)
 
@@ -231,14 +216,14 @@ describe("SpatialCollection", function()
 				budget = { mountsPerFrame = 3 },
 				status = status,
 			}
-			expect(#idsOf(root)):toBe(0)
+			expect(#Support.idsOf(world, root)):toBe(0)
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			expect({ #idsOf(root), status:peek().pending }):toEqual { 3, 17 }
-			stepFrames()
-			expect(#idsOf(root)):toBe(6)
-			stepFrames()
-			expect(#idsOf(root)):toBe(9)
+			expect({ #Support.idsOf(world, root), status:peek().pending }):toEqual { 3, 17 }
+			Support.stepFrames(world)
+			expect(#Support.idsOf(world, root)):toBe(6)
+			Support.stepFrames(world)
+			expect(#Support.idsOf(world, root)):toBe(9)
 			dispose()
 		end)
 
@@ -252,8 +237,12 @@ describe("SpatialCollection", function()
 			}
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			stepFrames(5)
-			expect({ #idsOf(root), status:peek().pending, world.host.counts().frameListeners }):toEqual { 9, 0, 0 }
+			Support.stepFrames(world, 5)
+			expect({ #Support.idsOf(world, root), status:peek().pending, world.host.counts().frameListeners }):toEqual {
+				9,
+				0,
+				0,
+			}
 			dispose()
 		end)
 
@@ -262,26 +251,26 @@ describe("SpatialCollection", function()
 			local dispose, root = mount { units = line(20, 10), origin = origin, budget = { mountsPerFrame = 2 } }
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			expect(idsOf(root)):toEqual { "u1", "u2" }
+			expect(Support.idsOf(world, root)):toEqual { "u1", "u2" }
 			dispose()
 		end)
 
 		it("keeps source order when the closest admissions are at the end of the list", function()
 			local dispose, root = mount { units = line(6, 10), origin = originAt(50), budget = { mountsPerFrame = 2 } }
-			expect(idsOf(root)):toEqual { "u5", "u6" }
-			stepFrames()
-			expect(idsOf(root)):toEqual { "u3", "u4", "u5", "u6" }
+			expect(Support.idsOf(world, root)):toEqual { "u5", "u6" }
+			Support.stepFrames(world)
+			expect(Support.idsOf(world, root)):toEqual { "u3", "u4", "u5", "u6" }
 			dispose()
 		end)
 
 		it("never budgets a departure", function()
 			local origin = originAt()
 			local dispose, root = mount { units = line(20, 10), origin = origin, budget = { mountsPerFrame = 2 } }
-			stepFrames(20)
-			expect(#idsOf(root)):toBe(20)
+			Support.stepFrames(world, 20)
+			expect(#Support.idsOf(world, root)):toBe(20)
 			origin:set { x = 10000, y = 0, z = 0 }
 			world.settle()
-			expect(#idsOf(root)):toBe(0)
+			expect(#Support.idsOf(world, root)):toBe(0)
 			dispose()
 		end)
 	end)

@@ -10,16 +10,7 @@ export type OutputMode = "write" | "check"
 export type OutputReport = { written: { string }, stale: { string }, extra: { string }, unchanged: number }
 type Listings = { [string]: { [string]: string } }
 
-local function need(
-	code: string,
-	summary: string,
-	expected: string?,
-	actual: string?,
-	key: string?,
-	index: number?
-): never
-	return Diagnostics.need("bake/" .. code, summary, expected, actual, key, index)
-end
+local need = Diagnostics.need
 
 local function present(directory: string, into: { [string]: true }, prefix: string)
 	if not fs.exists(directory) then
@@ -75,7 +66,7 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 	local supplied: unknown = spec
 	if type(supplied) ~= "table" then
 		need(
-			"not-a-spec",
+			"bake/not-a-spec",
 			"Author.bake.outputs was not given a spec table",
 			"a table with directory and files",
 			desc(supplied)
@@ -83,11 +74,11 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 	end
 	local directory: unknown, planned: unknown = spec.directory, spec.files
 	if type(directory) ~= "string" or directory == "" then
-		need("missing-directory", "the output spec names no directory", "a table with directory and files")
+		need("bake/missing-directory", "the output spec names no directory", "a table with directory and files")
 	end
 	if type(planned) ~= "table" then
 		need(
-			"missing-files",
+			"bake/missing-files",
 			"the output spec has no files table",
 			"a table of relative path to generated text",
 			desc(planned)
@@ -95,7 +86,7 @@ local function outputs(spec: OutputSpec, mode: OutputMode?): OutputReport
 	end
 	local wanted = mode or "write"
 	if wanted ~= "write" and wanted ~= "check" then
-		need("unknown-mode", "outputs either writes or checks", '"write" or "check"', desc(wanted))
+		need("bake/unknown-mode", "outputs either writes or checks", '"write" or "check"', desc(wanted))
 	end
 	local root, paths: { string }, listings: Listings = (string.gsub(spec.directory, "/+$", "")), {}, {}
 	for path, content in spec.files do

@@ -4,14 +4,11 @@ A component returns scene content; a host applies node operations; an owner disp
 
 ## Setup
 
-1. Pin Lute `1.0.1-nightly.20261120` or newer with Rokit.
-2. Add `compose = { sourceKind = "github", source = "https://github.com/voidmeld/compose", rev = "<commit>" }` to `pkg.luau`.
-3. Run `lute pkg install --vendor` and alias `compose = "./.lpm/compose@<commit>"` in `.config.luau`.
-4. Require `@compose/src/core` and `@compose/test-scene`.
+[Install Compose](../README.md#install) with Rokit and Lute. Require `@compose/src/core` and `@compose/test-scene`.
 
 ## Build, update and verify
 
-See [`examples/quickstart.luau`](../examples/quickstart.luau): create a scene (`TestScene.create()`), create a runtime (`Compose.createRuntime(test.adapter)`), bind `Host = runtime.constructors`, create a cell (`Compose.cell(0)`), mount (`runtime.mount(component, test.root)`), update (`count:set(3)`, `runtime:settle()`), inspect (`test.propertyOf(root, "Label")`), and call `dispose()`. Run all examples:
+Follow the [counter](../README.md#example) or run [its source](../examples/quickstart.luau) with the example suite.
 
 ```bash
 lute run tools/gate.luau --file tests/examples/examples.verify.luau

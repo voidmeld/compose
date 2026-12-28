@@ -7,22 +7,6 @@ local Test = require "../harness"
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 local world: Support.World
 
-local function idsOf(root: Compose.Node): { string }
-	local names: { string } = {}
-	for _, child in world.host.childrenOf(root) do
-		table.insert(names, tostring(world.host.propertyOf(child, "Id")))
-	end
-	return names
-end
-
-local function nodesByKey(root: Compose.Node): { [string]: Compose.Node }
-	local map: { [string]: Compose.Node } = {}
-	for _, child in world.host.childrenOf(root) do
-		map[tostring(world.host.propertyOf(child, "Id"))] = child
-	end
-	return map
-end
-
 describe("crowd tier under churn", function()
 	beforeEach(function()
 		world = Support.world()
@@ -78,10 +62,10 @@ describe("crowd tier under churn", function()
 			for _ = 1, 20 do
 				units:set(inside)
 				world.settle()
-				expect(#idsOf(root)):toBe(5)
+				expect(#Support.idsOf(world, root)):toBe(5)
 				units:set(outside)
 				world.settle()
-				expect(#idsOf(root)):toBe(0)
+				expect(#Support.idsOf(world, root)):toBe(0)
 			end
 			units:set(inside)
 			world.settle()
@@ -97,14 +81,14 @@ describe("crowd tier under churn", function()
 			end
 			local units = Compose.cell(ordered)
 			local dispose, root = mountSpatial(units, originAt())
-			expect(idsOf(root)):toEqual { "p1", "p2", "p3", "p4", "p5", "p6" }
-			local before = nodesByKey(root)
+			expect(Support.idsOf(world, root)):toEqual { "p1", "p2", "p3", "p4", "p5", "p6" }
+			local before = Support.nodesByKey(world, root)
 			world.host.resetCounts()
 			units:set { ordered[4], ordered[1], ordered[6], ordered[2], ordered[5], ordered[3] }
 			world.settle()
-			expect(idsOf(root)):toEqual { "p4", "p1", "p6", "p2", "p5", "p3" }
+			expect(Support.idsOf(world, root)):toEqual { "p4", "p1", "p6", "p2", "p5", "p3" }
 			expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 0, 0 }
-			local after = nodesByKey(root)
+			local after = Support.nodesByKey(world, root)
 			for key, node in before do
 				expect(after[key]):toBe(node)
 			end
@@ -156,10 +140,10 @@ describe("crowd tier under churn", function()
 			expect(#world.host.childrenOf(unit)):toBe(3)
 			origin:set { x = 10000, y = 0, z = 0 }
 			world.settle()
-			expect(#idsOf(root)):toBe(0)
+			expect(#Support.idsOf(world, root)):toBe(0)
 			origin:set { x = 0, y = 0, z = 0 }
 			world.settle()
-			expect(#idsOf(root)):toBe(2)
+			expect(#Support.idsOf(world, root)):toBe(2)
 			dispose()
 			expect(world.host.liveNodes()):toBe(before)
 		end)
@@ -279,7 +263,7 @@ describe("crowd tier under churn", function()
 					end,
 				}
 			end)
-			expect(idsOf(root)):toEqual { "r1", "r2", "r3" }
+			expect(Support.idsOf(world, root)):toEqual { "r1", "r2", "r3" }
 			world.batch(function()
 				local allocateRows: (number, Row?) -> { Row } = table.create
 				local reversed: { Row } = allocateRows(40)
@@ -290,7 +274,7 @@ describe("crowd tier under churn", function()
 				viewport:set { offset = 100, size = 30 }
 			end)
 			world.settle()
-			expect(idsOf(root)):toEqual { "r30", "r29", "r28" }
+			expect(Support.idsOf(world, root)):toEqual { "r30", "r29", "r28" }
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)

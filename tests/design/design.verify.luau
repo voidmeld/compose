@@ -3,6 +3,7 @@
 local Support = require "../support"
 local Design = require "../../src/design"
 local Core = require "../../src/core"
+local makeDoc = require "./make-document"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
@@ -117,20 +118,6 @@ local library: Design.Library = {
 local function findNode(root: Design.Node, id: string): Design.Node
 	local found = Doc.find(root, id)
 	return assert(found)
-end
-
-local function makeDoc(
-	name: string,
-	lib: Design.Library,
-	root: string,
-	inputs: { Design.Input }?,
-	outputs: { Design.Output }?
-): Design.Document
-	local doc = Doc.new(name, lib, root)
-	if inputs or outputs then
-		doc = Doc.setContract(doc, lib, { inputs = inputs or {}, outputs = outputs or {} })
-	end
-	return doc
 end
 
 local function roundTrip(

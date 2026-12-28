@@ -4,11 +4,6 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
 local function vector(x: number, y: number)
 	local data: { x: number, y: number } = { x = x, y = y }
 	local meta: { __type: string } = { __type = "vector" }
@@ -36,19 +31,13 @@ local function stepFrames(world: Support.World, count: number)
 	end
 end
 
-local function readOf<T>(cell: Compose.ReadOnlyValue<T>): (Compose.Use) -> T
-	return function(use: Compose.Use): T
-		return use(cell)
-	end
-end
-
 local function mountSpring(options: Compose.SpringOptions?)
 	local world = Support.world()
 	local target = Compose.cell(0)
 	local smooth: Compose.ReadOnlyValue<number>
 	local dispose, node = world.runtime.mount(function()
-		smooth = world.runtime.spring(readOf(target), options)
-		return world.create "Frame" { Position = readOf(smooth) }
+		smooth = world.runtime.spring(Support.readOf(target), options)
+		return world.create "Frame" { Position = Support.readOf(smooth) }
 	end, world.root)
 	return world, target, dispose, node, smooth
 end
@@ -58,8 +47,8 @@ local function mountTween(options: Compose.TweenOptions?)
 	local target = Compose.cell(0)
 	local eased: Compose.ReadOnlyValue<number>
 	local dispose, node = world.runtime.mount(function()
-		eased = world.runtime.tween(readOf(target), options)
-		return world.create "Frame" { Value = readOf(eased) }
+		eased = world.runtime.tween(Support.readOf(target), options)
+		return world.create "Frame" { Value = Support.readOf(eased) }
 	end, world.root)
 	return world, target, dispose, node, eased
 end
@@ -294,12 +283,8 @@ describe("shared motion frames", function()
 		local owner = Compose.createOwner(world.runtime.reactor)
 		Compose.withOwner(owner, function()
 			for _ = 1, 32 do
-				world.runtime.spring(function(use)
-					return use(target)
-				end, { period = 0.1 })
-				world.runtime.tween(function(use)
-					return use(target)
-				end, { seconds = 0.1 })
+				world.runtime.spring(Support.readOf(target), { period = 0.1 })
+				world.runtime.tween(Support.readOf(target), { seconds = 0.1 })
 			end
 		end)
 		expect(world.host.counts().frameListeners):toBe(0)
@@ -320,17 +305,13 @@ describe("shared motion frames", function()
 		local target = Compose.cell(0)
 		local owner = Compose.createOwner(world.runtime.reactor)
 		local healthy = Compose.withOwner(owner, function()
-			world.runtime.tween(function(use)
-				return use(target)
-			end, {
+			world.runtime.tween(Support.readOf(target), {
 				seconds = 1,
 				ease = function(): number
 					error "motion easing failed"
 				end,
 			})
-			return world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = 1 })
+			return world.runtime.tween(Support.readOf(target), { seconds = 1 })
 		end)
 		target:set(10)
 		world.settle()
@@ -359,9 +340,7 @@ describe("shared motion frames", function()
 		}
 		for _, owner in { first, later } do
 			Compose.withOwner(owner, function()
-				motion.tween(function(use)
-					return use(target)
-				end, { seconds = 1 })
+				motion.tween(Support.readOf(target), { seconds = 1 })
 			end)
 		end
 		target:set(10)
@@ -429,9 +408,10 @@ describe("easing", function()
 		local world = Support.world()
 		local target = Compose.cell(0)
 		local value, owner = Support.owned(function()
-			return world.runtime.tween(function(use)
-				return use(target)
-			end, { seconds = 1, ease = Compose.cubicBezier(0.42, 0, 1, 1) })
+			return world.runtime.tween(
+				Support.readOf(target),
+				{ seconds = 1, ease = Compose.cubicBezier(0.42, 0, 1, 1) }
+			)
 		end)
 		target:set(1)
 		world.settle()
@@ -499,7 +479,7 @@ describe("runtime.spring", function()
 		world.settle()
 		expect(world.host.counts().frameListeners):toBe(1)
 		stepFor(world, 0.05)
-		local partway = numberValue(world.host.propertyOf(node, "Position"))
+		local partway = Support.numberValue(world.host.propertyOf(node, "Position"))
 		expect(partway):toBeGreaterThan(0)
 		expect(partway):toBeLessThan(100)
 		stepFor(world, 2)
@@ -547,7 +527,7 @@ describe("reduced motion", function()
 		target:set(200)
 		world.settle()
 		stepFor(world, 0.05)
-		local partway = numberValue(world.host.propertyOf(node, "Position"))
+		local partway = Support.numberValue(world.host.propertyOf(node, "Position"))
 		expect(partway):toBeGreaterThan(100)
 		expect(partway):toBeLessThan(200)
 		stepFor(world, 2)
@@ -600,7 +580,7 @@ describe("runtime.tween", function()
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.5)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(50, 2)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(50, 2)
 		stepFor(world, 0.6)
 		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 100, 0 }
 		dispose()
@@ -611,12 +591,12 @@ describe("runtime.tween", function()
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.5)
-		local midway = numberValue(world.host.propertyOf(node, "Value"))
+		local midway = Support.numberValue(world.host.propertyOf(node, "Value"))
 		target:set(200)
 		world.settle()
 		stepFor(world, FRAME)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeGreaterThanOrEqual(midway)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(midway + 10)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeGreaterThanOrEqual(midway)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(midway + 10)
 		stepFor(world, 1.1)
 		expect(world.host.propertyOf(node, "Value")):toBe(200)
 		dispose()
@@ -630,7 +610,7 @@ describe("runtime.tween", function()
 		target:set(200)
 		world.settle()
 		stepFor(world, 1 - FRAME)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(200)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(200)
 		expect(world.host.counts().frameListeners):toBe(1)
 		stepFor(world, 2 * FRAME)
 		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 200, 0 }
@@ -643,13 +623,13 @@ describe("runtime.tween", function()
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.5)
-		local midway = numberValue(world.host.propertyOf(node, "Value"))
+		local midway = Support.numberValue(world.host.propertyOf(node, "Value"))
 		expect(midway):toBeCloseTo(50, 2)
 		duration:set(0.25)
 		target:set(200)
 		world.settle()
 		stepFor(world, FRAME)
-		local resumed = numberValue(world.host.propertyOf(node, "Value"))
+		local resumed = Support.numberValue(world.host.propertyOf(node, "Value"))
 		expect(resumed):toBeGreaterThanOrEqual(midway)
 		expect(resumed):toBeLessThan(midway + 15)
 		stepFor(world, 0.25)
@@ -662,24 +642,24 @@ describe("runtime.tween", function()
 		local target = Compose.cell(0)
 		local eased: Compose.ReadOnlyValue<number>
 		local dispose, node = world.runtime.mount(function()
-			eased = world.runtime.tween(readOf(target), {
+			eased = world.runtime.tween(Support.readOf(target), {
 				seconds = function()
 					return math.abs(target:peek() - eased:peek()) / 400
 				end,
 				ease = Compose.easing.linear,
 			})
-			return world.create "Frame" { Value = readOf(eased) }
+			return world.create "Frame" { Value = Support.readOf(eased) }
 		end, world.root)
 		target:set(100)
 		world.settle()
 		stepFor(world, 0.25 - FRAME)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(100)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeLessThan(100)
 		stepFor(world, 2 * FRAME)
 		expect(world.host.propertyOf(node, "Value")):toBe(100)
 		target:set(300)
 		world.settle()
 		stepFor(world, 0.25)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(200, 4)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(200, 4)
 		stepFor(world, 0.3)
 		expect({ world.host.propertyOf(node, "Value"), world.host.counts().frameListeners }):toEqual { 300, 0 }
 		dispose()
@@ -698,7 +678,7 @@ describe("runtime.tween", function()
 		duration:set(0.05)
 		world.settle()
 		stepFor(world, 0.25)
-		expect(numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(75, 2)
+		expect(Support.numberValue(world.host.propertyOf(node, "Value"))):toBeCloseTo(75, 2)
 		stepFor(world, 0.3)
 		expect(world.host.propertyOf(node, "Value")):toBe(100)
 		dispose()
@@ -738,7 +718,7 @@ describe("codecs", function()
 		local target = Compose.cell(vector(0, 0))
 		local owner = Compose.createOwner(world.runtime.reactor)
 		local spring, tween, ramp = Compose.withOwner(owner, function()
-			local source = readOf(target)
+			local source = Support.readOf(target)
 			return motion.spring(source, { period = 0.3 }),
 				motion.tween(source, { seconds = 0.5 }),
 				motion.ramp(vector(0, 0))
@@ -764,8 +744,8 @@ describe("codecs", function()
 		end))
 		local target = Compose.cell(vector(0, 0))
 		local dispose, node = world.runtime.mount(function()
-			local smooth = motion.spring(readOf(target), { period = 0.3, damping = 0.2 })
-			return world.create "Frame" { Value = readOf(smooth) }
+			local smooth = motion.spring(Support.readOf(target), { period = 0.3, damping = 0.2 })
+			return world.create "Frame" { Value = Support.readOf(smooth) }
 		end, world.root)
 		local state = Compose.createSpringState({ 0, 0 }, 2)
 		target:set(vector(1, 1))
@@ -774,8 +754,8 @@ describe("codecs", function()
 			Compose.stepSpring(state, { 1, 1 }, FRAME, 0.3, 0.2)
 			world.host.step(FRAME)
 			local actual = Support.record(world.host.propertyOf(node, "Value"))
-			expect(numberValue(actual.x)):toBeCloseTo(math.clamp(state.position[1], 0, 1), 1e-9)
-			expect(numberValue(actual.y)):toBeCloseTo(state.position[2], 1e-9)
+			expect(Support.numberValue(actual.x)):toBeCloseTo(math.clamp(state.position[1], 0, 1), 1e-9)
+			expect(Support.numberValue(actual.y)):toBeCloseTo(state.position[2], 1e-9)
 		end
 		dispose()
 	end)

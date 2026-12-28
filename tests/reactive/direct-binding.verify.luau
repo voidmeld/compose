@@ -202,11 +202,7 @@ describe("direct property bindings", function()
 	end
 
 	it("can append after either end of a two-listener group is removed", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local _, owner = Support.worldWithOwner(own)
 		local source = Compose.cell(0)
 		local seen: { number } = {}
 		local function listen(id: number)
@@ -276,12 +272,8 @@ describe("direct property bindings", function()
 	end)
 
 	it("restores a coalesced setter after an abandoned terminal cascade", function(own)
-		local world = Support.world()
+		local world, owner = Support.worldWithOwner(own)
 		local source = Compose.cell(0)
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
 		local looping = false
 		local seen = 0
 		Compose.owner.watchTerminal(owner, function(use)

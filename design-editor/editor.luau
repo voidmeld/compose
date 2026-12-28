@@ -103,11 +103,10 @@ export type Editor = {
 export type Device = Devices.Profile
 export type Preview = { name: string, choices: { string }, initial: string?, select: (choice: string) -> () }
 
-export type Options = {
+export type SharedOptions = {
 	renderPreview: RenderPreview.RenderPreview?,
 	identity: { commit: string, path: string }?,
 	scene: Stage3D.Target?,
-	stageSize: UI.Point?,
 	devices: { Device }?,
 	device: string?,
 	frame: ((Device, Compose.ReadOnlyValue<number>) -> Canvas.Context)?,
@@ -121,12 +120,16 @@ export type Options = {
 	slots: { [string]: () -> unknown }?,
 	slotSamples: { [string]: Canvas.SlotSample }?,
 	capture: ((name: string, frame: Canvas.Frame) -> { string })?,
-	onClose: (() -> ())?,
-	onExport: ((source: string) -> ())?,
-	link: Design.LinkStore?,
 	prompt: Prompt.Options?,
 	theme: ThemePanel.Store?,
 	runtime: Compose.Runtime,
+}
+
+export type Options = SharedOptions & {
+	stageSize: UI.Point?,
+	onClose: (() -> ())?,
+	onExport: ((source: string) -> ())?,
+	link: Design.LinkStore?,
 }
 
 local CAMERA_NAMES: { [string]: string } = {

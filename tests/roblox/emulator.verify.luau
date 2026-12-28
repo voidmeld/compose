@@ -5,11 +5,6 @@ local ComposeRoblox = require "../../src/roblox"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local function fresh(): Support.Emulator
@@ -146,7 +141,7 @@ describe("roblox test scene adapter", function()
 			expect(ok):toBe(false)
 			local report = Compose.parseDiagnostic(tostring(err))
 			expect(report ~= nil):toBe(true)
-			expect((required(report)).code):toBe "props/attribute-value"
+			expect((Support.required(report)).code):toBe "props/attribute-value"
 			expect(emulator.environment.childrenOf(Support.instance(emulator.root))):toEqual {}
 		end)
 

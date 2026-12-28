@@ -120,9 +120,7 @@ describe("createSharedResource", function()
 	end)
 
 	it("refuses a factory that is not a function", function()
-		expect(function()
-			Support.invoke(Compose.createSharedResource, 42)
-		end):toThrow "async/shared-needs-a-factory"
+		Support.invalidCall("async/shared-needs-a-factory", Compose.createSharedResource, 42)
 	end)
 end)
 

@@ -28,7 +28,7 @@ lute run tools/gate.luau --file tests/examples/examples.verify.luau --file tests
 | [`author-bake.luau`](author-bake.luau) | Validating a set, baking registry/data modules and byte-comparing freshness (build time). |
 | [`design-build.luau`](design-build.luau) | Emitting base and variant view modules into a build directory with stale checks (build time). |
 
-Design examples share [`cards.luau`](cards.luau); build-time examples require Lute. All other examples use [`../test-scene`](../test-scene) (or [`../test-scene/roblox.luau`](../test-scene/roblox.luau) for `roblox-emulator.luau`) and target [`../src/roblox`](../src/roblox) by swapping the adapter:
+[scene.luau](scene.luau) creates a fresh test host, runtime and constructors. Design examples share [`cards.luau`](cards.luau); build-time examples require Lute. All other examples use [`../test-scene`](../test-scene) (or [`../test-scene/roblox.luau`](../test-scene/roblox.luau) for `roblox-emulator.luau`) and target [`../src/roblox`](../src/roblox) by swapping the adapter:
 
 ```luau
 local runtime = Compose.createRuntime(TestScene.create().adapter)   -- here

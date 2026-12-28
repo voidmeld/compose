@@ -49,9 +49,7 @@ local function roleOf(self: EntrySet, entry: Entry): string?
 	return if type(role) == "string" then role else nil
 end
 
-local function fail(code: string, summary: string, fields: Diagnostics.Fields): never
-	return Diagnostics.raise("set/" .. code, summary, fields)
-end
+local fail = Diagnostics.reporter "set"
 
 local function set(options: SetOptions): EntrySet
 	if type(options) ~= "table" then

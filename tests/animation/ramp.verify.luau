@@ -99,9 +99,7 @@ describe("ramp", function()
 			return world.runtime.ramp(0)
 		end)
 		for _, bad in { math.huge - math.huge, math.huge, "1" } do
-			expect(function()
-				Support.invoke(ramp.retarget, 1, bad)
-			end):toThrow "ramp/invalid-seconds"
+			Support.invalidCall("ramp/invalid-seconds", ramp.retarget, 1, bad)
 		end
 		Compose.owner.dispose(owner)
 		expect(function()

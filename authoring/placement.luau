@@ -41,9 +41,7 @@ export type ResolveSpec = {
 	entries: { Rule },
 }
 
-local function fail(code: string, summary: string, fields: Diagnostics.Fields): never
-	return Diagnostics.raise("placement/" .. code, summary, fields)
-end
+local fail = Diagnostics.reporter "placement"
 
 local function number(name: string, value: unknown, nonNegative: boolean?): number
 	if type(value) ~= "number" or not Diagnostics.isFinite(value) then

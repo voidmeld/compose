@@ -1,14 +1,13 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 local FRAME = 1 / 60
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host, order: { string } = runtime.constructors, {}
+	local test, runtime, Host = scene()
+	local order: { string } = {}
 
 	local dispose, marker = runtime.mount(function(): Compose.Node
 		local distance, sampled = Compose.cell(0), Compose.cell(0)

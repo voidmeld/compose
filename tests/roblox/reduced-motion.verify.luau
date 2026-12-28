@@ -42,9 +42,7 @@ describe("ComposeRoblox.reducedMotion", function()
 				reducedMotion = ComposeRoblox.reducedMotion(service, emulator.engine),
 			})
 			local target = Compose.cell(0)
-			return runtime.tween(function(use): number
-				return use(target)
-			end, { seconds = 1 }), target
+			return runtime.tween(Support.readOf(target), { seconds = 1 }), target
 		end)
 		target:set(5)
 		expect(value:peek()):toBe(5)
@@ -63,9 +61,7 @@ describe("ComposeRoblox.reducedMotion", function()
 		local target = Compose.cell(0)
 		local owner = Compose.createOwner(runtime.reactor)
 		local value = Compose.withOwner(owner, function()
-			return runtime.tween(function(use): number
-				return use(target)
-			end, { seconds = 1 })
+			return runtime.tween(Support.readOf(target), { seconds = 1 })
 		end)
 		target:set(5)
 		runtime:settle()

@@ -261,11 +261,9 @@ describe("mounting", function()
 
 		it("refuses a component that returns something that is not a node", function()
 			local world = Support.world()
-			expect(function()
-				Support.invoke(world.runtime.mount, function()
-					return 42
-				end, world.root)
-			end):toThrow "mount/not-a-node"
+			Support.invalidCall("mount/not-a-node", world.runtime.mount, function()
+				return 42
+			end, world.root)
 		end)
 
 		it("refuses a child that is neither a node nor a directive", function()

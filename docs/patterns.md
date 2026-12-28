@@ -17,10 +17,7 @@ for _, row in wall do
 end
 ```
 
-Supply your native vector and frame converters (angles in degrees) and constructor.
-Plans use the usual Pattern rows, up to 500 parts. Position translates the local
-origin, color defaults to white and prefix defaults to the kind. Count and courses
-default to one. Width, height, depth and thickness default to 4, 3, 1 and 0.25.
+Supply a native constructor and vector and frame converters (angles in degrees). Plans return up to 500 Pattern rows. Position translates the local origin. Color defaults to white, prefix to the kind, count and courses to one. Default width, height, depth and thickness are 4, 3, 1 and 0.25 respectively.
 
 | Kind | Geometry |
 | --- | --- |

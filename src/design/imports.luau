@@ -1,6 +1,7 @@
 --!strict
 
 local Core = require "../core"
+local sameList = require "./equal-list"
 local Types = require "./types"
 local Source = require "./source"
 local Library = require "./library"
@@ -90,41 +91,12 @@ local function extend(base: Types.Library, imports: { [string]: Import }): Types
 	return Library.extend(base, { kinds = kinds, prelude = prelude })
 end
 
-local function sameList<T>(before: { T }?, after: { T }?): boolean
-	if before == nil or after == nil then
-		return before == after
-	end
-	if #before ~= #after then
-		return false
-	end
-	for index, value in before do
-		if value ~= after[index] then
-			return false
-		end
-	end
-	return true
-end
-
-local function sameFields(before: { Types.ItemField }?, after: { Types.ItemField }?): boolean
-	if before == nil or after == nil then
-		return before == after
-	end
-	if #before ~= #after then
-		return false
-	end
-	for index, field in before do
-		local other = after[index]
-		if
-			field.id ~= other.id
-			or field.type ~= other.type
-			or field.luauType ~= other.luauType
-			or not sameFields(field.fields, other.fields)
-			or not sameList(field.options, other.options)
-		then
-			return false
-		end
-	end
-	return true
+local function sameField(field: Types.ItemField, other: Types.ItemField): boolean
+	return field.id == other.id
+		and field.type == other.type
+		and field.luauType == other.luauType
+		and sameList(field.fields, other.fields, sameField)
+		and sameList(field.options, other.options)
 end
 
 local function read(imported: Types.ImportedDesign, use: Core.Use?): Types.Document
@@ -140,7 +112,7 @@ local function read(imported: Types.ImportedDesign, use: Core.Use?): Types.Docum
 				and input.kind == other.kind
 				and input.required == other.required
 				and input.luauType == other.luauType
-				and sameFields(input.fields, other.fields)
+				and sameList(input.fields, other.fields, sameField)
 				and sameList(input.options, other.options),
 			"Imported Design contract changed"
 		)

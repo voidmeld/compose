@@ -20,20 +20,9 @@ export type DataValue = string | number | boolean | { DataValue } | { [string]: 
 export type DataRecord = { [string]: unknown }
 export type DataSpec = { name: string, idKey: string, entries: { DataRecord } }
 
-local function fail(code: string, summary: string, fields: Diagnostics.Fields): never
-	return Diagnostics.raise("bake/" .. code, summary, fields)
-end
+local fail = Diagnostics.reporter "bake"
 
-local function need(
-	code: string,
-	summary: string,
-	expected: string?,
-	actual: string?,
-	key: string?,
-	index: number?
-): never
-	return Diagnostics.need("bake/" .. code, summary, expected, actual, key, index)
-end
+local need = Diagnostics.need
 
 local function attributePlan(entry: Entry, mapping: AttributeMapping): AttributePlan
 	local plan: AttributePlan = {}
@@ -134,25 +123,30 @@ local RECORDS: { [string]: Record } = {]]
 local function dataModule(spec: DataSpec, outPath: string?): string
 	if type(spec) ~= "table" then
 		need(
-			"not-a-spec",
+			"bake/not-a-spec",
 			"Author.bake.dataModule was not given a spec table",
 			"a table with name, idKey, and entries",
 			desc(spec)
 		)
 	end
 	if type(spec.name) ~= "string" or spec.name == "" then
-		need("missing-name", "the spec has no name", "a non-empty string", desc(spec.name))
+		need("bake/missing-name", "the spec has no name", "a non-empty string", desc(spec.name))
 	end
 	if type(spec.idKey) ~= "string" or spec.idKey == "" then
 		need(
-			"missing-id-key",
+			"bake/missing-id-key",
 			"the spec has no idKey",
 			"the name of the record field that carries the identity",
 			desc(spec.idKey)
 		)
 	end
 	if type(spec.entries) ~= "table" then
-		need("missing-entries", "the spec has no entries array", "an array of plain record tables", desc(spec.entries))
+		need(
+			"bake/missing-entries",
+			"the spec has no entries array",
+			"an array of plain record tables",
+			desc(spec.entries)
+		)
 	end
 
 	local ids: { string } = {}
@@ -160,7 +154,7 @@ local function dataModule(spec: DataSpec, outPath: string?): string
 	for index, entry in ipairs(spec.entries) do
 		if type(entry) ~= "table" then
 			need(
-				"entry-not-a-table",
+				"bake/entry-not-a-table",
 				("entry %d is not a table"):format(index),
 				"a plain record table",
 				desc(entry),

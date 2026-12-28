@@ -7,15 +7,11 @@ local Test = require "../harness"
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 
 type Layer = { id: string }
-local world: Support.World
-
-local function ids(root: Compose.Node): { string }
-	local result: { string } = {}
-	for _, node in world.host.childrenOf(root) do
-		result[#result + 1] = tostring(world.host.propertyOf(node, "Id"))
-	end
-	return result
+local function layerId(layer: Layer): string
+	return layer.id
 end
+
+local world: Support.World
 
 describe("LayerStack", function()
 	beforeEach(function()
@@ -29,9 +25,7 @@ describe("LayerStack", function()
 			return world.create "Root" {
 				Compose.LayerStack {
 					from = layers,
-					key = function(layer: Layer)
-						return layer.id
-					end,
+					key = layerId,
 					render = function(
 						layer: Compose.ReadOnlyValue<Layer>,
 						state: Compose.ReadOnlyValue<Compose.LayerStackState>
@@ -48,7 +42,7 @@ describe("LayerStack", function()
 				},
 			}
 		end, world.root)
-		expect(ids(root)):toEqual { "world", "menu" }
+		expect(Support.idsOf(world, root)):toEqual { "world", "menu" }
 		local worldNode = world.host.childrenOf(root)[1]
 		world.host.resetCounts()
 		layers:set { { id = "world" } }
@@ -63,12 +57,8 @@ describe("LayerStack", function()
 		local dispose, root = world.runtime.mount(function()
 			return world.create "Root" {
 				Compose.LayerStack {
-					from = Compose.cell((function(value: { Layer }): { Layer }
-						return value
-					end) { { id = "world" }, { id = "dialog" } }),
-					key = function(layer: Layer)
-						return layer.id
-					end,
+					from = Compose.cell<<{ Layer }>> { { id = "world" }, { id = "dialog" } },
+					key = layerId,
 					retention = "top",
 					render = function(layer: Compose.ReadOnlyValue<Layer>)
 						return world.create "Layer" {
@@ -80,7 +70,7 @@ describe("LayerStack", function()
 				},
 			}
 		end, world.root)
-		expect(ids(root)):toEqual { "dialog" }
+		expect(Support.idsOf(world, root)):toEqual { "dialog" }
 		dispose()
 	end)
 
@@ -91,9 +81,7 @@ describe("LayerStack", function()
 			return world.create "Root" {
 				Compose.LayerStack {
 					from = layers,
-					key = function(layer: Layer)
-						return layer.id
-					end,
+					key = layerId,
 					retention = retention,
 					exit = function(nodes: { Compose.Node }, key: string): Compose.Exiting
 						expect(#nodes):toBe(1)
@@ -147,7 +135,7 @@ describe("LayerStack", function()
 		expect(world.host.propertyOf(worldNode, "Covered")):toBe(true)
 		layers:set { { id = "world" } }
 		world.settle()
-		expect(ids(root)):toEqual { "world", "menu" }
+		expect(Support.idsOf(world, root)):toEqual { "world", "menu" }
 		expect(node "menu"):toBe(menu)
 		expect(world.host.propertyOf(menu, "Exiting")):toBe(true)
 		expect(world.host.propertyOf(menu, "Top")):toBe(false)
@@ -155,7 +143,7 @@ describe("LayerStack", function()
 		expect(world.host.propertyOf(worldNode, "Covered")):toBe(false)
 		assert(exits.menu):set(true)
 		world.settle()
-		expect(ids(root)):toEqual { "world" }
+		expect(Support.idsOf(world, root)):toEqual { "world" }
 		dispose()
 		expect(world.host.liveNodes()):toBe(1)
 	end)
@@ -175,14 +163,14 @@ describe("LayerStack", function()
 		expect(world.host.propertyOf(menu, "Top")):toBe(true)
 		first:set(true)
 		world.settle()
-		expect(ids(root)):toEqual { "world", "menu" }
+		expect(Support.idsOf(world, root)):toEqual { "world", "menu" }
 		expect(builds.menu):toBe(1)
 		layers:set { { id = "world" } }
 		world.settle()
 		expect(exits.menu == first):toBe(false)
 		assert(exits.menu):set(true)
 		world.settle()
-		expect(ids(root)):toEqual { "world" }
+		expect(Support.idsOf(world, root)):toEqual { "world" }
 		dispose()
 	end)
 
@@ -226,13 +214,13 @@ describe("LayerStack", function()
 		local initialLayers: { Layer } = { { id = "world" }, { id = "dialog" } }
 		local layers = Compose.cell(initialLayers)
 		local dispose, root, exits = exitingStack(layers, "top")
-		expect(ids(root)):toEqual { "dialog" }
+		expect(Support.idsOf(world, root)):toEqual { "dialog" }
 		layers:set { { id = "world" } }
 		world.settle()
-		expect(ids(root)):toEqual { "world", "dialog" }
+		expect(Support.idsOf(world, root)):toEqual { "world", "dialog" }
 		assert(exits.dialog):set(true)
 		world.settle()
-		expect(ids(root)):toEqual { "world" }
+		expect(Support.idsOf(world, root)):toEqual { "world" }
 		dispose()
 	end)
 
@@ -243,9 +231,7 @@ describe("LayerStack", function()
 			return world.create "Root" {
 				Compose.LayerStack {
 					from = layers,
-					key = function(layer: Layer)
-						return layer.id
-					end,
+					key = layerId,
 					exit = function(): Compose.Exiting
 						error "exit exploded"
 					end,
@@ -264,7 +250,7 @@ describe("LayerStack", function()
 			world.settle()
 		end):toThrow "structure/exit-failed"
 		world.settle()
-		expect(ids(root)):toEqual { "world" }
+		expect(Support.idsOf(world, root)):toEqual { "world" }
 		dispose()
 	end)
 
@@ -273,12 +259,8 @@ describe("LayerStack", function()
 			world.runtime.mount(function()
 				return world.create "Root" {
 					Compose.LayerStack {
-						from = Compose.cell((function(value: { Layer }): { Layer }
-							return value
-						end) { { id = "one" }, { id = "two" } }),
-						key = function(layer: Layer)
-							return layer.id
-						end,
+						from = Compose.cell<<{ Layer }>> { { id = "one" }, { id = "two" } },
+						key = layerId,
 						render = function(layer: Compose.ReadOnlyValue<Layer>)
 							if layer:peek().id == "two" then
 								error "layer failed"

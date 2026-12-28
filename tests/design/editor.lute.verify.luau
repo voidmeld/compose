@@ -12,6 +12,11 @@ local Doc = Design.document
 
 type World = typeof(Support.world())
 
+local function mountWorld(space: string?, geometry: boolean?)
+	local w = Support.world(space, geometry)
+	return w, w.mount()
+end
+
 local function expectClean(w: World, objects: boolean?)
 	if objects then
 		expect(w.env.liveObjects()):toBe(w.objectsBefore)
@@ -19,13 +24,13 @@ local function expectClean(w: World, objects: boolean?)
 	expect(w.env.liveConnections()):toBe(w.connectionsBefore)
 end
 
-local function finish(w: World, editor: DesignEditor.Editor?, connections: boolean?, objects: boolean?)
+local function finish(w: World, editor: DesignEditor.Editor?, check: ("connections" | "all")?)
 	if editor then
 		editor.dispose()
 		w.settle()
 	end
-	if connections or objects then
-		expectClean(w, objects)
+	if check then
+		expectClean(w, check == "all")
 	end
 	w.close()
 end
@@ -475,10 +480,7 @@ describe("host-neutral design editor", function()
 		expect(editor.stage):toBe(first)
 		expect(editor.scene):toBeNil()
 		expect(editor.execute({ action = "Read" }).device):toBe(devices[1].id)
-		editor.dispose()
-		w.settle()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, "connections")
 	end)
 
 	it("exposes the 3D scene and mounted root through public create without a scene target", function()
@@ -498,10 +500,7 @@ describe("host-neutral design editor", function()
 		expect(editor.execute({ action = "Camera", preset = "fit" }).ok):toBe(true)
 		local at, size = w.point(scene.viewport, "AbsolutePosition"), w.point(scene.viewport, "AbsoluteSize")
 		expect(scene.pick { X = at.X + size.X / 2, Y = at.Y + size.Y / 2 }):toBe(w.first)
-		editor.dispose()
-		w.settle()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, "connections")
 	end)
 
 	it("delivers native text changes and focus with stable row keys in the editor and direct rendering", function()
@@ -577,10 +576,7 @@ describe("host-neutral design editor", function()
 			exercise(frame.root)
 		end
 		stop()
-		editor.dispose()
-		w.settle()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, "connections")
 	end)
 
 	it(
@@ -805,9 +801,7 @@ describe("host-neutral design editor", function()
 		editor.dispose()
 		editor.dispose()
 		expect(released):toBe(built)
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, nil, "all")
 	end)
 
 	it("inspects required slot leaves and edits children of declared slot kinds", function()
@@ -873,11 +867,7 @@ describe("host-neutral design editor", function()
 		expect(assert(w.find(inspector, "text"):FindFirstChildWhichIsA("TextBox", true)).Text):toBe "Text"
 		expect(Design.emit(editor.session.document:peek(), library)):toBe(Design.emit(document, library))
 		expect(editor.session.problem:peek()):toBeNil()
-		editor.dispose()
-		w.settle()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, "all")
 	end)
 
 	it("rejects unknown slot samples and unwinds a child sample that fails during construction", function()
@@ -905,8 +895,7 @@ describe("host-neutral design editor", function()
 		expect(function()
 			mount "body"
 		end):toThrow "sample failed"
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w, true)
 		local editor = w.mount()
 		expect(function()
 			w.mount { previews = { { name = "Device", choices = { "test" }, select = function() end } } }
@@ -1040,10 +1029,7 @@ describe("host-neutral design editor", function()
 		local stage = assert(editor.canvas.current().stage)
 		expect(w.read(stage.nodes.n1, "ClassName")):toBe "Frame"
 		expect(w.read(stage.nodes.n1, "Parent")):toBe(stage.surface)
-		editor.dispose()
-		w.settle()
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, editor, "connections")
 	end)
 
 	it("unwinds an authored value node when its receiving kind fails and disposes successful builds once", function()
@@ -1075,17 +1061,14 @@ describe("host-neutral design editor", function()
 				return EditorUI.node(Design.render(value, library))
 			end, w.screen)
 		end):toThrow "receiver rejected the node"
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w, true)
 		fail = false
 		local stop = w.runtime.mount(function(): Compose.Node
 			return EditorUI.node(Design.render(value, library))
 		end, w.screen)
 		stop()
 		stop()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, nil, "all")
 	end)
 
 	it(
@@ -1232,7 +1215,7 @@ describe("host-neutral design editor", function()
 			expect(Design.emit(Design.parse(link.source(), library), library)):toBe(link.source())
 			expect(Design.emit(Design.parse(texts.Brace, w.library), w.library)):toBe(texts.Brace)
 			expect(#editor.session.document:peek().root.children):toBe(2)
-			finish(w, editor, true)
+			finish(w, editor, "connections")
 		end
 	)
 
@@ -1503,7 +1486,7 @@ describe("host-neutral design editor", function()
 		editor.dispose()
 		expectClean(w)
 		local pending = w.mount { document = document }
-		finish(w, pending, true)
+		finish(w, pending, "connections")
 	end)
 
 	it("renders three isolated drafts and commits only the chosen source through its pick callback", function()
@@ -1568,7 +1551,7 @@ describe("host-neutral design editor", function()
 		expect(editor.execute({ action = "DiscardDrafts" }).ok):toBe(true)
 		w.settle()
 		expect({ assert(editor.execute({ action = "Read" }).prompt).drafts, picks }):toEqual { false, 1 }
-		finish(w, editor, true)
+		finish(w, editor, "connections")
 	end)
 
 	it("edits a shared theme value and updates every open device frame", function()
@@ -1985,8 +1968,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("remembers readable chrome sizing across edits and reopening without changing the canvas", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		w.settle()
 		local surface = w.point(assert(editor.canvas.current().stage).surface, "AbsoluteSize")
 		local designText = w.number(assert(editor.canvas.current().stage).nodes[w.first], "TextSize")
@@ -2212,8 +2194,7 @@ describe("host-neutral design editor", function()
 		expect(w.read(surface, "BackgroundColor3")):toBe(tint:peek())
 		editor.dispose()
 		expect(link.stops()):toBe(1)
-		expectClean(w, true)
-		w.close()
+		finish(w, nil, "all")
 	end)
 	it("renders live card bindings, keyed input, opaque geometry, attributes and owned slots", function()
 		local w = Support.world()
@@ -2347,15 +2328,12 @@ describe("host-neutral design editor", function()
 		expect(w.find(root, "Hint")):toBeOk()
 		dispose()
 		dispose()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w, true)
 		w.emulator.failNext "setAttribute"
 		expect(function()
 			w.runtime.mount(render, w.screen)
 		end):toThrow()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, nil, "all")
 	end)
 	it("unwinds failed Host construction after the stage and layers have mounted", function()
 		local w = Support.world()
@@ -2369,8 +2347,7 @@ describe("host-neutral design editor", function()
 		expect(function()
 			w.mount()
 		end):toThrow "inspector construction failed"
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w, true)
 		expect(w.env.isAlive(w.screen)):toBe(true)
 		w.close()
 	end)
@@ -2381,26 +2358,21 @@ describe("host-neutral design editor", function()
 		expect(function()
 			w.mount()
 		end):toThrow()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, nil, "all")
 	end)
 
 	it("releases the other panels when a mount cleanup raises", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		w.settle()
 		w.emulator.failNext "removeChild"
 		expect(editor.dispose):toThrow "injected failure"
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w, true)
 		expect(w.env.isAlive(w.screen)):toBe(true)
 		editor.dispose()
 		w.close()
 	end)
 	it("mounts through Host and releases owned objects and subscriptions while preserving its parent", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		w.settle()
 		expect(w.find(editor.root, "Toolbar")):toBeOk()
 		expect(w.find(editor.root, "DesignLayers")):toBeOk()
@@ -2415,8 +2387,7 @@ describe("host-neutral design editor", function()
 		expect(created > 100):toBe(true)
 		editor.dispose()
 		editor.dispose()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
+		expectClean(w, true)
 		expect(w.env.isAlive(w.screen)):toBe(true)
 		w.close()
 	end)
@@ -2470,8 +2441,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("places selection outlines and constant-screen-size grips at 100% and 200%", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local stage = assert(editor.canvas.current().stage)
 		editor.session.select(w.first)
 		for _, zoom in { 1, 2 } do
@@ -2497,8 +2467,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("reflects session.move in layer order and rendered child layout order, including undo", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		expect(editor.session.move(w.second, "n1", 1)):toBe(true)
 		w.settle()
 		local layers = w.find(editor.root, "DesignLayers")
@@ -2513,8 +2482,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("drags a layer before its sibling through the injected input service", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		w.settle()
 		local layers = w.find(editor.root, "DesignLayers")
 		local moving, target = w.find(layers, w.second), w.find(layers, w.first)
@@ -2532,8 +2500,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("lists library kinds by category, filters them by search and inserts the activated kind", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local panel = w.find(editor.root, "DesignLibrary")
 		local kinds = w.find(panel, "Kinds")
 		local before = #editor.session.document:peek().root.children
@@ -2702,8 +2669,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("commits inspector text, numeric, toggle, segmented and colour controls", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local inspector = w.find(editor.root, "DesignInspector")
 		editBox(w, inspector, "width", "320")
 		expect(editor.session.document:peek().root.props.width.literal):toBe(320)
@@ -2723,8 +2689,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("previews several resize updates and commits width and height as one undo step", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		editor.session.select(w.first)
 		local stage = assert(editor.canvas.current().stage)
 		stage.zoomTo(1)
@@ -2749,8 +2714,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("drags a node on the canvas past its sibling and drops it there as one undo step", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local stage = assert(editor.canvas.current().stage)
 		stage.zoomTo(1)
 		w.settle()
@@ -2778,8 +2742,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("keeps a short press on a node a selection, not a move", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local stage = assert(editor.canvas.current().stage)
 		stage.zoomTo(1)
 		w.settle()
@@ -2795,8 +2758,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("scrubs an inspector number with Shift and commits only when the pointer is released", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		w.settle()
 		local row = w.find(w.find(editor.root, "DesignInspector"), "width")
 		w.fire(w.find(row, "Label"), "InputBegan", w.pointer("MouseButton1", 100, 100))
@@ -2863,8 +2825,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("keeps the cursor anchor during zoom, clamps scale and fits the available stage room", function()
-		local w = Support.world(nil, true)
-		local editor = w.mount()
+		local w, editor = mountWorld(nil, true)
 		w.settle()
 		local stage = assert(editor.canvas.current().stage)
 		local panel = w.find(editor.root, "StagePanel")
@@ -2893,8 +2854,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("renders a 3D scene, raycasts the centre and commits a vector3 inspector edit", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		w.settle()
 		local scene = assert(editor.canvas.current().scene)
 		expect(editor.canvas.current().stage):toBeNil()
@@ -2915,14 +2875,11 @@ describe("host-neutral design editor", function()
 		frame = w.read(scene.nodes[w.first], "CFrame")
 		expect(w.number(w.read(frame, "Position"), "X")):toBeCloseTo(0, 0.001)
 		editor.dispose()
-		expect(w.env.liveObjects()):toBe(w.objectsBefore)
-		expect(w.env.liveConnections()):toBe(w.connectionsBefore)
-		w.close()
+		finish(w, nil, "all")
 	end)
 
 	it("translates through a raycast gizmo, commits once, and orbits without changing the document", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		local scene = assert(editor.canvas.current().scene)
 		for _, selection in { w.first, "n1" } do
 			editor.session.select(selection)
@@ -2959,8 +2916,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("preserves YXZ rotation when the 3D library builds through Host", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		editor.session.select(w.first)
 		editor.session.change("rotation", { literal = { 30, 45, 60 } })
 		w.settle()
@@ -2977,8 +2933,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("builds lights, surface images, material variants and meshes on a 3D part", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		editor.session.select(w.first)
 		sessionLiterals(editor.session, { materialVariant = "Moss", meshId = "test-mesh" })
 		insertOn(editor.session, w.first, "PointLight")
@@ -2997,8 +2952,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("builds every material option on a 3D part", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		editor.session.select(w.first)
 		for _, material in assert(w.library.kinds.Part.fields.material.options) do
 			editor.session.change("material", { literal = material })
@@ -3010,8 +2964,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("applies effect and post-processing fields to native preview nodes", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		for _, row in
 			{
 				{ "Highlight", "fillTransparency", "FillTransparency" },
@@ -3033,8 +2986,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("builds a 3D seat with the part body, a shape and a disabled flag", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		local id = insertOn(editor.session, w.first, "Seat")
 		sessionLiterals(editor.session, {
 			size = { 3, 1, 2 },
@@ -3277,8 +3229,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("builds a surface appearance's colour and alpha mode without a loader", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		local mesh = insertOn(editor.session, w.first, "MeshPart")
 		expect(editor.session.insert "SurfaceAppearance"):toBe(true)
 		sessionLiterals(editor.session, {
@@ -3482,8 +3433,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("tiles and offsets a texture on a 3D part", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		insertOn(editor.session, w.first, "Texture")
 		sessionLiterals(editor.session, { tileU = 27.2, tileV = 13.6, offsetU = 8.5, offsetV = 2 })
 		w.settle()
@@ -3501,8 +3451,7 @@ describe("host-neutral design editor", function()
 	end)
 
 	it("builds physics flags, attributes, attachments, emitters and sounds, and round-trips them", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		editor.session.select(w.first)
 		sessionLiterals(editor.session, {
 			canCollide = false,
@@ -3589,8 +3538,7 @@ describe("design editor selection sets", function()
 	end
 
 	it("toggles stage selections, draws their union and individual outlines, and clears with Escape", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local stage = assert(editor.canvas.current().stage)
 		w.settle()
 		stage.zoomTo(1)
@@ -3620,12 +3568,11 @@ describe("design editor selection sets", function()
 		w.settle()
 		expect(editor.session.selection:peek()):toEqual {}
 		expect(w.read(union, "Visible")):toBe(false)
-		finish(w, editor, true, true)
+		finish(w, editor, "all")
 	end)
 
 	it("ranges siblings in layers and applies mixed shared inspector fields to every selected kind", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local layers = w.find(editor.root, "DesignLayers")
 		w.fire(w.find(layers, w.first), "Activated")
 		w.down[w.values.Enum.KeyCode.LeftShift] = true
@@ -3659,8 +3606,7 @@ describe("design editor selection sets", function()
 	end)
 
 	it("marquees intersecting bounds from empty canvas at multiple zoom levels", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local stage = assert(editor.canvas.current().stage)
 		w.settle()
 		for _, zoom in { 0.5, 1, 2 } do
@@ -3682,8 +3628,7 @@ describe("design editor selection sets", function()
 	end)
 
 	it("drags the selected siblings together in one undoable stage move", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local session = editor.session
 		local third = insertOn(session, "n1", "Text")
 		session.changeMany { width = { literal = 120 }, height = { literal = 36 } }
@@ -3702,8 +3647,7 @@ describe("design editor selection sets", function()
 	end)
 
 	it("wraps and unwraps from shortcuts and the layer context menu with history and source parity", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local session = editor.session
 		session.selectMany { w.first, w.second }
 		local before = session.document:peek()
@@ -3750,8 +3694,7 @@ describe("design editor selection sets", function()
 	end)
 
 	it("hides and locks layer rows while preserving layer selection, history and header round trips", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		w.settle()
 		local session, stage = editor.session, assert(editor.canvas.current().stage)
 		local layers = w.find(editor.root, "DesignLayers")
@@ -3785,8 +3728,7 @@ describe("design editor selection sets", function()
 	end)
 
 	it("runs clipboard, reorder and delete shortcuts on the whole selection", function()
-		local w = Support.world()
-		local editor = w.mount()
+		local w, editor = mountWorld()
 		local session = editor.session
 		local shortcuts = w.find(editor.root, "ComposeDesignShortcuts")
 		session.selectMany { w.first, w.second }
@@ -3810,8 +3752,7 @@ describe("design editor selection sets", function()
 	end)
 
 	it("keeps scene selection offsets through a group gizmo move and respects hidden and locked subtrees", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		local session, scene = editor.session, assert(editor.canvas.current().scene)
 		local second = insertOn(session, "n1", "Part")
 		expect(session.change("position", { literal = { 10, 3, 0 } })):toBe(true)
@@ -3844,12 +3785,11 @@ describe("design editor selection sets", function()
 		w.settle()
 		expect(w.read(w.find(scene.world, "TipX"), "CanQuery")):toBe(false)
 		roundTrip(session.document:peek(), w.library)
-		finish(w, editor, true, true)
+		finish(w, editor, "all")
 	end)
 
 	it("toggles scene picks and marquees projected bounds without adding an edit", function()
-		local w = Support.world "3d"
-		local editor = w.mount()
+		local w, editor = mountWorld "3d"
 		local scene = assert(editor.canvas.current().scene)
 		w.settle()
 		scene.fit()
@@ -3868,7 +3808,7 @@ describe("design editor selection sets", function()
 		w.fire(w.input, "InputEnded", w.pointer("MouseButton1", at.X + size.X - 5, at.Y + size.Y - 5))
 		expect(editor.session.selection:peek()):toEqual { w.first }
 		expect(editor.session.canUndo:peek()):toBe(false)
-		finish(w, editor, true, true)
+		finish(w, editor, "all")
 	end)
 end)
 

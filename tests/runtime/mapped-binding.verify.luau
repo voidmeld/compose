@@ -8,11 +8,7 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("mapped bindings", function()
 	it("retains mapped attribute failure recovery, replacement and borrowed cleanup", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local world, owner = Support.worldWithOwner(own)
 		local source = Compose.cell(1)
 		local replacement = Compose.cell(10)
 		local borrowed = world.host.makeNode "Frame"
@@ -53,11 +49,7 @@ describe("mapped bindings", function()
 
 	it("retires each fast property replaced by a group under guarded and ordinary owners", function(own)
 		for _, guarded in { false, true } do
-			local world = Support.world()
-			local owner = Compose.createOwner(world.runtime.reactor)
-			own(function()
-				Compose.owner.dispose(owner)
-			end)
+			local world, owner = Support.worldWithOwner(own)
 			if guarded then
 				Compose.owner.guardWith(owner, {
 					report = function(failure)
@@ -102,11 +94,7 @@ describe("mapped bindings", function()
 	end)
 
 	it("retires guarded bindings when a property is decorated again", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local world, owner = Support.worldWithOwner(own)
 		local reports = 0
 		Compose.owner.guardWith(owner, {
 			report = function()
@@ -198,11 +186,7 @@ describe("mapped bindings", function()
 	end)
 
 	it("writes the transformed source on mount and on each change", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local world, owner = Support.worldWithOwner(own)
 		local index = Compose.cell(3)
 		local runs = 0
 		local node = Compose.withOwner(owner, function()
@@ -223,11 +207,7 @@ describe("mapped bindings", function()
 	end)
 
 	it("follows a formula source and stops writing after disposal", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local world, owner = Support.worldWithOwner(own)
 		local base = Compose.cell(1)
 		local doubled = Compose.formula(function(use: Compose.Use): number
 			return use(base) * 2
@@ -252,11 +232,7 @@ describe("mapped bindings", function()
 	end)
 
 	it("is an ordinary reactive body wherever a function is accepted", function(own)
-		local world = Support.world()
-		local owner = Compose.createOwner(world.runtime.reactor)
-		own(function()
-			Compose.owner.dispose(owner)
-		end)
+		local world, owner = Support.worldWithOwner(own)
 		local count = Compose.cell(2)
 		local label = Compose.map(count, function(value: number): string
 			return `{value} items`
