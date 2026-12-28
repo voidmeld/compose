@@ -5,11 +5,6 @@ local Support = require "../support"
 local TestScene = require "../../test-scene"
 local Test = require "../harness"
 
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 type Row = { id: number, label: string }
@@ -61,7 +56,7 @@ end
 local function idsUnder(world: Support.World, frame: Compose.Node): { number }
 	local found: { number } = {}
 	for _, child in world.host.childrenOf(frame) do
-		table.insert(found, numberValue(world.host.propertyOf(child, "Order")))
+		table.insert(found, Support.numberValue(world.host.propertyOf(child, "Order")))
 	end
 	return found
 end
@@ -118,21 +113,19 @@ describe("a host that cannot order children", function()
 	end)
 
 	it("still rejects a renderer missing a method that is not optional", function()
-		expect(function()
-			Support.invoke(Compose.createRuntime, {
-				name = "broken",
-				render = {
-					createNode = function()
-						return {}
-					end,
-					setProperty = function() end,
-					clearProperty = function() end,
-					insertChild = function() end,
+		Support.invalidCall("removeChild", Compose.createRuntime, {
+			name = "broken",
+			render = {
+				createNode = function()
+					return {}
+				end,
+				setProperty = function() end,
+				clearProperty = function() end,
+				insertChild = function() end,
 
-					destroyNode = function() end,
-				},
-			})
-		end):toThrow "removeChild"
+				destroyNode = function() end,
+			},
+		})
 	end)
 
 	it("reverses without asking the host to move anything", function()

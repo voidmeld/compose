@@ -32,10 +32,10 @@ local document = {
 	end,
 }
 
-local function findById<T>(items: { T }?, id: string, keyOf: (T) -> string): T?
+local function findById<T>(items: { T & { read id: string } }?, id: string): T?
 	if items then
 		for _, item in items do
-			if keyOf(item) == id then
+			if item.id == id then
 				return item
 			end
 		end
@@ -44,9 +44,7 @@ local function findById<T>(items: { T }?, id: string, keyOf: (T) -> string): T?
 end
 
 local function fieldById(fields: { Types.ItemField }?, id: string): Types.ItemField?
-	return findById(fields, id, function(item: Types.ItemField): string
-		return item.id
-	end)
+	return findById(fields, id)
 end
 
 local function plain(value: Literal, depth: number): boolean
@@ -70,29 +68,21 @@ local function plain(value: Literal, depth: number): boolean
 end
 
 local function inputOf(value: Document, id: string): Types.Input?
-	return findById(value.contract.inputs, id, function(item: Types.Input): string
-		return item.id
-	end)
+	return findById(value.contract.inputs, id)
 end
 document.input = inputOf
 
 local function outputOf(value: Document, id: string): Types.Output?
-	return findById(value.contract.outputs, id, function(item: Types.Output): string
-		return item.id
-	end)
+	return findById(value.contract.outputs, id)
 end
 
 local function stateOf(value: Document, id: string): Types.State?
-	return findById(value.state, id, function(item: Types.State): string
-		return item.id
-	end)
+	return findById(value.state, id)
 end
 document.stateOf = stateOf
 
 local function sequenceOf(value: Document, id: string): Types.Sequence?
-	return findById(value.sequences, id, function(item: Types.Sequence): string
-		return item.id
-	end)
+	return findById(value.sequences, id)
 end
 
 local function present(value: Value): number

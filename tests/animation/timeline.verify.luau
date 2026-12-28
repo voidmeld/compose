@@ -16,6 +16,15 @@ local function step(world: Support.World, seconds: number)
 	world.settle()
 end
 
+local function withTimeline(body: (Support.World) -> ())
+	local world = Support.world()
+	local dispose = world.runtime.mount(function()
+		body(world)
+		return world.create "Frame" {}
+	end, world.root)
+	dispose()
+end
+
 describe("timeline", function()
 	it("advances progress from zero to one over its duration", function()
 		local world = Support.world()
@@ -40,21 +49,17 @@ describe("timeline", function()
 	end)
 
 	it("waits out its delay before any progress", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 0.2, delay = 0.2 }
 			step(world, 0.15)
 			expect(timeline.progress:peek()):toBe(0)
 			step(world, 0.15)
 			expect(timeline.progress:peek() > 0):toBe(true)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("repeats, and alternates when asked", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local normal = world.runtime.timeline { duration = 0.1, repeats = 2 }
 			step(world, 0.15)
 			expect(normal.progress:peek()):toBeCloseTo(0.5, 0.1)
@@ -66,14 +71,11 @@ describe("timeline", function()
 			step(world, 0.1)
 			expect(alternating.completed:peek()):toBe(true)
 			expect(alternating.progress:peek()):toBe(0)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("pauses and resumes without losing its place", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 1 }
 			step(world, 0.3)
 			local held = timeline.progress:peek()
@@ -86,14 +88,11 @@ describe("timeline", function()
 			timeline:play()
 			step(world, 0.2)
 			expect(timeline.progress:peek() > held):toBe(true)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("seeks to an exact time", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 2, autoplay = false }
 			expect(timeline.moving:peek()):toBe(false)
 			timeline:seek(0.5)
@@ -101,20 +100,15 @@ describe("timeline", function()
 			timeline:seek(2)
 			expect(timeline.completed:peek()):toBe(true)
 			expect(timeline.progress:peek()):toBe(1)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("scales time", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local fast = world.runtime.timeline { duration = 1, scale = 2 }
 			step(world, 0.25)
 			expect(fast.progress:peek()):toBeCloseTo(0.5, 0.05)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("costs one frame subscription however many properties read it", function()
@@ -147,8 +141,7 @@ describe("timeline", function()
 	end)
 
 	it("publishes one coherent state per frame", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 0.1 }
 			local seen: { { progress: number, completed: boolean } } = {}
 			world.runtime:watch(function(use: Compose.Use)
@@ -166,14 +159,11 @@ describe("timeline", function()
 					expect(state.completed):toBe(true)
 				end
 			end
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("distinguishes pause, play and restart", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 0.1 }
 			step(world, 0.2)
 			expect(timeline.completed:peek()):toBe(true)
@@ -192,28 +182,22 @@ describe("timeline", function()
 			timeline:pause()
 			expect(timeline.moving:peek()):toBe(false)
 			expect(timeline.progress:peek()):toBe(held)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("un-completes when seeking back from the end", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 1, autoplay = false }
 			timeline:seek(2)
 			expect(timeline.completed:peek()):toBe(true)
 			timeline:seek(0.5)
 			expect(timeline.completed:peek()):toBe(false)
 			expect(timeline.progress:peek()):toBe(0.5)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("seeks before the delay, across runs, and past the end", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 1, delay = 0.5, repeats = 3, autoplay = false }
 			timeline:seek(-1)
 			expect(timeline.progress:peek()):toBe(0)
@@ -224,14 +208,11 @@ describe("timeline", function()
 			timeline:seek(100)
 			expect(timeline.completed:peek()):toBe(true)
 			expect(timeline.progress:peek()):toBe(1)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("ends a fractional run part way through its curve", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local half = world.runtime.timeline { duration = 1, repeats = 1.5, autoplay = false }
 			half:seek(100)
 			expect(half.completed:peek()):toBe(true)
@@ -250,14 +231,11 @@ describe("timeline", function()
 				world.runtime.timeline { duration = 1, repeats = 1.5, direction = "alternate", autoplay = false }
 			reversing:seek(100)
 			expect(reversing.progress:peek()):toBeCloseTo(0.5, 1e-9)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("advances through a hitch rather than clamping or snapping", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 0.1, repeats = 3 }
 			world.host.step(0.25)
 			world.settle()
@@ -268,14 +246,11 @@ describe("timeline", function()
 			world.settle()
 			expect(timeline.completed:peek()):toBe(true)
 			expect(timeline.progress:peek()):toBe(1)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("changes its scale in place, without rebuilding anything", function()
-		local world = Support.world()
-		local dispose = world.runtime.mount(function()
+		withTimeline(function(world)
 			local timeline = world.runtime.timeline { duration = 1 }
 			step(world, 0.1)
 			local slow = timeline.progress:peek()
@@ -283,9 +258,7 @@ describe("timeline", function()
 			timeline:setScale(10)
 			step(world, 0.1)
 			expect(timeline.progress:peek() - slow > 0.5):toBe(true)
-			return world.create "Frame" {}
-		end, world.root)
-		dispose()
+		end)
 	end)
 
 	it("refuses a scale that is not a scale", function()

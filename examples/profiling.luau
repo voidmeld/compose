@@ -1,12 +1,11 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host, profile, elapsed = runtime.constructors, Compose.profile, 0
+	local test, runtime, Host = scene()
+	local profile, elapsed = Compose.profile, 0
 
 	profile.start(function(): number
 		elapsed += 0.000005

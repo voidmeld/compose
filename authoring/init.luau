@@ -63,17 +63,7 @@ return {
 	digest = Digest.digest,
 	coverage = Coverage.coverage,
 	projectTree = ProjectTree.projectTree,
-	placement = {
-		distance = Placement.distance,
-		distanceToPath = Placement.distanceToPath,
-		alongLateral = Placement.alongLateral,
-		nearest = Placement.nearest,
-		ring = Placement.ring,
-		check = Placement.check,
-		spread = Placement.spread,
-		pathPoint = Placement.pathPoint,
-		resolve = Placement.resolve,
-	},
+	placement = table.clone(Placement),
 	bake = {
 		attributePlan = Bake.attributePlan,
 		layoutSheet = LayoutSheet.layoutSheet,

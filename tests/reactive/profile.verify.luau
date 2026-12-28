@@ -7,11 +7,6 @@ local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 local Profile = Compose.profile
 
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
 local function ticking(step: number)
 	local at = 0
 	return function(): number
@@ -351,7 +346,7 @@ describe("profiler failure", function()
 		local seen = 0
 		local owner = Compose.createOwner(Compose.reactor.create())
 		Compose.owner.watch(owner, function(use)
-			seen = numberValue(use(value))
+			seen = Support.numberValue(use(value))
 		end)
 		value:set(7)
 		expect(seen):toBe(7)

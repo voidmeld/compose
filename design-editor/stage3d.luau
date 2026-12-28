@@ -1,5 +1,6 @@
 --!strict
 
+local blocked = require "./blocked"
 local UI = require "./ui"
 local Math = require "./math"
 local Compose = require "../src/core"
@@ -179,21 +180,6 @@ return function(ui: UI.UI)
 		end
 		ui.set(viewport, "Parent", parent)
 		local nodes: { [string]: Compose.Node } = {}
-		local function blocked(id: string): boolean
-			local rootNode = session.document:peek().root
-			local node, parentNode = Design.document.find(rootNode, id)
-			while node do
-				if node.locked or node.hidden then
-					return true
-				end
-				node = parentNode
-				if node then
-					local _, ancestor = Design.document.find(rootNode, node.id)
-					parentNode = ancestor
-				end
-			end
-			return false
-		end
 		local runtime = ui.runtime
 		local stopDesign: (() -> ())? = nil
 		local players: { [string]: Design.Player } = {}
@@ -322,7 +308,12 @@ return function(ui: UI.UI)
 				and session.library.kinds[node.kind].fields.position ~= nil
 				and (position == nil or position.literal ~= nil)
 			for part, direction in handles do
-				if not movable or instance == nil or ui.get(instance, "Parent") == nil or (id and blocked(id)) then
+				if
+					not movable
+					or instance == nil
+					or ui.get(instance, "Parent") == nil
+					or (id and blocked(session, id))
+				then
 					set(part, { Transparency = 1, CanQuery = false })
 				else
 					local origin = ui.xyz(ui.call(instance, "GetPivot"), "Position")
@@ -347,10 +338,10 @@ return function(ui: UI.UI)
 			local list: { unknown } = if target then {} else { guides, gizmo }
 			for id, instance in nodes do
 				if target then
-					if ui.isA(instance, "BasePart") and not blocked(id) then
+					if ui.isA(instance, "BasePart") and not blocked(session, id) then
 						list[#list + 1] = instance
 					end
-				elseif blocked(id) then
+				elseif blocked(session, id) then
 					list[#list + 1] = instance
 				end
 			end
@@ -617,7 +608,7 @@ return function(ui: UI.UI)
 						then handles[ui.node(ui.get(hit, "Instance"))]
 						else nil
 					local selected = nodes[session.selected:peek()]
-					if axis and selected and not blocked(session.selected:peek()) then
+					if axis and selected and not blocked(session, session.selected:peek()) then
 						local origins: { [string]: UI.Vector } = {}
 						local ids: { string } = {}
 						local docRoot = session.document:peek().root
@@ -631,7 +622,7 @@ return function(ui: UI.UI)
 							if
 								node
 								and nodes[id]
-								and not blocked(id)
+								and not blocked(session, id)
 								and not covered
 								and session.library.kinds[node.kind].fields.position
 								and (node.props.position == nil or node.props.position.literal ~= nil)
@@ -738,7 +729,7 @@ return function(ui: UI.UI)
 						local left, right = math.min(point.X, active.from.X), math.max(point.X, active.from.X)
 						local top, bottom = math.min(point.Y, active.from.Y), math.max(point.Y, active.from.Y)
 						for id, instance in nodes do
-							if id ~= session.document:peek().root.id and not blocked(id) then
+							if id ~= session.document:peek().root.id and not blocked(session, id) then
 								local bounds = projectedBounds(instance)
 								if
 									bounds

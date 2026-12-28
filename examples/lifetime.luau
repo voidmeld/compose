@@ -1,12 +1,11 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host, inspect = runtime.constructors, Compose.inspect
+	local test, runtime, Host = scene()
+	local inspect = Compose.inspect
 	local session, health, opened = Compose.createOwner(), Compose.cell(100), 0
 
 	inspect.start()

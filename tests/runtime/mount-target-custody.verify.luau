@@ -64,13 +64,9 @@ describe("the custody of a mount target", function()
 			local dispose = world.runtime.mount(function()
 				local frame = world.create "Frame" {}
 				container = frame
-				Compose.cleanup(function()
-					table.insert(order, "target-scope")
-				end)
+				Support.recordCleanup(order, "target-scope")
 				world.runtime.mount(function()
-					Compose.cleanup(function()
-						table.insert(order, "mounted-into-target")
-					end)
+					Support.recordCleanup(order, "mounted-into-target")
 					return world.create "Text" {}
 				end, frame)
 				return frame
@@ -174,9 +170,7 @@ describe("the custody of a mount target", function()
 			local world = Support.world()
 			local order: { string } = {}
 			local container, owner = Support.owned(function()
-				Compose.cleanup(function()
-					table.insert(order, "target-scope")
-				end)
+				Support.recordCleanup(order, "target-scope")
 				return world.create "Frame" { Name = "Container" }
 			end)
 			world.runtime.mount(function()
@@ -281,9 +275,7 @@ describe("the custody of a mount target", function()
 			}
 			expect(world.host.childrenOf(container)):toEqual {}
 			world.runtime.mount(function()
-				Compose.cleanup(function()
-					table.insert(order, "retry")
-				end)
+				Support.recordCleanup(order, "retry")
 				return world.create "Text" { Text = "second" }
 			end, container)
 			Compose.owner.dispose(owner)
@@ -295,11 +287,9 @@ describe("the custody of a mount target", function()
 	describe("refusals", function()
 		it("still refuses a target that is not a node at all", function()
 			local world = Support.world()
-			expect(function()
-				Support.invoke(world.runtime.mount, function()
-					return world.create "Text" {}
-				end, 7)
-			end):toThrow "mount/target-not-a-node"
+			Support.invalidCall("mount/target-not-a-node", world.runtime.mount, function()
+				return world.create "Text" {}
+			end, 7)
 		end)
 	end)
 

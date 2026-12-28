@@ -6,6 +6,15 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
+local function reject(world: Support.World, message: string, directive: unknown, ...: unknown)
+	local args = table.pack(...)
+	expect(function()
+		world.runtime.mount(function()
+			return world.create "Frame" { Support.invoke(directive, table.unpack(args, 1, args.n)) }
+		end, world.root)
+	end):toThrow(message)
+end
+
 describe("structural arguments", function()
 	it("takes a cell directly, not only a body", function()
 		local world = Support.world()
@@ -32,81 +41,45 @@ describe("structural arguments", function()
 
 	it("names a source it cannot read", function()
 		local world = Support.world()
-		expect(function()
-			world.runtime.mount(function()
-				return (world.create "Frame") {
-					Support.invoke(Compose.keyed, {
-						from = 3,
-						render = function() end,
-					}),
-				}
-			end, world.root)
-		end):toThrow "structure/source-not-readable"
+		reject(world, "structure/source-not-readable", Compose.keyed, {
+			from = 3,
+			render = function() end,
+		})
 	end)
 
 	it("names a render it cannot call", function()
 		local world = Support.world()
-		expect(function()
-			world.runtime.mount(function()
-				return (world.create "Frame") {
-					Support.invoke(Compose.keyed, {
-						from = Compose.cell {},
-						render = "not a function",
-					}),
-				}
-			end, world.root)
-		end):toThrow "structure/builder-not-a-function"
+		reject(world, "structure/builder-not-a-function", Compose.keyed, {
+			from = Compose.cell {},
+			render = "not a function",
+		})
 	end)
 
 	it("names the positional call it no longer takes", function()
 		local world = Support.world()
 		local rows = Compose.cell {}
-		expect(function()
-			world.runtime.mount(function()
-				return (world.create "Frame") {
-					Support.invoke(Compose.keyed, rows, function() end),
-				}
-			end, world.root)
-		end):toThrow "structure/options-not-a-table"
+		reject(world, "structure/options-not-a-table", Compose.keyed, rows, function() end)
 	end)
 
 	it("names an option it does not have", function()
 		local world = Support.world()
-		expect(function()
-			world.runtime.mount(function()
-				return (world.create "Frame") {
-					Support.invoke(Compose.keyed, {
-						from = Compose.cell {},
-						render = function() end,
-						keyOf = function() end,
-					}),
-				}
-			end, world.root)
-		end):toThrow "structure/unknown-option"
+		reject(world, "structure/unknown-option", Compose.keyed, {
+			from = Compose.cell {},
+			render = function() end,
+			keyOf = function() end,
+		})
 	end)
 
 	it("names a condition it cannot read", function()
 		local world = Support.world()
-		expect(function()
-			world.runtime.mount(function()
-				return (world.create "Frame") {
-					Support.invoke(Compose.show, 3, function()
-						return world.create "Frame" {}
-					end),
-				}
-			end, world.root)
-		end):toThrow "structure/source-not-readable"
+		reject(world, "structure/source-not-readable", Compose.show, 3, function()
+			return world.create "Frame" {}
+		end)
 	end)
 
 	it("names a builder that is not a function, rather than failing inside debug.info", function()
 		local world = Support.world()
-		expect(function()
-			world.runtime.mount(function()
-				return (world.create "Frame") {
-					Support.invoke(Compose.show, Compose.cell(true), {}),
-				}
-			end, world.root)
-		end):toThrow "structure/builder-not-a-function"
+		reject(world, "structure/builder-not-a-function", Compose.show, Compose.cell(true), {})
 	end)
 
 	it("takes a cell as a condition", function()

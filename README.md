@@ -2,19 +2,9 @@
 
 A reactive UI and scene library for Roblox, written in strict Luau.
 
-Compose lets you describe a screen or a 3D scene as plain functions. You put your game's
-state in cells, bind instance properties to that state, and Compose updates only the
-properties and children that depend on what changed. Nothing is rebuilt on every frame,
-and nothing is diffed. When a component's owner ends, every instance, connection and
-subscription it created is released, newest first. The same code runs in Roblox Studio and
-in a plain Lute process with a test host, so components can be tested without the engine.
+Describe a UI or 3D scene with functions. Bind properties and children to cells and Compose updates only their dependents, without tree diffing or per-frame rebuilds. Each owner releases its instances, connections and subscriptions newest first.
 
-Compose is not a control library and not a framework. It has no buttons, themes or
-navigation, no networking, storage or server logic, and it does not own your game loop.
-A control library or a game builds those on top; your game supplies the rules and the
-data.
-
-First, build one component with the [quickstart](docs/quickstart.md).
+Start with the [quickstart](docs/quickstart.md). Components run in Roblox Studio and in plain Lute with a test host. Your application supplies controls, themes, navigation, rules, data, networking, storage, assets and the game loop.
 
 ## What is inside
 
@@ -33,20 +23,15 @@ First, build one component with the [quickstart](docs/quickstart.md).
 
 ## Example
 
-A label that follows a counter, mounted on the test host so it needs no engine:
+The [runnable counter](examples/quickstart.luau) mounts a panel on the test host. Its label tracks the count through `use`.
 
 ```luau
 local Compose = require "@compose/src/core"
-local TestScene = require "@compose/test-scene"
-
-local test = TestScene.create()
+local test = require("@compose/test-scene").create()
 local runtime = Compose.createRuntime(test.adapter)
-local Host = runtime.constructors
-
 local count = Compose.cell(0)
-
 local dispose, root = runtime.mount(function()
-	return Host.Panel {
+	return runtime.constructors.Panel {
 		Title = "Clicks",
 		Label = function(use): string
 			return ("clicked %d times"):format(use(count))
@@ -60,10 +45,7 @@ assert(test.propertyOf(root, "Label") == "clicked 3 times")
 dispose()
 ```
 
-`use(count)` records that the label depends on the cell. Setting the cell updates that one
-property. `dispose()` releases the panel, the binding and anything else the component
-owned. On Roblox, `Host.Frame`, `Host.TextLabel` and every other class work the same way
-with real instances. [examples](examples/README.md) has complete programs.
+Only the label changes. Disposing releases the panel, binding and other owned resources. On Roblox, the same constructors create real instances. See [examples](examples/README.md).
 
 ## How it fits together
 
@@ -77,9 +59,7 @@ with real instances. [examples](examples/README.md) has complete programs.
 | [`authoring`](authoring) | Content checks and file generation at build time. |
 | [`checks`](checks) | The optional consumer lint rule for Lute. Outside `src`, so a place never ships it. |
 
-Core talks to a host through the [host protocol](docs/host-protocol.md); the Roblox host
-is one implementation and the test host is another. Your application supplies its rules,
-networking, storage and assets.
+The Roblox and test hosts implement the same [host protocol](docs/host-protocol.md).
 
 ## Install
 

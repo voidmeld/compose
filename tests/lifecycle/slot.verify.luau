@@ -4,11 +4,6 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local function fixture(): (Compose.Slot, Compose.Owner)
@@ -101,12 +96,12 @@ describe("replacement slot", function()
 			end)
 		end)
 		expect(slot.release "other"):toBe(false)
-		expect((required(callback))()):toBeNil()
+		expect((Support.required(callback))()):toBeNil()
 		expect(slot.current()):toBeNil()
 		expect(released):toBe(1)
 		expect(slot.release "a"):toBe(false)
 		slot.bind("b", function() end);
-		(required(callback))()
+		(Support.required(callback))()
 		expect(slot.current()):toBe "b"
 		Compose.owner.dispose(owner)
 	end)
@@ -211,9 +206,7 @@ describe("replacement slot", function()
 		expect(function()
 			Compose.createSlot()
 		end):toThrow "slot/no-active-owner"
-		expect(function()
-			Support.invoke(Compose.createSlot, {})
-		end):toThrow "slot/invalid-owner"
+		Support.invalidCall("slot/invalid-owner", Compose.createSlot, {})
 	end)
 
 	it("refuses a nil key and a missing attach function", function()
@@ -221,9 +214,7 @@ describe("replacement slot", function()
 		expect(function()
 			slot.bind(nil, function() end)
 		end):toThrow "slot/invalid-key"
-		expect(function()
-			Support.invoke(slot.bind, "a", nil)
-		end):toThrow "slot/invalid-attach"
+		Support.invalidCall("slot/invalid-attach", slot.bind, "a", nil)
 		Compose.owner.dispose(owner)
 	end)
 end)

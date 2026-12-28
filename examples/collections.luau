@@ -1,13 +1,12 @@
 --!strict
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 type Message = { id: number, body: string }
 type Entity = { id: number, x: number, y: number, z: number }
 
 local function log(): (number, number)
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host, ROW = runtime.constructors, 20
+	local test, runtime, Host = scene()
+	local ROW = 20
 	local messages: { Message } = {}
 	for i = 1, 10000 do
 		messages[i] = { id = i, body = "message " .. i }
@@ -75,9 +74,7 @@ local function log(): (number, number)
 end
 
 local function field(): (number, number)
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
+	local test, runtime, Host = scene()
 	local records: { Entity } = {}
 	for i = 1, 4000 do
 		records[i] = { id = i, x = (i - 1) * 10, y = 0, z = 0 }

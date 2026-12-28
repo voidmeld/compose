@@ -50,6 +50,13 @@ local function need<R...>(
 	return raise(code, summary, { key = key, index = index, expected = expected, actual = actual })
 end
 
+local function reporter(prefix: string)
+	local namespace = prefix .. "/"
+	return function(code: string, summary: string, fields: Fields): never
+		return raise(namespace .. code, summary, fields)
+	end
+end
+
 local function describe(value: unknown): string
 	if type(value) == "string" then
 		return string.format("%q", value)
@@ -159,6 +166,7 @@ local function copyRojoValue(value: RojoValue): RojoValue
 end
 
 return {
+	reporter = reporter,
 	raise = raise,
 	need = need,
 	format = format,

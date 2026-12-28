@@ -2,25 +2,13 @@
 
 local Compose = require "../../src/core"
 local Support = require "../support"
+local Budget = require "./budget"
 local Test = require "../harness"
-
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
 
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 
-type Item = { id: number, priority: number }
+type Item = Budget.Item
 local world: Support.World
-
-local function ids(root: Compose.Node): { number }
-	local result: { number } = {}
-	for _, node in world.host.childrenOf(root) do
-		result[#result + 1] = numberValue(world.host.propertyOf(node, "Id"))
-	end
-	return result
-end
 
 describe("MountBudget", function()
 	beforeEach(function()
@@ -28,32 +16,9 @@ describe("MountBudget", function()
 	end)
 
 	it("admits priority work over frames and stops pumping when drained", function()
-		local items = Compose.cell((function(value: { Item }): { Item }
-			return value
-		end) {})
+		local items = Compose.cell<<{ Item }>> {}
 		local status: Compose.Value<Compose.MountBudgetStatus> = Compose.cell { total = 0, mounted = 0, pending = 0 }
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Root" {
-				Compose.MountBudget {
-					from = items,
-					key = function(item: Item)
-						return item.id
-					end,
-					priority = function(item: Item)
-						return item.priority
-					end,
-					mountsPerFrame = 2,
-					status = status,
-					render = function(value: Compose.ReadOnlyValue<Item>)
-						return world.create "Item" {
-							Id = function(use)
-								return use(value).id
-							end,
-						}
-					end,
-				},
-			}
-		end, world.root)
+		local dispose, root = Budget.mount(world, items, 2, status, true)
 		items:set {
 			{ id = 1, priority = 1 },
 			{ id = 2, priority = 10 },
@@ -62,48 +27,24 @@ describe("MountBudget", function()
 		}
 		world.settle()
 		expect(#world.host.childrenOf(root)):toBe(2)
-		expect(ids(root)):toEqual { 2, 3 }
+		expect(Budget.ids(world, root)):toEqual { 2, 3 }
 		expect(status:peek().pending):toBe(2)
-		world.host.step(1 / 60)
-		world.settle()
+		Support.stepFrames(world)
 		expect(#world.host.childrenOf(root)):toBe(4)
 		expect(world.host.counts().frameListeners):toBe(0)
 		dispose()
 	end)
 
 	it("budgets a full replacement instead of mounting it in one spike", function()
-		local items = Compose.cell((function(value: { Item }): { Item }
-			return value
-		end) {})
+		local items = Compose.cell<<{ Item }>> {}
 		local initial: { Item } = {}
 		for index = 1, 10 do
 			initial[index] = { id = index, priority = 0 }
 		end
 		items:set(initial)
 		local status: Compose.Value<Compose.MountBudgetStatus> = Compose.cell { total = 0, mounted = 0, pending = 0 }
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Root" {
-				Compose.MountBudget {
-					from = items,
-					key = function(item: Item)
-						return item.id
-					end,
-					mountsPerFrame = 2,
-					status = status,
-					render = function(value: Compose.ReadOnlyValue<Item>)
-						return world.create "Item" {
-							Id = function(use)
-								return use(value).id
-							end,
-						}
-					end,
-				},
-			}
-		end, world.root)
-		for _ = 1, 5 do
-			world.host.step(1 / 60)
-			world.settle()
-		end
+		local dispose, root = Budget.mount(world, items, 2, status, false)
+		Support.stepFrames(world, 5)
 		local replacement: { Item } = {}
 		for index = 1, 10 do
 			replacement[index] = { id = 100 + index, priority = 0 }
@@ -144,9 +85,7 @@ describe("MountBudget", function()
 			world.runtime.mount(function()
 				return world.create "Root" {
 					Compose.MountBudget {
-						from = Compose.cell((function(value: { Item }): { Item }
-							return value
-						end) { { id = 1, priority = 0 }, { id = 2, priority = 0 } }),
+						from = Compose.cell<<{ Item }>> { { id = 1, priority = 0 }, { id = 2, priority = 0 } },
 						key = function(item: Item)
 							return item.id
 						end,

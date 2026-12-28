@@ -181,9 +181,7 @@ describe("runtime.onFrame", function()
 			local owner = Compose.createOwner()
 			Compose.withOwner(owner, function()
 				for _, options in { "PreRender", { phase = 3 }, { phase = "render", priority = "high" } } do
-					expect(function()
-						Support.invoke(world.runtime.onFrame, function() end, options)
-					end):toThrow "frames/bad-options"
+					Support.invalidCall("frames/bad-options", world.runtime.onFrame, function() end, options)
 				end
 			end)
 			Compose.owner.dispose(owner)

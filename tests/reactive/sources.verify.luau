@@ -4,11 +4,6 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local function domain()
@@ -64,9 +59,7 @@ describe("Compose.sample", function()
 
 	it("refuses a value that is neither a node nor a body", function()
 		local sample = Compose.sample
-		expect(function()
-			Support.invoke(sample, { width = 1 })
-		end):toThrow "Compose.sample"
+		Support.invalidCall("Compose.sample", sample, { width = 1 })
 	end)
 
 	it("names itself when a body reads something that is not a node", function()
@@ -79,7 +72,7 @@ describe("Compose.sample", function()
 		expect(ok):toBe(false)
 		local parsed = Compose.parseDiagnostic(tostring(err))
 		expect(parsed ~= nil):toBe(true)
-		expect((required(parsed)).code):toBe "reactive/not-a-node"
+		expect((Support.required(parsed)).code):toBe "reactive/not-a-node"
 		expect(string.find(tostring(err), "Compose.sample", 1, true) ~= nil):toBe(true)
 	end)
 end)
@@ -99,7 +92,7 @@ describe("use", function()
 		expect(ok):toBe(false)
 		local parsed = Compose.parseDiagnostic(tostring(err))
 		expect(parsed ~= nil):toBe(true)
-		local diagnostic = required(parsed)
+		local diagnostic = Support.required(parsed)
 		expect(diagnostic.code):toBe "reactive/not-a-node"
 		expect(string.find(diagnostic.summary, "use ", 1, true) == 1):toBe(true)
 		expect(string.find(diagnostic.summary, "function", 1, true) ~= nil):toBe(true)

@@ -3,7 +3,7 @@
 local Cards = require "./cards"
 local Compose = require "../src/core"
 local Design = require "../src/design"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 local function stall(cards: Design.Library): Design.Document
 	local doc = Design.document
@@ -28,8 +28,7 @@ local function stall(cards: Design.Library): Design.Document
 end
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
+	local test, runtime = scene()
 	local cards = Cards.library(runtime)
 	local base = stall(cards)
 	local bakery = Design.variants.parse [[

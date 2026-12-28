@@ -192,18 +192,7 @@ export type Node = {
 	name: string,
 	props: { [string]: Value },
 	children: { Node },
-	bind: Bind?,
-	nameField: string?,
-	nameInput: string?,
-	when: string?,
-	whenIs: { string }?,
-	tags: { string }?,
-	hidden: boolean?,
-	locked: boolean?,
-	rowVariant: RowVariant?,
-	tagBinding: Value?,
-	slot: string?,
-}
+} & VariantFields
 
 export type VariantCase = { value: string, kind: string, props: { [string]: Value }, children: { Node } }
 export type RowVariant = { item: string, cases: { VariantCase } }

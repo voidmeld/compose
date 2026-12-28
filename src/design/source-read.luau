@@ -1,5 +1,6 @@
 --!strict
 
+local Tree = require "./tree"
 local Types = require "./types"
 local Datatype = require "./datatype"
 local Document = require "./document"
@@ -73,13 +74,6 @@ local function unquote(text: string): string
 			return if escaped == "n" then "\n" elseif escaped == "t" then "\t" else escaped
 		end)
 	)
-end
-
-local function caseNode(base: Node, props: { [string]: Value }, children: { Node }): Node
-	local wrapper = table.clone(base)
-	wrapper.rowVariant = nil
-	wrapper.props, wrapper.children = props, children
-	return wrapper
 end
 
 function source.importGroup(line: string): ImportGroup?
@@ -627,7 +621,7 @@ local function editorNodes(node: Node, path: string, visit: (Node, string) -> ()
 	end
 	if node.rowVariant then
 		for _, case in node.rowVariant.cases do
-			editorNodes(caseNode(node, case.props, case.children), `{path}/variant/{case.value}`, visit)
+			editorNodes(Tree.caseNode(node, nil, case.props, case.children), `{path}/variant/{case.value}`, visit)
 		end
 	end
 end
@@ -717,6 +711,16 @@ function source.parse(code: string, library: Library): Types.Document
 		return parameter
 	end
 	local currentRow = "current"
+	local function beginRow(): string
+		local outerRow = currentRow
+		if peek() ~= ")" then
+			currentRow = rowParameter()
+			annotation ")"
+		end
+		take ")"
+		annotation "return"
+		return outerRow
+	end
 	local function takeRowPeek()
 		seq(currentRow, ":", "peek", "(", ")", ".")
 	end
@@ -811,13 +815,7 @@ function source.parse(code: string, library: Library): Types.Document
 			seq("function", "(")
 			assert(peek() ~= "use", layoutMessage)
 			if (tokens[at] and tokens[at].kind == "name") or peek() == ")" then
-				local outerRow = currentRow
-				if peek() ~= ")" then
-					currentRow = rowParameter()
-					annotation ")"
-				end
-				take ")"
-				annotation "return"
+				local outerRow = beginRow()
 				take "return"
 				local cell = node()
 				take "end"
@@ -1050,13 +1048,7 @@ function source.parse(code: string, library: Library): Types.Document
 				seq(")", "end", "end")
 				return { output = id, arguments = arguments }, nil
 			elseif (tokens[at] and tokens[at].kind == "name") or peek() == ")" then
-				local outerRow = currentRow
-				if peek() ~= ")" then
-					currentRow = rowParameter()
-					annotation ")"
-				end
-				take ")"
-				annotation "return"
+				local outerRow = beginRow()
 				rowAlias()
 				if peek() == "if" then
 					local child = rowBody()
@@ -1604,13 +1596,13 @@ function source.parse(code: string, library: Library): Types.Document
 		end
 		if current.rowVariant then
 			for _, case in current.rowVariant.cases do
-				remap(caseNode(current, case.props, case.children))
+				remap(Tree.caseNode(current, nil, case.props, case.children))
 			end
 		end
 	end
 	remap(root)
 	if alternative then
-		remap(caseNode(alternative, alternative.props, if sharedContent then {} else alternative.children))
+		remap(Tree.caseNode(alternative, nil, alternative.props, if sharedContent then {} else alternative.children))
 	end
 	do
 		local ids: { [string]: string } = {}
@@ -1671,13 +1663,13 @@ function source.parse(code: string, library: Library): Types.Document
 			end
 			if current.rowVariant then
 				for _, case in current.rowVariant.cases do
-					bindings(caseNode(current, case.props, case.children))
+					bindings(Tree.caseNode(current, nil, case.props, case.children))
 				end
 			end
 		end
 		bindings(root)
 		if variant then
-			bindings(caseNode(root, variant.props, variant.children or {}))
+			bindings(Tree.caseNode(root, nil, variant.props, variant.children or {}))
 		end
 	end
 	local editor = header.editor
@@ -1698,7 +1690,7 @@ function source.parse(code: string, library: Library): Types.Document
 		end
 		editorNodes(root, "root", restore)
 		if variant and variant.children then
-			editorNodes(caseNode(root, variant.props, variant.children), "alternative", restore)
+			editorNodes(Tree.caseNode(root, nil, variant.props, variant.children), "alternative", restore)
 		end
 	end
 	return Document.validate({

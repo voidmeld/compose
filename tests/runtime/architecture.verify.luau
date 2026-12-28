@@ -4,11 +4,6 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("component architecture", function()
@@ -108,7 +103,7 @@ describe("component architecture", function()
 		expect(nested ~= nil):toBe(true)
 		dispose()
 		expect(world.host.liveNodes() < before):toBe(true);
-		(required(nested))()
+		(Support.required(nested))()
 		expect(world.host.liveNodes()):toBe(1)
 	end)
 

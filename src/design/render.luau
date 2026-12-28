@@ -1,6 +1,7 @@
 --!strict
 
 local Core = require "../core"
+local Tree = require "./tree"
 local Types = require "./types"
 local Document = require "./document"
 local Datatype = require "./datatype"
@@ -37,16 +38,6 @@ local function readCell<T>(cell: ReadOnlyValue<T>, use: Use?): T
 	return if use then use(cell) else cell:peek()
 end
 
-local function cellsIn(props: { [string]: Types.Value }): { [string]: true }
-	local found: { [string]: true } = {}
-	for _, property in props do
-		if property.literal ~= nil then
-			Document.cellsOf(property.literal, found)
-		end
-	end
-	return found
-end
-
 local render: (Types.Document, Types.Library, Context?) -> unknown
 render = function(value: Types.Document, library: Types.Library, context: Context?): unknown
 	local supplied: { [string]: Literal } = if context and context.inputs then context.inputs else {}
@@ -67,15 +58,12 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		value = table.clone(value)
 		value.root = table.clone(value.root)
 		if variant.children == nil then
-			local own = cellsIn(if chosen then variant.props else value.root.props)
-			local other = cellsIn(if chosen then value.root.props else variant.props)
-			local children: { Types.Node } = {}
-			for _, child in value.root.children do
-				if own[child.id] or not other[child.id] then
-					children[#children + 1] = child
-				end
-			end
-			value.root.children = children
+			local primary, alternate = Tree.cellsIn(value.root.props), Tree.cellsIn(variant.props)
+			value.root.children = Tree.content(
+				value.root.children,
+				if chosen then alternate else primary,
+				if chosen then primary else alternate
+			)
 		end
 		if chosen then
 			value.root.kind, value.root.props, value.root.children =
@@ -168,29 +156,7 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 			references[id] = Core.cell<<unknown>>(nil)
 		end
 	end
-	local function collect(node: Types.Node)
-		names[node.id] = node.name
-		for _, property in node.props do
-			if property.node ~= nil then
-				ensureRef(property.node)
-			end
-			for _, candidate in property.nodes or {} do
-				ensureRef(candidate)
-			end
-		end
-		for _, child in node.children do
-			collect(child)
-		end
-		if node.rowVariant then
-			for _, case in node.rowVariant.cases do
-				local wrapper = table.clone(node)
-				wrapper.rowVariant = nil
-				wrapper.props, wrapper.children = case.props, case.children
-				collect(wrapper)
-			end
-		end
-	end
-	collect(value.root)
+	Tree.references(value.root, ensureRef, names)
 	local function carriesOutput(current: Literal): boolean
 		if type(current) ~= "table" then
 			return false

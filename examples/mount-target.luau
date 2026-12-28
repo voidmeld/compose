@@ -1,12 +1,10 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
+	local test, runtime, Host = scene()
 	local clonedRig, caption, container: Compose.Node? = test.makeNode "Rig", Compose.cell "idle", nil
 
 	local dispose = runtime.mount(function()

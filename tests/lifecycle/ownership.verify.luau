@@ -4,11 +4,6 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local function expectClean(world: Support.World)
@@ -642,13 +637,13 @@ describe("ownership", function()
 				expect(world.host.counts().insertChild):toBe(1)
 				return frame
 			end, world.root)
-			expect(world.host.parentOf(required(inner))):toBe(required(holder))
+			expect(world.host.parentOf(Support.required(inner))):toBe(Support.required(holder))
 			world.host.resetCounts()
-			required(stopInner)()
-			required(stopInner)()
+			Support.required(stopInner)()
+			Support.required(stopInner)()
 			expect(world.host.counts().removeChild):toBe(1)
-			expect(world.host.isAlive(required(inner))):toBe(false)
-			expect(world.host.isAlive(required(holder))):toBe(true)
+			expect(world.host.isAlive(Support.required(inner))):toBe(false)
+			expect(world.host.isAlive(Support.required(holder))):toBe(true)
 			dispose()
 			expectClean(world)
 		end)
@@ -665,11 +660,9 @@ describe("ownership", function()
 					return world.create "Row" {}, world.create "Row" {}
 				end, frame)
 				expect(#world.host.childrenOf(frame)):toBe(2)
-				expect(function()
-					Support.invoke(world.runtime.mount, function()
-						return 5
-					end, frame)
-				end):toThrow "mount/not-a-node"
+				Support.invalidCall("mount/not-a-node", world.runtime.mount, function()
+					return 5
+				end, frame)
 				expect(#world.host.childrenOf(frame)):toBe(2)
 				return frame
 			end, world.root)
@@ -835,7 +828,7 @@ describe("ownership", function()
 						end
 						return count
 					end
-					local baseline = required(Compose.inspect.owner(owner))
+					local baseline = Support.required(Compose.inspect.owner(owner))
 					for cycle = 1, 2 do
 						signal(function()
 							open:set(true)
@@ -866,14 +859,14 @@ describe("ownership", function()
 						expect(world.host.childrenOf(layer)):toEqual {}
 						expect(world.host.liveSubscriptions()):toBe(0)
 						expect(allocated):toBe(released)
-						local closed = required(Compose.inspect.owner(owner))
+						local closed = Support.required(Compose.inspect.owner(owner))
 						expect(closed.totalHolding):toBe(baseline.totalHolding)
 						expect(liveScopes(closed)):toBe(liveScopes(baseline))
 					end
 					Compose.owner.dispose(owner)
 					Compose.owner.dispose(older)
 					Compose.owner.dispose(newer)
-					local disposed = required(Compose.inspect.owner(owner))
+					local disposed = Support.required(Compose.inspect.owner(owner))
 					expect(disposed.totalHolding):toBe(0)
 					expect(liveScopes(disposed)):toBe(0)
 					expect(Compose.inspect.snapshot().outstandingMounts):toBe(0)
@@ -1022,7 +1015,7 @@ describe("ownership", function()
 			pulse:set(1)
 			Compose.owner.dispose(owner)
 			local before = { world.host.isAlive(assert(node)), world.host.liveSubscriptions(), releases }
-			local release = required(dispose)
+			local release = Support.required(dispose)
 			release()
 			release()
 			expect(before):toEqual { true, 1, 0 }
@@ -1138,7 +1131,7 @@ describe("ownership", function()
 			expect(world.host.isAlive(assert(lateNode))):toBe(true)
 			expect(world.host.liveSubscriptions()):toBe(1)
 
-			local releaseFirst = required(firstDispose)
+			local releaseFirst = Support.required(firstDispose)
 			releaseFirst()
 			expect(world.host.isAlive(assert(lateNode))):toBe(false)
 			expectClean(world)

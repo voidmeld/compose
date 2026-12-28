@@ -1,5 +1,6 @@
 --!strict
 
+local blocked = require "./blocked"
 local UI = require "./ui"
 local Math = require "./math"
 local Compose = require "../src/core"
@@ -136,21 +137,6 @@ return function(ui: UI.UI)
 		ui.set(holder, "Parent", parent)
 		local nodes: { [string]: Compose.Node } = {}
 		local UserInputService = ui.service "UserInputService"
-		local function blocked(id: string): boolean
-			local rootNode = session.document:peek().root
-			local node, parentNode = Design.document.find(rootNode, id)
-			while node do
-				if node.locked or node.hidden then
-					return true
-				end
-				node = parentNode
-				if node then
-					local _, ancestor = Design.document.find(rootNode, node.id)
-					parentNode = ancestor
-				end
-			end
-			return false
-		end
 		type Resize = { corner: UI.Point, from: UI.Point, size: UI.Point, instance: Compose.Node, result: UI.Point? }
 		type Grip = { frame: Compose.Node, corner: UI.Point }
 		type Drop = { destination: string, before: number, edge: UI.Point, along: UI.Point }
@@ -226,7 +212,11 @@ return function(ui: UI.UI)
 				local left, top = math.min(active.from.X, active.to.X), math.min(active.from.Y, active.to.Y)
 				local right, bottom = math.max(active.from.X, active.to.X), math.max(active.from.Y, active.to.Y)
 				for id, instance in nodes do
-					if id ~= session.document:peek().root.id and not blocked(id) and ui.get(instance, "Parent") then
+					if
+						id ~= session.document:peek().root.id
+						and not blocked(session, id)
+						and ui.get(instance, "Parent")
+					then
 						local at, extent = ui.xy(instance, "AbsolutePosition"), ui.xy(instance, "AbsoluteSize")
 						local x1: number, y1: number = math.max(at.X, left), math.max(at.Y, top)
 						local x2: number, y2: number =
@@ -277,7 +267,7 @@ return function(ui: UI.UI)
 					and kind
 					and kind.children == "list"
 					and kind.leaf ~= true
-					and not blocked(id)
+					and not blocked(session, id)
 					and not table.find(session.selection:peek(), id)
 					and Design.document.find(movingNode, id) == nil
 					and ui.get(instance, "Parent")
@@ -351,7 +341,7 @@ return function(ui: UI.UI)
 		end
 		local function startResize(corner: UI.Point, from: UI.Point)
 			local id = session.selected:peek()
-			if #session.selection:peek() ~= 1 or blocked(id) or resizable(id) == nil then
+			if #session.selection:peek() ~= 1 or blocked(session, id) or resizable(id) == nil then
 				return
 			end
 			local instance: Compose.Node? = nodes[id]
@@ -416,7 +406,7 @@ return function(ui: UI.UI)
 			local chosen: string? = nil
 			local deepest = -1
 			for id, instance in nodes do
-				if not blocked(id) and ui.get(instance, "Parent") and contains(instance, point, surface) then
+				if not blocked(session, id) and ui.get(instance, "Parent") and contains(instance, point, surface) then
 					local depth = depthOf(instance, surface)
 					if depth > deepest then
 						chosen, deepest = id, depth
@@ -543,7 +533,7 @@ return function(ui: UI.UI)
 						shown[#shown + 1] = instance
 					end
 				end
-				local canResize = #ids == 1 and resizable(ids[1]) ~= nil and not blocked(ids[1])
+				local canResize = #ids == 1 and resizable(ids[1]) ~= nil and not blocked(session, ids[1])
 				for _, grip in grips do
 					ui.set(grip, "Visible", canResize)
 				end
@@ -824,7 +814,7 @@ return function(ui: UI.UI)
 						end
 						local movable: { string } = {}
 						for _, id in session.selection:peek() do
-							if not blocked(id) then
+							if not blocked(session, id) then
 								movable[#movable + 1] = id
 							end
 						end

@@ -109,9 +109,7 @@ describe("dispositions.apply", function()
 	end)
 
 	it("refuses an entry that is not a complete disposition", function()
-		expect(function()
-			Support.invoke(Dispositions.apply, {}, { { code = "CMP011" } })
-		end):toThrow "complete disposition"
+		Support.invalidCall("complete disposition", Dispositions.apply, {}, { { code = "CMP011" } })
 	end)
 end)
 

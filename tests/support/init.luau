@@ -1,4 +1,5 @@
 --!strict
+local Test = require "./harness"
 local Compose = require "../src/core"
 local RobloxEmulator = require "../test-scene/roblox"
 local TestScene = require "../test-scene"
@@ -40,6 +41,57 @@ local function world(options: TestScene.Options?): World
 	}
 end
 
+local function idsOf(world: World, parent: Compose.Node): { string }
+	local names: { string } = {}
+	for _, child in world.host.childrenOf(parent) do
+		table.insert(names, tostring(world.host.propertyOf(child, "Id")))
+	end
+	return names
+end
+
+local function nodesByKey(world: World, parent: Compose.Node): { [string]: Compose.Node }
+	local map: { [string]: Compose.Node } = {}
+	for _, child in world.host.childrenOf(parent) do
+		map[tostring(world.host.propertyOf(child, "Id"))] = child
+	end
+	return map
+end
+
+local function worldWithOwner(own: (() -> ()) -> ())
+	local scene = world()
+	local owner = Compose.createOwner(scene.runtime.reactor)
+	own(function()
+		Compose.owner.dispose(owner)
+	end)
+	return scene, owner
+end
+
+local function invalidCall(message: string, target: unknown, ...: unknown)
+	local arguments = table.pack(...)
+	Test.expect(function()
+		Dynamic.invoke(target, table.unpack(arguments, 1, arguments.n))
+	end):toThrow(message)
+end
+
+local function readOf<T>(cell: Compose.ReadOnlyValue<T>): (Compose.Use) -> T
+	return function(use: Compose.Use): T
+		return use(cell)
+	end
+end
+
+local function recordCleanup(order: { string }, name: string)
+	Compose.cleanup(function()
+		table.insert(order, name)
+	end)
+end
+
+local function stepFrames(scene: World, count: number?)
+	for _ = 1, count or 1 do
+		scene.host.step(1 / 60)
+		scene.settle()
+	end
+end
+
 local function owned<T>(body: () -> T): (T, Compose.Owner)
 	local owner = Compose.createOwner()
 	local result = Compose.withOwner(owner, body)
@@ -49,6 +101,12 @@ end
 local function emulator(options: VerifyRoblox.EnvironmentOptions?): Emulator
 	local environment = VerifyRoblox.testEnvironment(options)
 	return RobloxEmulator.create(environment, VerifyRoblox.environmentEngine(environment))
+end
+
+local function emulatedRuntime(): (Emulator, Compose.Runtime)
+	Compose.__resetForTests()
+	local host = emulator()
+	return host, Compose.createRuntime(host.adapter)
 end
 
 local function node(value: unknown): Compose.Node
@@ -76,6 +134,11 @@ local function fieldCount(value: { [unknown]: unknown }): number
 		count += 1
 	end
 	return count
+end
+
+local function numberValue(value: unknown, ...: unknown): number
+	assert(type(value) == "number")
+	return value
 end
 
 local function required<T>(value: T?): T
@@ -120,13 +183,22 @@ return {
 	invoke = Dynamic.invoke,
 	invokeMethod = invokeMethod,
 	datatypes = VerifyRoblox.datatypes,
+	numberValue = numberValue,
 	required = required,
 	weakValues = weakValues,
 	record = record,
 	fieldCount = fieldCount,
 	node = node,
 	instance = instance,
+	emulatedRuntime = emulatedRuntime,
 	emulator = emulator,
+	readOf = readOf,
+	recordCleanup = recordCleanup,
+	stepFrames = stepFrames,
+	idsOf = idsOf,
+	nodesByKey = nodesByKey,
+	worldWithOwner = worldWithOwner,
+	invalidCall = invalidCall,
 	world = world,
 	owned = owned,
 	orderedStatus = orderedStatus,

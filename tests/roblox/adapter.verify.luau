@@ -8,11 +8,6 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
 local function signalWithConnect(connect: (unknown, () -> ()) -> Emulator.Connection): Emulator.Signal<()>
 	return {
 		Connect = connect,
@@ -423,9 +418,7 @@ describe("roblox adapter", function()
 			local text = Compose.cell "first"
 			local dispose, label = w.mount(function()
 				return w.create "TextLabel" {
-					Text = function(use)
-						return use(text)
-					end,
+					Text = Support.readOf(text),
 				}
 			end)
 			expect(w.prop(label, "Text")):toBe "first"
@@ -563,17 +556,11 @@ describe("roblox adapter", function()
 			local dispose, frame = w.mount(function()
 				return w.create "Frame" {
 					Compose.keyed {
-						from = function(use: Compose.Use)
-							return use(rows)
-						end,
+						from = Support.readOf(rows),
 						render = function(value, index)
 							return w.create "TextLabel" {
-								Text = function(use)
-									return use(value)
-								end,
-								LayoutOrder = function(use)
-									return use(index)
-								end,
+								Text = Support.readOf(value),
+								LayoutOrder = Support.readOf(index),
 							}
 						end,
 					},
@@ -586,7 +573,7 @@ describe("roblox adapter", function()
 			expect(#after):toBe(3)
 			local byText: { [string]: number } = {}
 			for _, child in after do
-				byText[tostring(w.prop(child, "Text"))] = numberValue(w.prop(child, "LayoutOrder"))
+				byText[tostring(w.prop(child, "Text"))] = Support.numberValue(w.prop(child, "LayoutOrder"))
 			end
 			expect(byText):toEqual { c = 1, a = 2, b = 3 }
 			for _, child in before do
@@ -635,13 +622,9 @@ describe("roblox adapter", function()
 			local dispose, frame = w.mount(function()
 				local smooth = w.runtime
 					.motion(assert(ComposeRoblox.codecs(w.emulator.engine).UDim2))
-					.spring(function(use)
-						return use(target)
-					end, { period = 0.2, damping = 1 })
+					.spring(Support.readOf(target), { period = 0.2, damping = 1 })
 				return w.create "Frame" {
-					Size = function(use)
-						return use(smooth)
-					end,
+					Size = Support.readOf(smooth),
 				}
 			end)
 			target:set(UDim2(1, 100, 0.5, 20))
@@ -663,13 +646,9 @@ describe("roblox adapter", function()
 			local dispose, frame = w.mount(function()
 				local smooth = w.runtime
 					.motion(assert(ComposeRoblox.codecs(w.emulator.engine).Color3))
-					.spring(function(use)
-						return use(target)
-					end, { period = 0.2, damping = 0.25 })
+					.spring(Support.readOf(target), { period = 0.2, damping = 0.25 })
 				return w.create "Frame" {
-					BackgroundColor3 = function(use)
-						return use(smooth)
-					end,
+					BackgroundColor3 = Support.readOf(smooth),
 				}
 			end)
 			target:set(Color3(1, 1, 1))
@@ -692,9 +671,7 @@ describe("roblox adapter", function()
 			local w = world()
 			local target = Compose.cell(0)
 			local dispose = w.mount(function()
-				local smooth = w.runtime.spring(function(use)
-					return use(target)
-				end, { period = 0.1 })
+				local smooth = w.runtime.spring(Support.readOf(target), { period = 0.1 })
 				return w.create "Frame" {
 					LayoutOrder = function(use)
 						return math.round(use(smooth))

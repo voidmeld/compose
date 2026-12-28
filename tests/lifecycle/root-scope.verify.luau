@@ -30,15 +30,9 @@ describe("root scope", function()
 			local order: { string } = {}
 
 			Compose.withRootOwner(function()
-				Compose.cleanup(function()
-					table.insert(order, "first")
-				end)
-				Compose.cleanup(function()
-					table.insert(order, "second")
-				end)
-				Compose.cleanup(function()
-					table.insert(order, "third")
-				end)
+				Support.recordCleanup(order, "first")
+				Support.recordCleanup(order, "second")
+				Support.recordCleanup(order, "third")
 			end)
 
 			expect(order):toEqual { "third", "second", "first" }
@@ -50,12 +44,8 @@ describe("root scope", function()
 
 			local ok, err: unknown = pcall(function()
 				Compose.withRootOwner(function()
-					Compose.cleanup(function()
-						table.insert(order, "first")
-					end)
-					Compose.cleanup(function()
-						table.insert(order, "second")
-					end)
+					Support.recordCleanup(order, "first")
+					Support.recordCleanup(order, "second")
 					error("boot step failed", 0)
 				end)
 			end)
@@ -103,13 +93,9 @@ describe("root scope", function()
 			Compose.__resetForTests()
 			local order: { string } = {}
 			local outer = Compose.withRootOwner(function(owner): Compose.Owner
-				Compose.cleanup(function()
-					table.insert(order, "outer")
-				end)
+				Support.recordCleanup(order, "outer")
 				Compose.withRootOwner(function()
-					Compose.cleanup(function()
-						table.insert(order, "inner")
-					end)
+					Support.recordCleanup(order, "inner")
 				end)
 				expect(order):toEqual { "inner" }
 				expect(Compose.currentOwner()):toBe(owner)
@@ -121,9 +107,7 @@ describe("root scope", function()
 
 		it("refuses a body that is not a function", function()
 			Compose.__resetForTests()
-			expect(function()
-				Support.invoke(Compose.withRootOwner, nil)
-			end):toThrow "owner/root-body-not-a-function"
+			Support.invalidCall("owner/root-body-not-a-function", Compose.withRootOwner, nil)
 		end)
 	end)
 
@@ -174,12 +158,8 @@ describe("root scope", function()
 
 			local ok, err: unknown = pcall(function()
 				Compose.createRootOwner(function()
-					Compose.cleanup(function()
-						table.insert(order, "first")
-					end)
-					Compose.cleanup(function()
-						table.insert(order, "second")
-					end)
+					Support.recordCleanup(order, "first")
+					Support.recordCleanup(order, "second")
 					error("service failed to start", 0)
 				end)
 			end)
@@ -192,9 +172,7 @@ describe("root scope", function()
 
 		it("refuses a body that is not a function", function()
 			Compose.__resetForTests()
-			expect(function()
-				Support.invoke(Compose.createRootOwner, 42)
-			end):toThrow "owner/root-body-not-a-function"
+			Support.invalidCall("owner/root-body-not-a-function", Compose.createRootOwner, 42)
 		end)
 	end)
 
@@ -307,9 +285,7 @@ describe("root scope", function()
 					end)
 					acquire()
 
-					Compose.cleanup(function()
-						table.insert(order, "accumulator-marker")
-					end)
+					Support.recordCleanup(order, "accumulator-marker")
 					local _ = Compose.accumulator {
 						from = Compose.cell(0),
 						reduce = function(previous: number): number
@@ -325,16 +301,12 @@ describe("root scope", function()
 						destroy = function() end,
 						maxRetained = 1,
 					}
-					Compose.cleanup(function()
-						table.insert(order, "pool-marker")
-					end)
+					Support.recordCleanup(order, "pool-marker")
 
 					local _focus = Compose.createFocusScope {
 						from = Compose.cell { "a" },
 					}
-					Compose.cleanup(function()
-						table.insert(order, "focus-marker")
-					end)
+					Support.recordCleanup(order, "focus-marker")
 
 					error("startup aborted", 0)
 				end)

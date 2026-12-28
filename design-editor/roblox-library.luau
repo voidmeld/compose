@@ -1,5 +1,6 @@
 --!strict
 
+local apply = require "../src/design/apply-property"
 local UI = require "./ui"
 local Environment = require "./environment"
 local Compose = require "../src/core"
@@ -26,20 +27,6 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 
 	local function numberOf(value: Design.Literal?): number?
 		return if type(value) == "number" then value else nil
-	end
-
-	local function apply(property: Resolved?, set: (Design.Literal?) -> ())
-		if property == nil then
-			return
-		end
-		if property.readable then
-			local readable = property.readable
-			Compose.watch(function(use: Compose.Use)
-				set(use(readable))
-			end)
-		else
-			set(property.literal)
-		end
 	end
 
 	local function sized(props: Props, instance: Compose.Node)

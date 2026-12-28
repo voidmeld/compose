@@ -27,21 +27,15 @@ describe("Author.set", function()
 	end)
 
 	it("refuses a declaration without a name", function()
-		expect(function()
-			Support.invoke(Author.set, { idKey = "id", entries = {} })
-		end):toThrow "name"
+		Support.invalidCall("name", Author.set, { idKey = "id", entries = {} })
 	end)
 
 	it("refuses a declaration without an idKey", function()
-		expect(function()
-			Support.invoke(Author.set, { name = "props", entries = {} })
-		end):toThrow "idKey"
+		Support.invalidCall("idKey", Author.set, { name = "props", entries = {} })
 	end)
 
 	it("refuses an entry that is not a table", function()
-		expect(function()
-			Support.invoke(Author.set, { name = "props", idKey = "id", entries = { "torch" } })
-		end):toThrow "entry"
+		Support.invalidCall("entry", Author.set, { name = "props", idKey = "id", entries = { "torch" } })
 	end)
 
 	it("refuses an entry whose id field is missing or not a string", function()

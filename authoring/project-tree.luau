@@ -47,9 +47,7 @@ export type ManifestEntry = {
 export type Manifest = { targets: { ManifestEntry }, digest: string }
 export type ProjectTree = { documents: { [string]: Document }, order: { string }, manifest: Manifest }
 
-local function fail(code: string, summary: string, fields: Diagnostics.Fields): never
-	return Diagnostics.raise("project-tree/" .. code, summary, fields)
-end
+local fail = Diagnostics.reporter "project-tree"
 
 local function copyRojoValues(source: { [string]: RojoValue }?): { [string]: RojoValue }?
 	if source == nil then

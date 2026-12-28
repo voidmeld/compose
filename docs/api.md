@@ -710,11 +710,7 @@ Register `checks/lint-rules/compose_boundaries.luau` in Lute `rulepaths` on pres
 
 ### Design shorthand
 
-`src/design/ui` and `src/design/roblox-3d-library` export the same
-`contract(fields, outputs?) -> Contract`. Keys become input IDs in lexical order.
-Each value is an InputType string or a record of type `UI.Field` with the usual
-input fields except id. Kind defaults to value, required to true and outputs to
-an empty list. Pass the result to the usual document validation and emission tools.
+Both `src/design/ui` and `src/design/roblox-3d-library` export `contract(fields, outputs?) -> Contract`. Keys become input IDs in lexical order. Supply an `InputType` string or a `UI.Field` record (input fields except `id`). Defaults are `kind = "value"`, `required = true` and empty outputs. Validate and emit the resulting contract as usual.
 
 ```luau
 local UI = require "@compose/src/design/ui"
@@ -731,21 +727,12 @@ local samples = Design.variants.matrix({
 end)
 ```
 
-`Design.variants.matrix(axes, build)` returns one result per combination.
-Return a sample or a Design.Variant from build. Axis names sort lexically and
-the last varies fastest in declared choice order. Each axis needs distinct
-strings. No axes yields one call. The limit is 500 combinations.
+`Design.variants.matrix(axes, build)` calls `build` once per combination to produce samples or `Design.Variant` records. Axis names sort lexically, the last varying fastest in declared choice order. Each axis needs distinct strings. No axes yields one call. Limit 500 combinations.
 
 ### Architectural parts
 
-`src/design/patterns` exports `parts(kind, dimensions) -> { Row }` and the
-Structure and Dimensions types. `src/design/roblox-3d-library` reexports parts
-and adds `decorative(fields)`, a shallow copy of native renderLayer fields with
-anchored true and canCollide, canTouch and canQuery false unless overridden.
-See [part plans](patterns.md#architectural-part-plans) for dimensions.
+`src/design/patterns` exports `parts(kind, dimensions) -> { Row }`, `Structure` and `Dimensions`. See [part plans](patterns.md#architectural-part-plans). `src/design/roblox-3d-library` reexports `parts` and adds `decorative(fields)`, a shallow copy of native `renderLayer` fields defaulting `anchored` to true and `canCollide`, `canTouch` and `canQuery` to false.
 
 ### World visibility
 
-Require `src/roblox/spatial-billboard-pool` or `src/roblox/camera-proximity-fade`
-directly. Each exports `create(options)` returning `update(targets)` and
-`dispose()`. See [world visibility](roblox.md#world-visibility) for callbacks.
+Require `src/roblox/spatial-billboard-pool` or `src/roblox/camera-proximity-fade` directly. Each exports `create(options)` returning `update(targets)` and `dispose()`. See [world visibility](roblox.md#world-visibility) for callbacks.

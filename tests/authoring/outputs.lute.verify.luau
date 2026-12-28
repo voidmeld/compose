@@ -88,9 +88,7 @@ describe("Author.bake.outputs", function()
 	end)
 
 	it("names a spec that is not a table", function()
-		expect(function()
-			Support.invoke(Author.bake.outputs, nil)
-		end):toThrow "bake/not-a-spec"
+		Support.invalidCall("bake/not-a-spec", Author.bake.outputs, nil)
 	end)
 
 	it("refuses a path that leaves the directory and a spec without one", function()

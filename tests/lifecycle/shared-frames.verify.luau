@@ -2,6 +2,7 @@
 
 local Compose = require "../../src/core"
 local TestScene = require "../../test-scene"
+local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
@@ -68,14 +69,10 @@ describe("one host driving several runtimes", function()
 		local watcher = Compose.createOwner(first.reactor)
 		local later = Compose.createOwner(second.reactor)
 		local firstSpring = Compose.withOwner(watcher, function()
-			return first.spring(function(use)
-				return use(firstTarget)
-			end, { period = 0.1 })
+			return first.spring(Support.readOf(firstTarget), { period = 0.1 })
 		end)
 		local secondSpring = Compose.withOwner(later, function()
-			return second.spring(function(use)
-				return use(secondTarget)
-			end, { period = 0.1 })
+			return second.spring(Support.readOf(secondTarget), { period = 0.1 })
 		end)
 
 		Compose.owner.watch(watcher, function(use)

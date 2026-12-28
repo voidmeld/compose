@@ -4,6 +4,7 @@ local fs = require "@std/fs"
 local process = require "@lute/process"
 local Design = require "../../src/design"
 local Core = require "../../src/core"
+local makeDoc = require "./make-document"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
@@ -186,20 +187,6 @@ local function cloneLibrary(extra: {
 		end
 	end
 	return copy
-end
-
-local function makeDoc(
-	name: string,
-	lib: Design.Library,
-	root: string,
-	inputs: { Design.Input }?,
-	outputs: { Design.Output }?
-): Design.Document
-	local doc = Doc.new(name, lib, root)
-	if inputs or outputs then
-		doc = Doc.setContract(doc, lib, { inputs = inputs or {}, outputs = outputs or {} })
-	end
-	return doc
 end
 
 local function checkRoundTrip(

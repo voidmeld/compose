@@ -47,12 +47,8 @@ describe("geometry safe area", function()
 		expect(function()
 			geometry.safeArea({ width = 10, height = 10 }, nil, math.huge)
 		end):toThrow "geometry/invalid-number"
-		expect(function()
-			Support.invoke(geometry.safeArea, { width = 10, height = 10 }, 3)
-		end):toThrow "geometry/invalid-insets"
-		expect(function()
-			Support.invoke(geometry.safeArea, nil)
-		end):toThrow "geometry/invalid-size"
+		Support.invalidCall("geometry/invalid-insets", geometry.safeArea, { width = 10, height = 10 }, 3)
+		Support.invalidCall("geometry/invalid-size", geometry.safeArea, nil)
 	end)
 end)
 
@@ -106,18 +102,17 @@ describe("geometry fit", function()
 		expect(function()
 			geometry.fit({ left = 0, top = 0, right = math.huge - math.huge, bottom = 5 }, { width = 1, height = 1 })
 		end):toThrow "geometry/invalid-number"
-		expect(function()
-			Support.invoke(geometry.fit, { left = 0, top = 0, right = 5 }, { width = 1, height = 1 })
-		end):toThrow "geometry/invalid-number"
-		expect(function()
-			Support.invoke(geometry.fit, nil, { width = 1, height = 1 })
-		end):toThrow "geometry/invalid-rect"
+		Support.invalidCall(
+			"geometry/invalid-number",
+			geometry.fit,
+			{ left = 0, top = 0, right = 5 },
+			{ width = 1, height = 1 }
+		)
+		Support.invalidCall("geometry/invalid-rect", geometry.fit, nil, { width = 1, height = 1 })
 		expect(function()
 			geometry.fit(available, { width = -1, height = 1 })
 		end):toThrow "geometry/invalid-number"
-		expect(function()
-			Support.invoke(geometry.fit, available, nil)
-		end):toThrow "geometry/invalid-size"
+		Support.invalidCall("geometry/invalid-size", geometry.fit, available, nil)
 		expect(function()
 			geometry.fit(
 				available,
@@ -185,9 +180,7 @@ describe("geometry overlap and clear placement", function()
 	end)
 
 	it("refuses malformed candidates, bounds and reserved regions", function()
-		expect(function()
-			Support.invoke(geometry.firstClear, nil)
-		end):toThrow "geometry/invalid-candidates"
+		Support.invalidCall("geometry/invalid-candidates", geometry.firstClear, nil)
 		expect(function()
 			geometry.firstClear { { left = 0, top = 0, right = 1 } }
 		end):toThrow "geometry/invalid-number"
@@ -197,9 +190,7 @@ describe("geometry overlap and clear placement", function()
 		expect(function()
 			geometry.firstClear({ rect(0, 0, 1, 1) }, { within = 5 })
 		end):toThrow "geometry/invalid-rect"
-		expect(function()
-			Support.invoke(geometry.overlaps, rect(0, 0, 1, 1), nil)
-		end):toThrow "geometry/invalid-rect"
+		Support.invalidCall("geometry/invalid-rect", geometry.overlaps, rect(0, 0, 1, 1), nil)
 	end)
 end)
 

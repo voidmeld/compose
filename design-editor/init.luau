@@ -38,29 +38,10 @@ export type SceneTarget = Stage3D.Target
 export type CameraPreset = Stage3D.Preset
 export type CameraState = Stage3D.CameraState
 export type Options = Editor.Options & { environment: Environment.Environment }
-export type Workspace = {
-	renderPreview: RenderPreview.RenderPreview?,
-	identity: { commit: string, path: string }?,
-	scene: Stage3D.Target?,
-	runtime: Compose.Runtime,
+export type Workspace = Editor.SharedOptions & {
 	environment: Environment.Environment,
 	library: Design.Library,
 	root: string,
-	devices: { Editor.Device }?,
-	device: string?,
-	frame: ((Editor.Device, Compose.ReadOnlyValue<number>) -> Canvas.Context)?,
-	prompt: Prompt.Options?,
-	theme: ThemePanel.Store?,
-	bindings: { [string]: Design.Resolved }?,
-	outputs: { [string]: (args: { Design.Literal }) -> () }?,
-	backdrop: (() -> unknown)?,
-	previews: { Editor.Preview }?,
-	token: ((name: string) -> Design.Literal)?,
-	resolveToken: ((name: string) -> Design.Resolved)?,
-	tokens: { string }?,
-	slots: { [string]: () -> unknown }?,
-	slotSamples: { [string]: Canvas.SlotSample }?,
-	capture: ((name: string, frame: Canvas.Frame) -> { string })?,
 	dispose: (() -> ())?,
 }
 export type Kit = DesignTypes.Kit

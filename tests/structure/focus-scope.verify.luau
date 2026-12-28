@@ -8,29 +8,44 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 
 type Item = { id: string, disabled: boolean, x: number?, y: number? }
 
+local function mountScope(
+	initial: { Item },
+	options: {
+		disabled: ((Item, number) -> boolean)?,
+		wrap: boolean?,
+		position: ((Item, number) -> (number, number))?,
+	}?
+)
+	local reactor = Compose.reactor.create()
+	local owner = Compose.createOwner(reactor)
+	local items = Compose.cell(initial)
+	local scope = Compose.withOwner(owner, function()
+		return Compose.createFocusScope {
+			from = items,
+			key = function(item: Item)
+				return item.id
+			end,
+			disabled = if options then options.disabled else nil,
+			wrap = if options then options.wrap else nil,
+			position = if options then options.position else nil,
+		}
+	end)
+	Compose.reactor.settle(reactor)
+	return scope, owner, items, reactor
+end
+
 describe("focus scope", function()
 	it("navigates stable enabled keys and wraps only when requested", function()
-		local reactor = Compose.reactor.create()
-		local owner = Compose.createOwner(reactor)
-		local initialItems: { Item } = {
+		local scope, owner = mountScope({
 			{ id = "one", disabled = false },
 			{ id = "two", disabled = true },
 			{ id = "three", disabled = false },
-		}
-		local items = Compose.cell(initialItems)
-		local scope = Compose.withOwner(owner, function()
-			return Compose.createFocusScope {
-				from = items,
-				key = function(item: Item)
-					return item.id
-				end,
-				disabled = function(item: Item)
-					return item.disabled
-				end,
-				wrap = true,
-			}
-		end)
-		Compose.reactor.settle(reactor)
+		}, {
+			disabled = function(item: Item)
+				return item.disabled
+			end,
+			wrap = true,
+		})
 		expect(scope.next()):toBe "one"
 		expect(scope.next()):toBe "three"
 		expect(scope.next()):toBe "one"
@@ -40,19 +55,7 @@ describe("focus scope", function()
 	end)
 
 	it("clears a removed key and makes disposed controls inert", function()
-		local reactor = Compose.reactor.create()
-		local owner = Compose.createOwner(reactor)
-		local initialItems: { Item } = { { id = "one", disabled = false } }
-		local items = Compose.cell(initialItems)
-		local scope = Compose.withOwner(owner, function()
-			return Compose.createFocusScope {
-				from = items,
-				key = function(item: Item)
-					return item.id
-				end,
-			}
-		end)
-		Compose.reactor.settle(reactor)
+		local scope, owner, items, reactor = mountScope { { id = "one", disabled = false } }
 		scope.focus "one"
 		items:set {}
 		Compose.reactor.settle(reactor)
@@ -62,26 +65,15 @@ describe("focus scope", function()
 	end)
 
 	it("moves directionally by geometry without coupling to a host", function()
-		local reactor = Compose.reactor.create()
-		local owner = Compose.createOwner(reactor)
-		local initialItems: { Item } = {
+		local scope, owner = mountScope({
 			{ id = "center", disabled = false, x = 0, y = 0 },
 			{ id = "right", disabled = false, x = 10, y = 0 },
 			{ id = "down", disabled = false, x = 0, y = 10 },
-		}
-		local items = Compose.cell(initialItems)
-		local scope = Compose.withOwner(owner, function()
-			return Compose.createFocusScope {
-				from = items,
-				key = function(item: Item)
-					return item.id
-				end,
-				position = function(item: Item)
-					return item.x or 0, item.y or 0
-				end,
-			}
-		end)
-		Compose.reactor.settle(reactor)
+		}, {
+			position = function(item: Item)
+				return item.x or 0, item.y or 0
+			end,
+		})
 		scope.focus "center"
 		expect(scope.move "right"):toBe "right"
 		scope.focus "center"

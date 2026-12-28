@@ -4,11 +4,6 @@ local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
 
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("a node under a string key", function()
@@ -26,7 +21,7 @@ describe("a node under a string key", function()
 
 		local parsed = Compose.parseDiagnostic(tostring(err))
 		expect(parsed ~= nil):toBe(true)
-		local report = required(parsed)
+		local report = Support.required(parsed)
 		expect(world.host.counts().setProperty):toBe(0)
 		expect(report.code):toBe "props/child-under-string-key"
 		expect(report.fields.key):toBe "Corner"

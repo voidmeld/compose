@@ -1,12 +1,10 @@
 --!strict
 
 local Compose = require "../src/core"
-local TestScene = require "../test-scene"
+local scene = require "./scene"
 
 local function run(): string
-	local test = TestScene.create()
-	local runtime = Compose.createRuntime(test.adapter)
-	local Host = runtime.constructors
+	local test, runtime, Host = scene()
 	local viewport = Compose.cell<<Compose.TileCollectionViewport>> { x = 0, y = 0, width = 96, height = 64 }
 	local edited = Compose.cell<<string?>> "grass"
 	local reads, rectangles: { Compose.FocusRect } = 0, {}
