@@ -931,7 +931,7 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 				table.insert(scopes, { fields = fieldsOf(bound.from) })
 				written = returning(parameter, layout(current, depth + 2, 0), depth + 1, luauType)
 				table.remove(scopes)
-			elseif current ~= nil and datatype ~= nil then
+			elseif current ~= nil and type(datatype) == "string" then
 				written = datatypeLiteral(value, library, datatype, current, depth + 1)
 			elseif current ~= nil and type(current) == "table" and luauType and not carriesRow(current) then
 				written = hoist(node, key, luauType, current)
