@@ -40,6 +40,8 @@ target tools/gate.luau
 target src/core/init.luau
 target tests/lifecycle/context.verify.luau
 target tools/agentic.policy
+target tools/check-bloat.luau
+target tools/bloat.policy
 target src/core/runtime/on-frame.luau
 target tests/runtime/on-frame.verify.luau
 target src/design/variants.luau

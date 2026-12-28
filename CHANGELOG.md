@@ -3,6 +3,11 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.12.2
+
+- The repository gate checks file and tree sizes against `tools/bloat.policy`. Public APIs and runtime behavior are unchanged.
+- Updated development dependency to Verify 0.27.0.
+
 ## 0.12.1
 
 - Shared design tree traversal between preview and source generation, unified editor selection checks and consolidated authoring diagnostics.
