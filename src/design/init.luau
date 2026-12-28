@@ -103,6 +103,9 @@ return {
 		return loaded.extend(base, imports)
 	end,
 	variants = {
+		matrix = function<T>(axes: { [string]: { string } }, build: ({ [string]: string }) -> T): { T }
+			return variants().matrix(axes, build)
+		end,
 		apply = function(base: Types.Document, variant: Types.Variant, library: Types.Library): Types.Document
 			return variants().apply(base, variant, library)
 		end,

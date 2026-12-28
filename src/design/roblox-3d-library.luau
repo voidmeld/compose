@@ -1329,4 +1329,19 @@ local function renderLayer<T>(
 	return construct(class, props, label)
 end
 
-return { create = create, schema = schema, renderLayer = renderLayer }
+local function decorative(fields: Compose.Props): Compose.Props
+	local result: Compose.Props = { canCollide = false, canQuery = false, canTouch = false, anchored = true }
+	for key, value in fields do
+		result[key] = value
+	end
+	return result
+end
+
+return {
+	create = create,
+	schema = schema,
+	renderLayer = renderLayer,
+	parts = Patterns.parts,
+	decorative = decorative,
+	contract = UI.contract,
+}

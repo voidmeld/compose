@@ -1,5 +1,6 @@
 --!strict
 
+local Types = require "./types"
 local Compose = require "../core"
 local Environment = require "./environment"
 
@@ -246,4 +247,39 @@ end
 
 export type UI = typeof(create(...))
 
-return { create = create, node = node }
+export type Field = {
+	type: Types.InputType,
+	kind: Types.InputKind?,
+	preview: Types.Literal?,
+	required: boolean?,
+	luauType: string?,
+	options: { string }?,
+	fields: { Types.ItemField }?,
+}
+
+local function contract(fields: { [string]: Types.InputType | Field }, outputs: { Types.Output }?): Types.Contract
+	local ids: { string } = {}
+	for id in fields do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	local inputs: { Types.Input } = {}
+	for _, id in ids do
+		local value = fields[id]
+		local field: Field = if type(value) == "string" then { type = value } else value
+		local kind: Types.InputKind = field.kind or "value"
+		table.insert(inputs, {
+			id = id,
+			type = field.type,
+			kind = kind,
+			preview = field.preview,
+			required = field.required ~= false,
+			luauType = field.luauType,
+			options = field.options,
+			fields = field.fields,
+		})
+	end
+	return { inputs = inputs, outputs = outputs or {} }
+end
+
+return { create = create, node = node, contract = contract }

@@ -3,6 +3,11 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.12.0
+
+- Added architectural part plans, contract shorthand and sample matrices.
+- Added pooled world overlays and reversible camera proximity fades.
+
 ## 0.11.0
 
 - `Compose.formula` loads with Compose instead of on first use, so a screen that derives a value no longer charges the formula module to its own retained heap. Start-up loads one more module (`src/core/reactive/formula.luau`); in luau-library-benchmarks like-for-like runs, `derived-diamond` mounted heap falls from 34 KiB to 22 KiB and `derived-chain-100` from 118 KiB to 107 KiB, while `library-load` grows by 7 KiB.

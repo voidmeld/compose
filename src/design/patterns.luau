@@ -184,4 +184,82 @@ local function rows(props: { [string | number]: unknown }): { Row }
 	return result
 end
 
-return { rows = rows, fields = fields }
+export type Structure = "bay" | "arch" | "timber" | "roof" | "masonry"
+export type Dimensions = {
+	count: number?,
+	width: number?,
+	height: number?,
+	depth: number?,
+	thickness: number?,
+	courses: number?,
+	position: { number }?,
+	color: Color?,
+	prefix: string?,
+}
+
+local function parts(kind: Structure, spec: Dimensions): { Row }
+	local n = number(spec.count, 1)
+	local w, h, d, t =
+		number(spec.width, 4), number(spec.height, 3), number(spec.depth, 1), number(spec.thickness, 0.25)
+	local courses = number(spec.courses, 1)
+	assert(
+		n >= 1 and n <= 500 and n % 1 == 0 and courses >= 1 and courses <= 500 and courses % 1 == 0,
+		"Invalid repetition count"
+	)
+	assert(w > 0 and h > 0 and d > 0 and t > 0, "Dimensions must be positive")
+	local origin = triple(spec.position, ZERO)
+	local shade = color(spec.color, "#FFFFFF")
+	local result: { Row } = {}
+	local function add(x: number, y: number, z: number, length: number, height: number, depth: number, angle: number)
+		assert(#result < 500, "A structure has at most 500 parts")
+		local id = (spec.prefix or kind) .. tostring(#result + 1)
+		table.insert(result, {
+			id = id,
+			name = id,
+			visible = true,
+			color = shade,
+			position = { origin.x + x, origin.y + y, origin.z + z },
+			size = { length, height, depth },
+			rotation = { 0, 0, angle },
+		})
+	end
+	if kind == "bay" then
+		for i = 0, n do
+			add(i * w, h / 2, 0, t, h, d, 0)
+		end
+		for i = 1, n do
+			add((i - 0.5) * w, h + t / 2, 0, w, t, d, 0)
+		end
+	elseif kind == "arch" then
+		assert(n >= 3 and t < w, "An arch needs at least three segments and thickness below span")
+		local step = math.pi / n
+		for i = 1, n do
+			local a = (i - 0.5) * step
+			add(w / 2 * math.cos(a), w / 2 * math.sin(a), 0, w * math.tan(step / 2), t, d, math.deg(a) - 90)
+		end
+	elseif kind == "timber" then
+		for i = 0, n - 1 do
+			add(i * w, h / 2, 0, t, h, d, 0)
+		end
+	elseif kind == "roof" then
+		local slope = math.deg(math.atan2(h, w / 2))
+		for i = 0, n - 1 do
+			for side = -1, 1, 2 do
+				add(side * w / 4, h / 2, i * d, math.sqrt(h * h + w * w / 4), t, d, -side * slope)
+			end
+		end
+	elseif kind == "masonry" then
+		for j = 0, courses - 1 do
+			local stagger = j % 2
+			for i = 0, n - 1 + stagger do
+				local left, right = math.max(0, i - stagger / 2), math.min(n, i + 1 - stagger / 2)
+				add((left + right) * w / 2, (j + 0.5) * h, 0, (right - left) * w, h, d, 0)
+			end
+		end
+	else
+		error "Unknown structure"
+	end
+	return result
+end
+
+return { rows = rows, fields = fields, parts = parts }

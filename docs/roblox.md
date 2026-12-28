@@ -72,3 +72,23 @@ Run native checks with [engine verification](../verification/roblox/README.md).
 ```
 
 Compose uses relative string requires (`./sibling`, `@self/child`) and needs no aliases or fixed DataModel path.
+
+## World visibility
+
+Drive these controllers from your frame owner. Pass a dense array of stable
+targets to update and register dispose with the owner. Supply synchronous,
+non-reentrant callbacks. Neither helper connects to a camera or a clock.
+
+- `spatial-billboard-pool.create(options)` takes `Options<T, B>` with capacity,
+  maxDistance, distance(target), optional occluded(target), create(), show(billboard,
+  target), hide(billboard) and destroy(billboard). Feed candidates in priority order,
+  for example from a spatial collection. The first distinct visible targets up to
+  capacity win. Distance includes the boundary and runs before occlusion. Show
+  refreshes retained overlays too. Hide clears old bindings before reuse. Dispose
+  destroys all owned overlays, including idle ones.
+- `camera-proximity-fade.create(options)` takes `Options<T>` with near, far,
+  optional maximum (default 1), distance(target), read(target) and write(target,
+  transparency). Use the local transparency modifier through your host. Fade
+  interpolates linearly from maximum at near to zero at far, preserving higher
+  initial transparency. Give it exclusive control while fading. Leaving range,
+  omission from the next update and disposal restore the borrowed value.

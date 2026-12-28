@@ -707,3 +707,45 @@ For consumer lint baselines, use `tools/check-compose-ownership` (`compareCounts
 ## Optional consumer lint
 
 Register `checks/lint-rules/compose_boundaries.luau` in Lute `rulepaths` on presentation code (excluding bootstrap, builders, editor, simulation clocks) to flag `root`, `frame`, `tween`, `UI` and `3D` boundary violations (`Instance.new`, `runtime.create`, direct frame/tween/joint construction).
+
+### Design shorthand
+
+`src/design/ui` and `src/design/roblox-3d-library` export the same
+`contract(fields, outputs?) -> Contract`. Keys become input IDs in lexical order.
+Each value is an InputType string or a record of type `UI.Field` with the usual
+input fields except id. Kind defaults to value, required to true and outputs to
+an empty list. Pass the result to the usual document validation and emission tools.
+
+```luau
+local UI = require "@compose/src/design/ui"
+local Design = require "@compose/src/design"
+local contract = UI.contract({
+    title = "string",
+    enabled = { type = "boolean", kind = "readable", preview = false },
+}, { { id = "activate" } })
+local samples = Design.variants.matrix({
+    size = { "small", "large" },
+    state = { "ready", "disabled" },
+}, function(choice)
+    return { title = choice.size, enabled = choice.state == "ready" }
+end)
+```
+
+`Design.variants.matrix(axes, build)` returns one result per combination.
+Return a sample or a Design.Variant from build. Axis names sort lexically and
+the last varies fastest in declared choice order. Each axis needs distinct
+strings. No axes yields one call. The limit is 500 combinations.
+
+### Architectural parts
+
+`src/design/patterns` exports `parts(kind, dimensions) -> { Row }` and the
+Structure and Dimensions types. `src/design/roblox-3d-library` reexports parts
+and adds `decorative(fields)`, a shallow copy of native renderLayer fields with
+anchored true and canCollide, canTouch and canQuery false unless overridden.
+See [part plans](patterns.md#architectural-part-plans) for dimensions.
+
+### World visibility
+
+Require `src/roblox/spatial-billboard-pool` or `src/roblox/camera-proximity-fade`
+directly. Each exports `create(options)` returning `update(targets)` and
+`dispose()`. See [world visibility](roblox.md#world-visibility) for callbacks.
