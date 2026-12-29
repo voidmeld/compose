@@ -1,5 +1,6 @@
 --!strict
 
+local Header = require "./source-header"
 local Tree = require "./tree"
 local Types = require "./types"
 local Document = require "./document"
@@ -204,25 +205,6 @@ local function stateLiteral(state: { Types.State }): Literal
 		list[index] = { id = entry.id, type = entry.type, initial = entry.initial }
 	end
 	return list
-end
-
-local function sequencesLiteral(sequences: { Types.Sequence }): Literal
-	local entries: Record = {}
-	for index, sequence in sequences do
-		local steps: Record = {}
-		for at, step in sequence.steps do
-			steps[at] = {
-				delay = step.delay,
-				duration = step.duration,
-				easing = step.easing,
-				state = step.state,
-				output = step.output,
-				to = step.to,
-			}
-		end
-		entries[index] = { id = sequence.id, steps = steps, autoplay = if sequence.autoplay then true else nil }
-	end
-	return entries
 end
 
 local function scalar(library: Library, kind: string): string
@@ -438,7 +420,10 @@ function source.emit(value: Types.Document, library: Library, options: EmitOptio
 	end
 	local sequences = value.sequences
 	if sequences and #sequences > 0 then
-		header.sequences = sequencesLiteral(sequences)
+		header.sequences = Header.sequences(sequences)
+	end
+	if value.targets and #value.targets > 0 then
+		header.targets = Header.targets(value.targets)
 	end
 	lines[#lines + 1] = "local _design = " .. layoutHeader(header)
 	lines[#lines + 1] = ""

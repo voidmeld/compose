@@ -222,6 +222,28 @@ export type VariantChange = {
 
 export type VariantInsert = { into: string, after: string?, first: boolean?, node: Node }
 
+export type TargetKind = "still" | "clip"
+export type Target = {
+	id: string,
+	kind: TargetKind,
+	path: string,
+	view: string?,
+	sequence: string?,
+	audio: boolean?,
+	note: string?,
+}
+export type CaptureItem = {
+	document: string,
+	space: "2d" | "3d",
+	id: string,
+	kind: TargetKind,
+	view: string?,
+	sequence: string?,
+	audio: boolean?,
+	targetPath: string?,
+	note: string?,
+}
+
 export type Variant = {
 	schema: "compose-design-variant/1",
 	expect: { [string]: string }?,
@@ -230,6 +252,7 @@ export type Variant = {
 	contract: Contract?,
 	state: { State }?,
 	sequences: { Sequence }?,
+	targets: { Target }?,
 	typeImports: { string }?,
 	rootVariant: RootVariant?,
 	clear: { string }?,
@@ -247,6 +270,7 @@ export type Document = {
 	typeImports: { string }?,
 	state: { State }?,
 	sequences: { Sequence }?,
+	targets: { Target }?,
 	root: Node,
 	rootVariant: RootVariant?,
 }

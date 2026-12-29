@@ -1,5 +1,6 @@
 --!strict
 
+local Capture = require "./capture"
 local Types = require "./types"
 local Datatype = require "./datatype"
 
@@ -33,11 +34,9 @@ local document = {
 }
 
 local function findById<T>(items: { T & { read id: string } }?, id: string): T?
-	if items then
-		for _, item in items do
-			if item.id == id then
-				return item
-			end
+	for _, item in items or {} do
+		if item.id == id then
+			return item
 		end
 	end
 	return nil
@@ -472,6 +471,7 @@ function document.validate(value: Document, library: Library): Document
 	assert(#value.name > 0 and #value.name <= 120, "A design needs a name")
 	assert(value.nextId % 1 == 0 and value.nextId >= 1, "Invalid next node id")
 	checkContract(value.contract)
+	Capture.validate(value, IDENTIFIER, sequenceOf)
 	for _, entry in value.state or {} do
 		assert(string.match(entry.id, IDENTIFIER) ~= nil, "State ids are lower camel case")
 		assert(inputOf(value, entry.id) == nil and outputOf(value, entry.id) == nil, `Duplicate id {entry.id}`)

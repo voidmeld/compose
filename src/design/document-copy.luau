@@ -139,6 +139,17 @@ local function copyState(state: { Types.State }?): { Types.State }?
 	return copied
 end
 
+local function copyTargets(targets: { Types.Target }?): { Types.Target }?
+	if not targets then
+		return nil
+	end
+	local result: { Types.Target } = {}
+	for index, target in targets do
+		result[index] = table.clone(target)
+	end
+	return result
+end
+
 local function copySequences(sequences: { Types.Sequence }?): { Types.Sequence }?
 	if sequences == nil then
 		return nil
@@ -189,6 +200,7 @@ local function copyDocument(value: Document): Document
 		typeImports = if value.typeImports then table.clone(value.typeImports) else nil,
 		state = copyState(value.state),
 		sequences = copySequences(value.sequences),
+		targets = copyTargets(value.targets),
 		root = copyNode(value.root),
 		rootVariant = alternative,
 	}
@@ -201,5 +213,6 @@ return {
 	contract = copyContract,
 	state = copyState,
 	sequences = copySequences,
+	targets = copyTargets,
 	document = copyDocument,
 }
