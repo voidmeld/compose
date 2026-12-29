@@ -42,6 +42,9 @@ export type FieldType = Types.FieldType
 export type Kind = Types.Kind
 export type Library = Types.Library
 export type Motion = Types.Motion
+export type TargetKind = Types.TargetKind
+export type Target = Types.Target
+export type CaptureItem = Types.CaptureItem
 export type Sequence = Types.Sequence
 export type SequenceStep = Types.SequenceStep
 export type Sequencing = Types.Sequencing
@@ -78,6 +81,7 @@ export type LinkStatus = Types.LinkStatus
 
 return {
 	assets = Assets,
+	capturePlan = require("@self/capture").plan,
 	document = Document,
 	datatype = Datatype,
 	history = function(initial: Types.Document): Types.History

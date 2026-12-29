@@ -4,6 +4,12 @@ Workflow for plain-data Design documents, reuse, variants and build-time emissio
 
 Examples run by the gate: [`design-render.luau`](../examples/design-render.luau), [`design-imports.luau`](../examples/design-imports.luau), [`design-variants.luau`](../examples/design-variants.luau), [`design-build.luau`](../examples/design-build.luau).
 
+## Capture references
+
+Set `document.targets` on a new document or a `Design.document.copy` and validate before committing it to history. Each target has a unique lower camel case `id`, a `kind` of `"still"` or `"clip"`, and a relative `path` of up to 256 bytes with no parent segments. Use forward slashes. Optional fields are `view`, `sequence` (a declared sequence id), `audio` (only clips can enable it) and `note`. A variant replaces the whole list or clears it with `clear = { "targets" }`.
+
+`Design.capturePlan(document, { "front", "side" }, library.space)` uses the views only when no targets are declared. The caller owns capture, file access and comparison.
+
 ## Document model and forms
 
 A `Document` is plain data: a name, a `Contract` (`inputs` and `outputs`), and a tree of nodes (`id`, `kind`, `name`, `props`, `children`, plus structural `bind`, `when` and `$slot`). The application supplies the `Library` of kinds. Edit only through [`Design.document`](api.md#designdocument) so every document stays valid.

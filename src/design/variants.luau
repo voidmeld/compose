@@ -1,5 +1,7 @@
 --!strict
 
+local Matrix = require "./matrix"
+local Header = require "./source-header"
 local Copies = require "./document-copy"
 local Document = require "./document"
 local Source = require "./source"
@@ -28,7 +30,7 @@ local NODE_KEYS: { keyof<VariantFields> } = {
 	"rowVariant",
 	"slot",
 }
-local DOCUMENT_FIELDS = { "state", "sequences", "typeImports", "rootVariant" }
+local DOCUMENT_FIELDS = { "state", "sequences", "targets", "typeImports", "rootVariant" }
 local ESCAPES: { [string]: string } = { ["~"] = "~0", ["/"] = "~1", ["#"] = "~2", ["?"] = "~3" }
 
 local function segment(name: string): string
@@ -257,14 +259,7 @@ local function isPath(reference: string): boolean
 	return lead == "/" or lead == "?"
 end
 
-local function sortedKeys<V>(map: { [string]: V }): { string }
-	local keys: { string } = {}
-	for key in map do
-		table.insert(keys, key)
-	end
-	table.sort(keys)
-	return keys
-end
+local sortedKeys = Matrix.sortedKeys
 
 local function above(path: string): string?
 	local parent = string.match(path, "^(.*)/[^/]*$")
@@ -429,6 +424,9 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 	if variant.state ~= nil then
 		result.state = Copies.state(variant.state)
 	end
+	if variant.targets then
+		result.targets = Copies.targets(variant.targets)
+	end
 	if variant.sequences ~= nil then
 		result.sequences = Copies.sequences(variant.sequences)
 	end
@@ -439,6 +437,8 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 		assert(table.find(DOCUMENT_FIELDS, field) ~= nil, `A variant cannot clear {field}`)
 		if field == "state" then
 			result.state = nil
+		elseif field == "targets" then
+			result.targets = nil
 		elseif field == "sequences" then
 			result.sequences = nil
 		elseif field == "typeImports" then
@@ -756,6 +756,12 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 			table.insert(cleared, "state")
 		end
 	end
+	if not same(base.targets, edited.targets) then
+		variant.targets = Copies.targets(edited.targets)
+		if edited.targets == nil then
+			table.insert(cleared, "targets")
+		end
+	end
 	if not same(base.sequences, edited.sequences) then
 		variant.sequences = Copies.sequences(edited.sequences)
 		if edited.sequences == nil then
@@ -810,7 +816,7 @@ local function schemaMap(spec: string, base: { [string]: string }?): { [string]:
 end
 
 local KEYS =
-	schemaMap "schema:string,expect:table,name:string,previews:table,contract:table,state:table,sequences:table,typeImports:table,rootVariant:table,clear:table,remove:table,change:table,insert:table"
+	schemaMap "schema:string,expect:table,name:string,previews:table,contract:table,state:table,sequences:table,targets:table,typeImports:table,rootVariant:table,clear:table,remove:table,change:table,insert:table"
 local CHANGE_FIELDS = schemaMap "name:string,kind:string,props:table,unset:table,node:table,clear:table"
 local NODE_FIELDS =
 	schemaMap "when:string,whenIs:table,tags:table,bind:table,nameField:string,nameInput:string,hidden:boolean,locked:boolean,tagBinding:table,rowVariant:table,slot:string"
@@ -941,7 +947,9 @@ local function shape(data: Record): Variant
 		assert(insertion.into ~= nil and inserted ~= nil, "A design variant inserts a node into a path")
 		completeNode(inserted)
 	end
-	return checked(data)
+	local variant = checked(data)
+	variant.targets = Header.readTargets(data.targets)
+	return variant
 end
 
 local function parse(code: string): Variant
@@ -1011,36 +1019,8 @@ local function store(
 	}
 end
 
-local function matrix<T>(axes: { [string]: { string } }, build: ({ [string]: string }) -> T): { T }
-	local keys = sortedKeys(axes)
-	local count = 1
-	for _, key in keys do
-		local choices = axes[key]
-		count *= #choices
-		assert(count > 0 and count <= 500, "A matrix has 1 to 500 samples")
-		local seen: { [string]: boolean } = {}
-		for _, choice in choices do
-			assert(not seen[choice], "Duplicate matrix choice")
-			seen[choice] = true
-		end
-	end
-	local samples: { T } = {}
-	for index = 0, count - 1 do
-		local selection: { [string]: string } = {}
-		local cursor = index
-		for i = #keys, 1, -1 do
-			local key = keys[i]
-			local choices = axes[key]
-			selection[key] = choices[cursor % #choices + 1]
-			cursor = math.floor(cursor / #choices)
-		end
-		table.insert(samples, build(selection))
-	end
-	return samples
-end
-
 return {
-	matrix = matrix,
+	matrix = Matrix.matrix,
 	apply = apply,
 	diff = diff,
 	emit = emit,

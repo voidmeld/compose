@@ -26,6 +26,7 @@ return table.freeze {
 	"tests/collection/prefix.verify.luau",
 	"tests/collection/relevance.verify.luau",
 	"tests/design/assets.lute.verify.luau",
+	"tests/design/capture.lute.verify.luau",
 	"tests/design/datatype.verify.luau",
 	"tests/design/design.verify.luau",
 	"tests/design/editor.lute.verify.luau",

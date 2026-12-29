@@ -3,6 +3,10 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.13.0
+
+- Design documents and variants can declare still and clip references. `Design.capturePlan` lists ordered captures for comparison.
+
 ## 0.12.3
 
 - Narrowed `datatype` in `src/design/source.luau` for clean strict typechecking under both `luau-lsp` 1.70.1 and 1.71.0. Public APIs and runtime behavior are unchanged.

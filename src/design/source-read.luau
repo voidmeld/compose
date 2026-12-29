@@ -1,5 +1,6 @@
 --!strict
 
+local Header = require "./source-header"
 local Tree = require "./tree"
 local Types = require "./types"
 local Datatype = require "./datatype"
@@ -357,19 +358,11 @@ local function stringList(found: Literal?, listErr: string?, itemErr: string): {
 end
 
 local function inputKind(name: string): Types.InputKind
-	local found = INPUT_KINDS[name]
-	if found then
-		return found
-	end
-	error(`Unknown input kind {name}`, 0)
+	return INPUT_KINDS[name] or error(`Unknown input kind {name}`, 0)
 end
 
 local function inputType(name: string): Types.InputType
-	local found = INPUT_TYPES[name]
-	if found then
-		return found
-	end
-	error(`Unknown input type {name}`, 0)
+	return INPUT_TYPES[name] or error(`Unknown input type {name}`, 0)
 end
 
 local function stateFrom(header: Record): { Types.State }?
@@ -584,6 +577,7 @@ function source.parseScene(code: string, library: Library): Types.Document
 		contract = contractOf(data),
 		state = stateFrom(data),
 		sequences = sequencesFrom(data),
+		targets = Header.readTargets(data.targets),
 		root = sceneNode(root),
 		rootVariant = variant,
 	}, library)
@@ -1702,6 +1696,7 @@ function source.parse(code: string, library: Library): Types.Document
 		typeImports = source.typeImports(code, table.concat(library.prelude, "\n")),
 		state = stateFrom(header),
 		sequences = sequencesFrom(header),
+		targets = Header.readTargets(header.targets),
 		root = root,
 		rootVariant = variant,
 	}, library)

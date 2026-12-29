@@ -593,6 +593,9 @@ Fields: `type` in `string`, `number`, `boolean`, `choice`, `color`, `vector3`, `
 - `Input`: `{ id, kind: "value" | "readable" | "cell", type: "string"|"number"|"boolean"|"color"|"image"|"list"|"record"|"slot"|"node", preview?, required?, fields?, luauType?, options? }`. `options` (>= 2 distinct strings) emits a string literal union. `luauType` overrides base type (custom `require`/`GetService` imports preserved in `Document.typeImports`). Slot inputs require `kind = "value"`.
 - `Output`: `{ id, args?: { InputType }, row?: string }`. Literal markers: `{ ["$output"] = id, ["$row"] = true }`, `{ ["$input"] = id }`. Event values accept `output` + `arguments: { { item: string } | { event: number } }` (or a `cell` input).
 
+### `Design.capturePlan`
+`capturePlan(document, defaultViews?, space?) -> { CaptureItem }` returns fresh records in declaration order. Pass `library.space` for 3D designs. Space defaults to `"2d"`. Each item carries `document` (name), `space` and the target fields with `path` renamed to `targetPath`. Without targets each default view supplies both id and view for a still without a path. Without either list the plan is empty.
+
 ### `Design.emit`
 
 `emit(document, library, options?) -> string` — Emits formatter-stable typed Luau and a plain-data contract header (round-trips through `parse` byte-for-byte). Sorts adjacent `require` and `GetService` runs in StyLua `sort_requires` order, and omits field `default` values while keeping kind `defaults`. Normalizes `UDim2`/`Vector2`/`Vector3` constructors, wraps reactive datatype input components in `function(use)`, stores `hidden`/`locked` in `_design.editor`, and emits typed capture cells for node refs (`Node reference is not captured` if unread). `EmitOptions`: `name`, `rowFunctions`, `localControls`, `controls`, `propsType`, `prelude`.
@@ -602,15 +605,12 @@ Fields: `type` in `string`, `number`, `boolean`, `choice`, `color`, `vector3`, `
 `parse(source, library) -> Document` — Parses emitted component and validates contract without executing Luau. Normalizes `UDim2`/`UDim`/`Vector2`/`Vector3` constructors to component arrays.
 
 ### `Design.literal`
-
 `literal(value: Literal) -> string` — Deterministic Luau literal serializer.
 
 ### `Design.parseScene`
-
 `parseScene(source, library) -> Document` — Parses a literal Roblox3D scene module (direct return or local return, skipping prelude) for preview. No source writer; rejects tags, computed values and unsupported bindings.
 
 ### `Design.parseLiteral`
-
 `parseLiteral(text: string) -> Literal` — Parses a plain-data Luau literal; raises on invalid input.
 
 ### `Design.render`
@@ -635,7 +635,7 @@ Fields: `type` in `string`, `number`, `boolean`, `choice`, `color`, `vector3`, `
 
 Plain-data delta from a base design (`schema = "compose-design-variant/1"`). See [design.md](design.md#variants). Paths name nodes from root (`/`, `/Roof/Thatch`, `/Post#2`; escapes `~0..~3` for `~/#?`; row/root variant paths `/Stall?grand/Pillar`, `?/Body`).
 
-- `apply(base, variant, library) -> Document`: copies base and applies steps in order. (1) `expect` checks kinds and counts (`"Block*2"`). (2) `remove` deletes subtrees (not root). (3) `change` edits `name`, `kind`, `unset`, `props`, `clear` and `node`. (4) `insert` adds into `into` with `first?` or `after?` (refuses `at`, assigns fresh ids). (5) Updates document `name`, `previews`, `contract`, `state`, `sequences`, `typeImports`, `rootVariant` and `clear`. Base paths resolve before edits; value refs use finished paths or base ids.
+- `apply(base, variant, library) -> Document`: copies base and applies steps in order. (1) `expect` checks kinds and counts (`"Block*2"`). (2) `remove` deletes subtrees (not root). (3) `change` edits `name`, `kind`, `unset`, `props`, `clear` and `node`. (4) `insert` adds into `into` with `first?` or `after?` (refuses `at`, assigns fresh ids). (5) Updates document `name`, `previews`, `contract`, `state`, `sequences`, `targets`, `typeImports`, `rootVariant` and `clear`. Base paths resolve before edits; value refs use finished paths or base ids.
 - `diff(base, edited) -> Variant`: computes minimal variant with `expect` guards for all touched/referenced nodes and ancestors.
 - `emit(variant) -> string`, `parse(source) -> Variant`: deterministic round-trip module format (bare simple literals, rejects unknown fields/schemas).
 - `store(base: () -> string, delta: LinkStore, library, options?) -> LinkStore`: presents resolved design to `Design.link`/editor while persisting diffs to `delta` (never writes `base`).
