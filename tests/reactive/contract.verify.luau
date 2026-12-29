@@ -291,9 +291,7 @@ describe("watches", function()
 			escaped = use
 			use(count)
 		end)
-		expect(function()
-			escaped(count)
-		end):toThrow "outside a reactive body"
+		Support.invalidCall("outside a reactive body", escaped, count)
 	end)
 end)
 

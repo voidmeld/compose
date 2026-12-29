@@ -2,7 +2,7 @@
 
 local apply = require "../src/design/apply-property"
 local UI = require "./ui"
-local Environment = require "./environment"
+local Environment = require "../src/design/environment"
 local Compose = require "../src/core"
 local Design = require "../src/design"
 
@@ -14,8 +14,8 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 	local udim, udim2, enum = ui.values.udim, ui.values.udim2, ui.values.enum
 	local FONT = ui.values.font("rbxasset://fonts/families/BuilderSans.json", "Medium")
 
-	local function color(text: string): unknown?
-		return if string.match(text, "^#%x%x%x%x%x%x$") then ui.hex(text) else nil
+	local function color(text: Design.Literal?): unknown?
+		return if type(text) == "string" and string.match(text, "^#%x%x%x%x%x%x$") then ui.hex(text) else nil
 	end
 
 	local function make(class: string, props: { [string]: unknown }): Compose.Node
@@ -55,7 +55,7 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			ui.set(instance, "AutomaticSize", enum("AutomaticSize", automatic))
 		end)
 		apply(props.background, function(value: Design.Literal?)
-			local parsed = if type(value) == "string" then color(value) else nil
+			local parsed = color(value)
 			if parsed then
 				ui.set(instance, "BackgroundColor3", parsed)
 			end
@@ -77,8 +77,7 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			ui.set(node, "TextSize", numberOf(value) or 16)
 		end)
 		apply(props.textColor, function(value: Design.Literal?)
-			local parsed = if type(value) == "string" then color(value) else nil
-			ui.set(node, "TextColor3", parsed or ui.rgb(235, 238, 242))
+			ui.set(node, "TextColor3", color(value) or ui.rgb(235, 238, 242))
 		end)
 	end
 

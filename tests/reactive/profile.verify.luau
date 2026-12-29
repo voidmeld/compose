@@ -116,9 +116,7 @@ describe("profiler attribution", function()
 			return use(level) // 10
 		end)
 		Profile.label(percent, "levelPercent")
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" { Size = percent }
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame", { Size = percent })
 		for value = 99, 90, -1 do
 			level:set(value)
 			world.settle()
@@ -239,9 +237,7 @@ describe("profiler disposal", function()
 		local baseline = held()
 		start()
 		local label = labeled("a", "label")
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" { Text = label, Activated = function() end }
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame", { Text = label, Activated = function() end })
 		label:set "b"
 		world.settle()
 		dispose()

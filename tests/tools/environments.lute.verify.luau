@@ -64,26 +64,18 @@ describe("production environments", function()
 		local marker = {}
 		local client = true
 		local disconnected = 0
-		local signal = {
-			Connect = function(_self: unknown, callback: (number) -> ())
-				callback(0.25)
-				return {
-					Disconnect = function()
-						disconnected += 1
-					end,
-				}
-			end,
-		}
-		local serverSignal = {
-			Connect = function(_self: unknown, callback: (number) -> ())
-				callback(0.5)
-				return {
-					Disconnect = function()
-						disconnected += 1
-					end,
-				}
-			end,
-		}
+		local function signalOf(delta: number)
+			return {
+				Connect = function(_self: unknown, callback: (number) -> ())
+					callback(delta)
+					return {
+						Disconnect = function()
+							disconnected += 1
+						end,
+					}
+				end,
+			}
+		end
 		local loader = Lute.loader.new {
 			transform = forbidEnvironment,
 			globals = {
@@ -94,8 +86,8 @@ describe("production environments", function()
 							IsClient = function()
 								return client
 							end,
-							PreRender = signal,
-							Heartbeat = serverSignal,
+							PreRender = signalOf(0.25),
+							Heartbeat = signalOf(0.5),
 						}
 					end,
 				},

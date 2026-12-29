@@ -1,16 +1,26 @@
 --!strict
 
 local Compose = require "../../src/core"
-local ComposeRoblox = require "../../src/roblox"
 local Support = require "../support"
+local RobloxSupport = require "../support/roblox"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function fresh(): Support.Emulator
-	Compose.__resetForTests()
-	ComposeRoblox.__resetForTests()
-	return Support.emulator()
+local function fresh()
+	local emulator = RobloxSupport.fresh()
+	local runtime = Compose.createRuntime(emulator.adapter)
+	local function mountFrame(props: Compose.Props): (() -> (), Compose.Node)
+		return runtime.mount(function()
+			return runtime.create "Frame"(props)
+		end, emulator.root)
+	end
+	return emulator,
+		runtime,
+		mountFrame,
+		function(): { Support.Instance }
+			return emulator.environment.childrenOf(Support.instance(emulator.root))
+		end
 end
 
 local function operations(emulator: Support.Emulator): { string }
@@ -32,14 +42,10 @@ describe("roblox test scene adapter", function()
 		end)
 
 		it("logs the render verbs a mount and a disposal issue", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, _, mountFrame, placed = fresh()
 
 			emulator.clearLog()
-			local dispose, frame = runtime.mount(function()
-				return Frame { Name = "Panel", Attributes = { Tier = 2 } }
-			end, emulator.root)
+			local dispose, frame = mountFrame { Name = "Panel", Attributes = { Tier = 2 } }
 
 			expect(emulator.environment.propertyOf(Support.instance(frame), "Name")):toBe "Panel"
 			expect(emulator.environment.attributeOf(Support.instance(frame), "Tier")):toBe(2)
@@ -55,20 +61,18 @@ describe("roblox test scene adapter", function()
 			emulator.clearLog()
 			dispose()
 			expect(operations(emulator)):toContain "destroyNode"
-			expect(emulator.environment.childrenOf(Support.instance(emulator.root))):toEqual {}
+			expect(placed()):toEqual {}
 		end)
 
 		it("drives the frame loop from step", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, runtime = fresh()
 			local target = Compose.cell(0)
 
 			local dispose, frame = runtime.mount(function()
 				local smooth = runtime.spring(function(use)
 					return use(target)
 				end, { period = 0.1 })
-				return Frame {
+				return runtime.create "Frame" {
 					LayoutOrder = function(use)
 						return math.round(use(smooth))
 					end,
@@ -90,93 +94,63 @@ describe("roblox test scene adapter", function()
 
 	describe("failure injection", function()
 		it("unwinds a failed node creation and leaves nothing behind", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, _, mountFrame, placed = fresh()
 			local before = emulator.environment.liveObjects()
 
 			emulator.failNext "createNode"
-			local ok, err: unknown = pcall(function()
-				runtime.mount(function()
-					return Frame {}
-				end, emulator.root)
-			end)
+			local ok, err: unknown = pcall(mountFrame, {})
 
 			expect(ok):toBe(false)
 			expect(tostring(err)):toContain "injected failure in createNode"
 			expect(emulator.environment.liveObjects()):toBe(before)
-			expect(emulator.environment.childrenOf(Support.instance(emulator.root))):toEqual {}
+			expect(placed()):toEqual {}
 		end)
 
 		it("unwinds a failed property write and destroys the node it was writing to", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, _, mountFrame, placed = fresh()
 			local before = emulator.environment.liveObjects()
 
 			emulator.failNext "setProperty"
-			local ok = pcall(function()
-				runtime.mount(function()
-					return Frame { Name = "Doomed" }
-				end, emulator.root)
-			end)
+			local ok = pcall(mountFrame, { Name = "Doomed" })
 
 			expect(ok):toBe(false)
 			expect(emulator.environment.liveObjects()):toBe(before)
-			expect(emulator.environment.childrenOf(Support.instance(emulator.root))):toEqual {}
+			expect(placed()):toEqual {}
 		end)
 
 		it("refuses an attribute on demand, and reports it by name", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, _, mountFrame, placed = fresh()
 
 			emulator.failNext "setAttribute"
-			local ok, err: unknown = pcall(function()
-				runtime.mount(function()
-					return Frame { Attributes = { Tier = 1 } }
-				end, emulator.root)
-			end)
+			local ok, err: unknown = pcall(mountFrame, { Attributes = { Tier = 1 } })
 
 			expect(ok):toBe(false)
 			local report = Compose.parseDiagnostic(tostring(err))
 			expect(report ~= nil):toBe(true)
 			expect((Support.required(report)).code):toBe "props/attribute-value"
-			expect(emulator.environment.childrenOf(Support.instance(emulator.root))):toEqual {}
+			expect(placed()):toEqual {}
 		end)
 
 		it("counts down the injected failures and then stops", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, _, mountFrame, placed = fresh()
 
 			emulator.failNext("createNode", 2)
 			for _ = 1, 2 do
-				expect(pcall(function()
-					runtime.mount(function()
-						return Frame {}
-					end, emulator.root)
-				end)):toBe(false)
+				expect(pcall(mountFrame, {})):toBe(false)
 			end
 
-			local dispose = runtime.mount(function()
-				return Frame {}
-			end, emulator.root)
-			expect(#emulator.environment.childrenOf(Support.instance(emulator.root))):toBe(1)
+			local dispose = mountFrame {}
+			expect(#placed()):toBe(1)
 			dispose()
 		end)
 
 		it("clears an injection that was never spent", function()
-			local emulator = fresh()
-			local runtime = Compose.createRuntime(emulator.adapter)
-			local Frame = runtime.create "Frame"
+			local emulator, _, mountFrame, placed = fresh()
 
 			emulator.failNext "insertChild"
 			emulator.clearFailures()
-			local dispose = runtime.mount(function()
-				return Frame {}
-			end, emulator.root)
-			expect(#emulator.environment.childrenOf(Support.instance(emulator.root))):toBe(1)
+			local dispose = mountFrame {}
+			expect(#placed()):toBe(1)
 			dispose()
 		end)
 	end)

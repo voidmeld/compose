@@ -9,29 +9,36 @@ local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
+local function project(name: string, module: string, body: ((string, string) -> string) -> ())
+	Checks.temporaryDirectory.run(Checks.temporaryDirectory.root(), name, function(root)
+		local function write(file: string, contents: string): string
+			fs.writeStringToFile(root .. "/" .. file, contents)
+			return root .. "/" .. file
+		end
+		local aliases = { subject = path.format(process.cwd()) .. module }
+		write(".luaurc", json.serialize { languageMode = "strict", aliases = aliases })
+		body(write)
+		return 0
+	end)
+end
+
+local function analyze(...: string)
+	return process.run { "luau-lsp", "analyze", "--flag:LuauSolverV2=true", ... }
+end
+
 describe("host node types", function()
 	it("accepts opaque tables and native objects and rejects non-node values", function()
-		local source = path.format(process.cwd()) .. "/src/core"
-		Checks.temporaryDirectory.run(Checks.temporaryDirectory.root(), "compose-node-types", function(root)
-			fs.writeStringToFile(
-				root .. "/.luaurc",
-				json.serialize {
-					languageMode = "strict",
-					aliases = { subject = source },
-				}
-			)
-			local definitions = root .. "/native.d.luau"
-			fs.writeStringToFile(
-				definitions,
+		project("compose-node-types", "/src/core", function(write)
+			local definitions = write(
+				"native.d.luau",
 				[[declare extern type NativeNode with
 	Name: string
 end
 declare nativeNode: NativeNode
 ]]
 			)
-			local valid = root .. "/valid.luau"
-			fs.writeStringToFile(
-				valid,
+			local valid = write(
+				"valid.luau",
 				[[--!strict
 local Compose = require "@subject"
 local native: Compose.Node = nativeNode
@@ -61,17 +68,10 @@ end
 return native, tableNode, child, decorate, mount, optional, fragment, portal, adoptNative, adoptTable
 ]]
 			)
-			local accepted = process.run {
-				"luau-lsp",
-				"analyze",
-				"--flag:LuauSolverV2=true",
-				"--definitions=" .. definitions,
-				valid,
-			}
+			local accepted = analyze("--definitions=" .. definitions, valid)
 			expect(accepted.ok):toBe(true)
-			local invalid = root .. "/invalid.luau"
-			fs.writeStringToFile(
-				invalid,
+			local invalid = write(
+				"invalid.luau",
 				[[--!strict
 local Compose = require "@subject"
 local numberNode: Compose.Node = 4
@@ -98,45 +98,29 @@ end
 return numberNode, functionNode, nilNode, inspect, invalidProperties, invalidFragment, invalidDirective, invalidPortal, invalidAdopt
 ]]
 			)
-			local rejected = process.run {
-				"luau-lsp",
-				"analyze",
-				"--flag:LuauSolverV2=true",
-				"--definitions=" .. definitions,
-				invalid,
-			}
+			local rejected = analyze("--definitions=" .. definitions, invalid)
 			expect(rejected.ok):toBe(false)
 			local diagnostics = rejected.stdout .. rejected.stderr
 			for _, line in { 3, 4, 5, 7, 10, 13, 16, 19, 22 } do
 				expect(diagnostics):toContain(`invalid.luau({line},`)
 			end
-			return 0
 		end)
 	end)
 end)
 
 describe("readable value types", function()
 	it("preserves readable and shared-resource covariance and rejects nullable narrowing", function()
-		local source = path.format(process.cwd()) .. "/src/core"
-		Checks.temporaryDirectory.run(Checks.temporaryDirectory.root(), "compose-readable-types", function(root)
-			fs.writeStringToFile(
-				root .. "/.luaurc",
-				json.serialize {
-					languageMode = "strict",
-					aliases = { subject = source },
-				}
-			)
-			local valid = root .. "/valid.luau"
-			fs.writeStringToFile(
-				root .. "/bridge.luau",
+		project("compose-readable-types", "/src/core", function(write)
+			write(
+				"bridge.luau",
 				[[--!strict
 local Compose = require "@subject"
 export type Module = typeof(Compose)
 return {}
 ]]
 			)
-			fs.writeStringToFile(
-				valid,
+			local valid = write(
+				"valid.luau",
 				[[--!strict
 local Compose = require "@subject"
 local Bridge = require "./bridge"
@@ -166,11 +150,10 @@ end
 return widen, widenReadable, read, widenShared, acquire, createShared
 ]]
 			)
-			local accepted = process.run { "luau-lsp", "analyze", "--flag:LuauSolverV2=true", valid }
+			local accepted = analyze(valid)
 			expect(accepted.ok):toBe(true)
-			local invalid = root .. "/invalid.luau"
-			fs.writeStringToFile(
-				invalid,
+			local invalid = write(
+				"invalid.luau",
 				[[--!strict
 local Compose = require "@subject"
 local function narrow(value: Compose.Value<string?>): Compose.ReadOnlyValue<string>
@@ -188,28 +171,21 @@ end
 return narrow, narrowReadable, narrowShared, privateState
 ]]
 			)
-			local rejected = process.run { "luau-lsp", "analyze", "--flag:LuauSolverV2=true", invalid }
+			local rejected = analyze(invalid)
 			expect(rejected.ok):toBe(false)
 			expect(rejected.stdout .. rejected.stderr):toContain "invalid.luau(4,9): TypeError"
 			expect(rejected.stdout .. rejected.stderr):toContain "invalid.luau(7,9): TypeError"
 			expect(rejected.stdout .. rejected.stderr):toContain "invalid.luau(10,9): TypeError"
 			expect(rejected.stdout .. rejected.stderr):toContain "invalid.luau(13,9): TypeError"
-			return 0
 		end)
 	end)
 end)
 
 describe("Roblox engine types", function()
 	it("accepts a supplied engine with narrower callbacks and extra signal capabilities", function()
-		local source = path.format(process.cwd()) .. "/src/roblox"
-		Checks.temporaryDirectory.run(Checks.temporaryDirectory.root(), "compose-engine-types", function(root)
-			fs.writeStringToFile(
-				root .. "/.luaurc",
-				json.serialize { languageMode = "strict", aliases = { subject = source } }
-			)
-			local file = root .. "/engine.luau"
-			fs.writeStringToFile(
-				file,
+		project("compose-engine-types", "/src/roblox", function(write)
+			local file = write(
+				"engine.luau",
 				[[--!strict
 local Roblox = require "@subject"
 type EmittingSignal = Roblox.Signal<number> & { Fire: (number) -> () }
@@ -232,9 +208,8 @@ end
 return supplied
 ]]
 			)
-			local checked = process.run { "luau-lsp", "analyze", "--flag:LuauSolverV2=true", file }
+			local checked = analyze(file)
 			expect(checked.ok):toBe(true)
-			return 0
 		end)
 	end)
 end)

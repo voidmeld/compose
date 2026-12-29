@@ -108,9 +108,11 @@ describe("keyed cache", function()
 		Compose.owner.dispose(owner)
 	end)
 	it("requires an active owner", function()
-		expect(function()
-			Compose.createKeyedCache { build = tostring, destroy = noop, maxRetained = 4 }
-		end):toThrow "createKeyedCache ran outside an owner"
+		Support.invalidCall(
+			"createKeyedCache ran outside an owner",
+			Compose.createKeyedCache,
+			{ build = tostring, destroy = noop, maxRetained = 4 }
+		)
 	end)
 	it("destroys overflow instead of retaining without bound when maxRetained is 0", function()
 		local destroyed: { Entry } = {}

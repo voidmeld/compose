@@ -6,7 +6,6 @@ local Devices = require "./devices"
 local UI = require "./ui"
 local Stage = require "./stage"
 local Stage3D = require "./stage3d"
-local Projection = require "./projection"
 local StageRender = require "./stage-render"
 
 export type SlotSample = (Design.Library, Devices.Profile) -> unknown
@@ -46,6 +45,94 @@ export type Options = StageRender.Context & {
 	backdrop: (() -> unknown)?,
 }
 
+local function project(
+	ui: UI.UI,
+	library: Design.Library,
+	device: Devices.Profile,
+	seen: { [Design.Library]: Design.Library }
+): Design.Library
+	if seen[library] then
+		return seen[library]
+	end
+	local projected = table.clone(library)
+	seen[library] = projected
+	projected.kinds = {}
+	for name, kind in library.kinds do
+		local copy = table.clone(kind)
+		if kind.design then
+			local imported = table.clone(kind.design)
+			imported.library = project(ui, imported.library, device, seen)
+			copy.design = imported
+		end
+		copy.build = function(props: { [string]: Design.Resolved }, children: { unknown }, name: string): unknown
+			local source = kind.build(props, children, name)
+			if not ui.isA(source, "LayerCollector") then
+				return source
+			end
+			local runtime = ui.runtime
+			local enabled = runtime.observe(ui.node(source), "Enabled")
+			local out: Compose.Props = {
+				Name = name,
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				Visible = function(use: Compose.Use): boolean
+					return use(enabled) == true
+				end,
+			}
+			if ui.isA(source, "ScreenGui") then
+				local mode = runtime.observe(ui.node(source), "ScreenInsets")
+				local function area(use: Compose.Use): Devices.Rect
+					local name = string.match(tostring(use(mode)), "([^%.]+)$") or "CoreUISafeInsets"
+					return Devices.area(device, name)
+				end
+				out.Position = function(use: Compose.Use): unknown
+					local rect = area(use)
+					return ui.values.udim2(0, rect.x, 0, rect.y)
+				end
+				out.Size = function(use: Compose.Use): unknown
+					local rect = area(use)
+					return ui.values.udim2(0, rect.width, 0, rect.height)
+				end
+			elseif ui.isA(source, "BillboardGui") then
+				local size = runtime.observe(ui.node(source), "Size")
+				local offset = runtime.observe(ui.node(source), "StudsOffsetWorldSpace")
+				local function pixels(use: Compose.Use): number
+					return device.size.Y
+						/ (
+							2
+							* math.tan(math.rad(device.fieldOfView) / 2)
+							* math.max(0.01, 12 - ui.vector(use(offset)).Z)
+						)
+				end
+				out.AnchorPoint = ui.values.vector2(0.5, 0.5)
+				out.Position = function(use: Compose.Use): unknown
+					local world = ui.vector(use(offset))
+					local factor = pixels(use)
+					return ui.values.udim2(0.5, world.X * factor, 0.5, -world.Y * factor)
+				end
+				out.Size = function(use: Compose.Use): unknown
+					local value, factor = use(size), pixels(use)
+					local x, y = ui.get(value, "X"), ui.get(value, "Y")
+					return ui.values.udim2(
+						0,
+						ui.number(x, "Offset") + ui.number(x, "Scale") * factor,
+						0,
+						ui.number(y, "Offset") + ui.number(y, "Scale") * factor
+					)
+				end
+			else
+				error("Unsupported Design layer collector: " .. ui.text(source, "ClassName"))
+			end
+			for index, child in children do
+				out[index] = ui.node(child)
+			end
+			return runtime.create "Frame"(out)
+		end
+		projected.kinds[name] = copy
+	end
+	return projected
+end
+
 return function(
 	ui: UI.UI,
 	session: Design.Session,
@@ -55,12 +142,11 @@ return function(
 	readOnly: boolean?
 ): Canvas
 	local Chrome = require "./chrome"(ui)
-	local Theme = Chrome.theme
-	local set = Theme.set
+	local set = Chrome.set
 	local udim2, enum = ui.values.udim2, ui.values.enum
-	local root = set(Theme.scroller "DesignDevices", {
+	local root = set(Chrome.scroller "DesignDevices", {
 		BackgroundTransparency = if options.scene then 1 else 0,
-		BackgroundColor3 = Theme.color.canvas,
+		BackgroundColor3 = Chrome.color.canvas,
 		Size = udim2(1, 0, 1, 0),
 		Parent = parent,
 	})
@@ -154,13 +240,13 @@ return function(
 		if context.dispose then
 			releases[#releases + 1] = Compose.owner.own(ui.owner, context.dispose)
 		end
-		local frame = set(Theme.frame(device.id, Theme.color.canvas), {
+		local frame = set(Chrome.frame(device.id, Chrome.color.canvas), {
 			BackgroundTransparency = if options.scene then 1 else nil,
 			LayoutOrder = index,
 			ClipsDescendants = true,
 			Parent = root,
 		})
-		set(Theme.label(device.name, Theme.color.text, Theme.size.text, Theme.font.bold), {
+		set(Chrome.label(device.name, Chrome.color.text, Chrome.size.text, Chrome.font.bold), {
 			Name = "DeviceName",
 			Visible = header > 0,
 			Size = udim2(1, -24, 0, 24),
@@ -168,16 +254,16 @@ return function(
 			Parent = frame,
 		})
 		local facts = `{device.size.X} × {device.size.Y} · {device.inputMode} · Text {device.textScale}`
-		set(Theme.label(facts, Theme.color.secondary, Theme.size.small), {
+		set(Chrome.label(facts, Chrome.color.secondary, Chrome.size.small), {
 			Name = "DeviceFacts",
 			Visible = header > 0,
 			Size = udim2(1, -24, 0, 24),
 			Position = udim2(0, 12, 0, 28),
 			Parent = frame,
 		})
-		local body = Theme.frame "DeviceCanvas"
-		Theme.place(body, frame, udim2(1, 0, 1, -header), udim2(0, 0, 0, header))
-		local library = Projection(ui, context.library or session.library, device)
+		local body = Chrome.frame "DeviceCanvas"
+		Chrome.place(body, frame, udim2(1, 0, 1, -header), udim2(0, 0, 0, header))
+		local library = project(ui, context.library or session.library, device, {})
 		local slots = table.clone(context.slots or options.slots or {})
 		for slotName, sample in context.slotSamples or options.slotSamples or {} do
 			if slots[slotName] == nil then
@@ -198,9 +284,9 @@ return function(
 			slots = slots,
 		}
 		if library.space == "3d" then
-			entry.scene = Stage3D(ui)(session, body, shared, options.scene)
+			entry.scene = Stage3D(ui, session, body, shared, options.scene)
 		else
-			entry.stage = Stage(ui)(session, body, shared, {
+			entry.stage = Stage(ui, session, body, shared, {
 				size = { X = device.size.X, Y = device.size.Y },
 				backdrop = context.backdrop or options.backdrop,
 				compact = #devices > 1,

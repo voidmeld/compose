@@ -125,30 +125,26 @@ describe("runtime.connect", function()
 	it("subscribes to an existing node and releases with the owner", function()
 		local world, external = pokable()
 		world.host.declareEvent("External", "Poked")
-		local pokes = 0
+		local pokes, poke = Support.tally()
 		local dispose = mountFrame(world, function()
-			world.runtime.connect(external, "Poked", function()
-				pokes += 1
-			end)
+			world.runtime.connect(external, "Poked", poke)
 		end)
 		world.host.dispatch(external, "Poked")
-		expect(pokes):toBe(1)
+		expect(pokes.count):toBe(1)
 		dispose()
 		world.host.dispatch(external, "Poked")
-		expect({ pokes, world.host.liveSubscriptions(), world.host.isAlive(external) }):toEqual { 1, 0, true }
+		expect({ pokes.count, world.host.liveSubscriptions(), world.host.isAlive(external) }):toEqual { 1, 0, true }
 	end)
 	it("returns an unsubscribe that is safe to call twice", function()
 		local world, external = pokable()
-		local pokes = 0
+		local pokes, poke = Support.tally()
 		local dispose = mountFrame(world, function()
-			local off = world.runtime.connect(external, "Poked", function()
-				pokes += 1
-			end)
+			local off = world.runtime.connect(external, "Poked", poke)
 			off()
 			off()
 		end)
 		world.host.dispatch(external, "Poked")
-		expect({ pokes, world.host.liveSubscriptions() }):toEqual { 0, 0 }
+		expect({ pokes.count, world.host.liveSubscriptions() }):toEqual { 0, 0 }
 		dispose()
 	end)
 	it("refuses outside a mount, and refuses a non-node", function()

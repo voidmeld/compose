@@ -65,15 +65,13 @@ describe("resource pool", function()
 		end
 	end)
 	it("reuses reset resources and releases everything exactly once", function()
-		local resets = 0
-		local pool, counts, owner = makePool(1, function()
-			resets += 1
-		end)
+		local resets, reset = Support.tally()
+		local pool, counts, owner = makePool(1, reset)
 		local first = pool.acquire()
 		first.release()
 		first.release()
 		local second = pool.acquire()
-		expect({ second.value.id, counts.created, resets }):toEqual { 1, 1, 1 }
+		expect({ second.value.id, counts.created, resets.count }):toEqual { 1, 1, 1 }
 		Compose.owner.dispose(owner)
 		expect(counts.destroyed):toBe(1)
 		second.release()

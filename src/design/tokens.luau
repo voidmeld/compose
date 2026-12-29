@@ -10,11 +10,14 @@ export type Cursor = {
 	read take: (expected: string?, ended: string?) -> Token,
 	read accept: (expected: string) -> boolean,
 	read seq: (...string) -> (),
+	read name: () -> string,
+	read quoted: (message: string) -> string,
+	read dotted: () -> string,
+	read lookahead: () -> string,
 }
 
 local function tokenize(code: string): { Token }
-	local tokens: { Token } = {}
-	local at = 1
+	local tokens: { Token }, at = {}, 1
 	local function push(kind: Kind, text: string)
 		tokens[#tokens + 1] = { kind = kind, text = text, start = at, finish = at + #text - 1 }
 		at += #text
@@ -48,8 +51,8 @@ end
 
 local function unquote(text: string): string
 	return (
-		string.gsub(string.sub(text, 2, -2), "\\(.)", function(escaped: string): string
-			return if escaped == "n" then "\n" elseif escaped == "t" then "\t" else escaped
+		string.gsub(string.sub(text, 2, -2), "\\(.)", function(e: string): string
+			return if e == "n" then "\n" elseif e == "t" then "\t" else e
 		end)
 	)
 end
@@ -61,32 +64,59 @@ local function cursor(code: string): Cursor
 		local token = tokens[self.at + (offset or 0)]
 		return if token then token.text else ""
 	end
+	local function isKind(kind: Kind, offset: number?): boolean
+		local token = tokens[self.at + (offset or 0)]
+		return token ~= nil and token.kind == kind
+	end
 	local function take(expected: string?, ended: string?): Token
 		local token = assert(tokens[self.at], ended or "The design source ended early")
 		assert(expected == nil or token.text == expected, `Expected {expected or ""} but found {token.text}`)
 		self.at += 1
 		return token
 	end
+	local function accept(expected: string): boolean
+		local found = peek() == expected
+		if found then
+			self.at += 1
+		end
+		return found
+	end
+	local function name(): string
+		local token = take()
+		assert(token.kind == "name", `Expected a name but found {token.text}`)
+		return token.text
+	end
+	local function dotted(): string
+		local path = name()
+		while accept "." do
+			path ..= "." .. name()
+		end
+		return path
+	end
 	self = {
 		at = 1,
 		tokens = tokens,
 		peek = peek,
-		isKind = function(kind: Kind, offset: number?): boolean
-			local token = tokens[self.at + (offset or 0)]
-			return token ~= nil and token.kind == kind
-		end,
+		isKind = isKind,
 		take = take,
-		accept = function(expected: string): boolean
-			local found = peek() == expected
-			if found then
-				self.at += 1
-			end
-			return found
-		end,
+		accept = accept,
 		seq = function(...: string)
 			for index = 1, select("#", ...) do
 				take((select(index, ...)))
 			end
+		end,
+		name = name,
+		quoted = function(message: string): string
+			local token = take()
+			assert(token.kind == "string", message)
+			return unquote(token.text)
+		end,
+		dotted = dotted,
+		lookahead = function(): string
+			local start = self.at
+			local path = if isKind "name" then dotted() else ""
+			self.at = start
+			return path
 		end,
 	}
 	return self

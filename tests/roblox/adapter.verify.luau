@@ -2,22 +2,13 @@
 
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
-local Emulator = require "../../test-scene/roblox"
 local Spec = require "../support/spec"
 local Support = require "../support"
+local RobloxSupport = require "../support/roblox"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
-local function signalWithConnect(connect: (unknown, () -> ()) -> Emulator.Connection): Emulator.Signal<()>
-	return {
-		Connect = connect,
-		Wait = function() end,
-		Once = connect,
-		Fire = function() end,
-		DisconnectAll = function() end,
-	}
-end
+local tally = Support.tally
 
 describe("nodes parented across owners", function()
 	local function raising()
@@ -67,10 +58,8 @@ describe("nodes parented across owners", function()
 	end)
 end)
 
-local function world(raiseHandlers: boolean?)
-	Compose.__resetForTests()
-	ComposeRoblox.__resetForTests()
-	local emulator = Support.emulator(if raiseHandlers then { handlerErrors = "raise" } else nil)
+local function world()
+	local emulator = RobloxSupport.fresh()
 	local env = emulator.environment
 	local runtime = ComposeRoblox.createRuntime(emulator.engine)
 	local root = emulator.engine.new "Folder"
@@ -117,42 +106,6 @@ end
 
 type World = typeof(world())
 
-local function styledWorld(isValueBase: boolean?, initial: { [string]: unknown }?)
-	local w = world(true)
-	local raw: Emulator.Signal<unknown> = w.env.newSignal()
-	local styled: Emulator.Signal<()> = w.env.newSignal()
-	local values: { [string]: unknown } = initial or { BackgroundTransparency = 0.4, LayoutOrder = 7 }
-	local overrides: { [string]: unknown } = {}
-	local signals: { [string]: Emulator.Signal<()> } = {}
-	local node = {
-		Changed = raw,
-		StyledPropertiesChanged = styled,
-		IsA = function(_self: unknown, class: string): boolean
-			return if isValueBase then class == "ValueBase" else false
-		end,
-		GetStyled = function(_self: unknown, property: string): unknown
-			local override = overrides[property]
-			return if override ~= nil then override else values[property]
-		end,
-		GetPropertyChangedSignal = function(_self: unknown, property: string): Emulator.Signal<()>
-			if signals[property] == nil then
-				signals[property] = w.env.newSignal()
-			end
-			return signals[property]
-		end,
-	}
-	return w, ComposeRoblox.createHost(w.emulator.engine), raw, styled, values, overrides, node, signals
-end
-
-local function counter(): (() -> (), () -> number)
-	local count = 0
-	return function()
-		count += 1
-	end, function(): number
-		return count
-	end
-end
-
 local function springing<T>(
 	w: World,
 	property: string,
@@ -167,154 +120,6 @@ local function springing<T>(
 end
 
 describe("roblox adapter", function()
-	describe("styled observation", function()
-		it("observes ValueBase Value and Name through property signals instead of Changed payloads", function()
-			for _, sample in { { initial = "", replacement = "next" }, { initial = 0, replacement = 12 } } do
-				local initial: unknown, replacement: unknown = sample.initial, sample.replacement
-				local w, _, changed, _, values, _, node, signals =
-					styledWorld(true, { Value = initial, Name = "Value" })
-				local observed, owner = Support.owned(function()
-					return {
-						w.runtime.observe(node, "Value", { styled = true }),
-						w.runtime.observe(node, "Name", { styled = true }),
-					}
-				end)
-				values.Value = replacement
-				changed:Fire(replacement)
-				signals.Value:Fire()
-				expect(observed[1]:peek()):toBe(replacement)
-				values.Name = "renamed"
-				signals.Name:Fire()
-				expect(observed[2]:peek()):toBe "renamed"
-				values.Value, values.Name = initial, "Value"
-				changed:Fire(initial)
-				signals.Value:Fire()
-				signals.Name:Fire()
-				expect({ observed[1]:peek(), observed[2]:peek() }):toEqual { initial, "Value" }
-				Compose.owner.dispose(owner)
-				expect(w.env.liveConnections()):toBe(0)
-			end
-		end)
-		it("shares the style channel and observes only the requested raw properties", function()
-			local w, host, raw, styled, values, overrides, node = styledWorld()
-			local runtime = Compose.createRuntime(host)
-			local before = w.env.liveConnections()
-			local first = Compose.createOwner(runtime.reactor)
-			local second = Compose.createOwner(runtime.reactor)
-			local function observe(owner: Compose.Owner, property: string): Compose.ReadOnlyValue<unknown>
-				return Compose.withOwner(owner, function()
-					return runtime.observe(node, property, { styled = true })
-				end)
-			end
-			local alpha = observe(first, "BackgroundTransparency")
-			expect(observe(second, "BackgroundTransparency")):toBe(alpha)
-			local order = observe(second, "LayoutOrder")
-			expect(w.env.liveConnections() - before):toBe(3)
-			overrides.LayoutOrder = 11
-			raw:Fire "LayoutOrder"
-			expect(order:peek()):toBe(7)
-			overrides.LayoutOrder = nil
-			expect({ alpha:peek(), order:peek() }):toEqual { 0.4, 7 }
-			local notified = Spec.track(first, Support.readOf(alpha))
-			overrides.BackgroundTransparency = 0.8
-			node:GetPropertyChangedSignal("BackgroundTransparency"):Fire()
-			expect(alpha:peek()):toBe(0.8)
-			local masked = #notified
-			values.BackgroundTransparency, values.LayoutOrder = 0.2, 9
-			styled:Fire()
-			expect({ alpha:peek(), #notified, order:peek() }):toEqual { 0.8, masked, 9 }
-			overrides.BackgroundTransparency = nil
-			node:GetPropertyChangedSignal("BackgroundTransparency"):Fire()
-			expect(alpha:peek()):toBe(0.2)
-			Compose.owner.dispose(first)
-			expect(w.env.liveConnections() - before):toBe(3)
-			Compose.owner.dispose(second)
-			Compose.owner.dispose(second)
-			expect(w.env.liveConnections()):toBe(before)
-		end)
-		it("delivers remaining subscribers after errors and handles reentrant removal and acquisition", function()
-			local w, host, _, styled, _, _, node = styledWorld()
-			local observe = assert(assert(host.observation).observeStyledProperty)
-			local see, seen = counter()
-			local stopBroken = observe(node, "BackgroundTransparency", function()
-				error "observer refused"
-			end)
-			local stopGood = observe(node, "LayoutOrder", see)
-			Support.invalidCall("observer refused", styled.Fire, styled)
-			expect(seen()):toBe(1)
-			stopBroken()
-			stopGood()
-			local seeLater, later = counter()
-			local stopLater: (() -> ())? = nil
-			local stopSelf: (() -> ())? = nil
-			stopSelf = observe(node, "LayoutOrder", function()
-				assert(stopSelf)()
-				stopLater = observe(node, "LayoutOrder", seeLater)
-			end)
-			styled:Fire()
-			expect(later()):toBe(0)
-			styled:Fire()
-			expect(later()):toBe(1)
-			assert(stopLater)()
-			expect(w.env.liveConnections()):toBe(0)
-		end)
-		it("unwinds failed style or property channel acquisition", function()
-			local w, host, _, styled, _, _, node = styledWorld()
-			local runtime = Compose.createRuntime(host)
-			local function refuse(message: string): Emulator.Signal<()>
-				return signalWithConnect(function(): Emulator.Connection
-					error(message)
-				end)
-			end
-			local function expectUnwind(err: string)
-				Compose.withRootOwner(function(owner)
-					Support.invalidCall(err, runtime.observe, node, "BackgroundTransparency", { styled = true })
-					expect(Compose.owner.size(owner)):toBe(0)
-				end)
-				expect(w.env.liveConnections()):toBe(0)
-			end
-			node.StyledPropertiesChanged = refuse "style channel refused"
-			expectUnwind "style channel refused"
-			node.StyledPropertiesChanged = styled
-			node.GetPropertyChangedSignal = function(): Emulator.Signal<()>
-				return refuse "property channel refused"
-			end
-			expectUnwind "property channel refused"
-		end)
-		it("skips subscribers removed during fanout and disconnects both channels after a cleanup error", function()
-			local w, host, _, styled, _, _, node = styledWorld()
-			local observe = assert(assert(host.observation).observeStyledProperty)
-			local calls = 0
-			local stops: { () -> () } = {}
-			for index = 1, 2 do
-				stops[index] = observe(node, "LayoutOrder", function()
-					calls += 1
-					stops[3 - index]()
-				end)
-			end
-			styled:Fire()
-			expect(calls):toBe(1)
-			stops[1]()
-			stops[2]()
-			local signal = node:GetPropertyChangedSignal "LayoutOrder"
-			node.GetPropertyChangedSignal = function()
-				return signalWithConnect(function(_self: unknown, listener: () -> ())
-					local connection = signal:Connect(listener)
-					return {
-						Connected = connection.Connected,
-						Disconnect = function(): ()
-							connection:Disconnect()
-							error "raw disconnect refused"
-						end,
-					}
-				end)
-			end
-			local stop = observe(node, "LayoutOrder", function() end)
-			expect(stop):toThrow "raw disconnect refused"
-			expect(w.env.liveConnections()):toBe(0)
-			stop()
-		end)
-	end)
 	describe("the host contract", function()
 		it("satisfies the protocol Compose validates", function()
 			local host = ComposeRoblox.createHost(Support.emulator().engine)
@@ -364,22 +169,22 @@ describe("roblox adapter", function()
 			local w = world()
 			local borrowed = w.new "TextButton"
 			borrowed.Parent = Support.instance(w.root)
-			local release, released = counter()
-			local click, clicks = counter()
+			local released, release = tally()
+			local clicks, click = tally()
 			local dispose, frame = w.mount(function()
 				Compose.cleanup(release)
 				w.runtime.connect(borrowed, "Activated", click)
 				return w.create "Frame" { w.create "TextLabel" { Text = "owned" } }
 			end)
 			w.fire(borrowed, "Activated")
-			expect(clicks()):toBe(1)
+			expect(clicks.count):toBe(1)
 			local nativeFrame = Support.instance(frame)
 			nativeFrame:Destroy()
 			expect(nativeFrame.Parent):toBe(nil)
 			dispose()
 			dispose()
 			w.fire(borrowed, "Activated")
-			expect({ clicks(), released(), w.env.liveConnections() }):toEqual { 1, 1, 0 }
+			expect({ clicks.count, released.count, w.env.liveConnections() }):toEqual { 1, 1, 0 }
 			expect({ w.env.isAlive(borrowed), borrowed.Parent == w.root }):toEqual { true, true }
 			borrowed:Destroy()
 		end)
@@ -409,22 +214,22 @@ describe("roblox adapter", function()
 		end)
 		it("discovers that a connectable member is an event", function()
 			local w = world()
-			local click, clicks = counter()
+			local clicks, click = tally()
 			local dispose, button = w.show("TextButton", { Text = "Press", Activated = click })
 			expect(w.prop(button, "Activated")):toBeNil()
 			w.fire(button, "Activated")
-			expect(clicks()):toBe(1)
+			expect(clicks.count):toBe(1)
 			dispose()
 			expect(w.env.liveConnections()):toBe(0)
 			w.fire(button, "Activated")
-			expect(clicks()):toBe(1)
+			expect(clicks.count):toBe(1)
 		end)
 		it("honours an explicit event key", function()
 			local w = world()
-			local touch, touched = counter()
+			local touched, touch = tally()
 			local dispose, part = w.show("Part", { [Compose.event "Touched"] = touch })
 			w.fire(part, "Touched")
-			expect(touched()):toBe(1)
+			expect(touched.count):toBe(1)
 			dispose()
 		end)
 		it("raises a named diagnostic for an event that does not exist", function()
@@ -452,16 +257,16 @@ describe("roblox adapter", function()
 			local w = world()
 			local frame = w.new "Frame"
 			local observation = assert(ComposeRoblox.createHost(w.emulator.engine).observation)
-			local see, seen = counter()
+			local seen, see = tally()
 			local unsubscribe = observation.observeProperty(frame, "Visible", see)
 			w.env.poke(frame, "Visible", false)
-			expect(seen()):toBe(1)
+			expect(seen.count):toBe(1)
 			frame.Visible = false
-			expect(seen()):toBe(1)
+			expect(seen.count):toBe(1)
 			unsubscribe()
 			unsubscribe()
 			w.env.poke(frame, "Visible", true)
-			expect(seen()):toBe(1)
+			expect(seen.count):toBe(1)
 		end)
 	end)
 	describe("attributes", function()

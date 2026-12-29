@@ -4,7 +4,7 @@ local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
-local publish = Spec.publish
+local created, decorate, publish = Spec.created, Spec.decorate, Spec.publish
 
 type Own = (() -> ()) -> ()
 
@@ -19,20 +19,6 @@ end
 local function setupExternal(own: Own)
 	local world, owner = Support.worldWithOwner(own)
 	return world, owner, world.host.makeNode "External"
-end
-local function decorate(world: Support.World, owner: Compose.Owner, node: Compose.Node, props: Compose.Props)
-	Compose.withOwner(owner, function()
-		world.runtime.decorate(node, props)
-	end)
-end
-local function created(world: Support.World, owner: Compose.Owner, props: Compose.Props, replacement: Compose.Props?)
-	return Compose.withOwner(owner, function()
-		local node = world.create "Frame"(props)
-		if replacement ~= nil then
-			world.runtime.decorate(node, replacement)
-		end
-		return node
-	end)
 end
 local function expectProps(world: Support.World, node: Compose.Node, expected: { [string]: unknown }, ...: string)
 	local actual: { [string]: unknown } = {}
@@ -85,12 +71,7 @@ describe("binding replacement", function()
 				end,
 			}
 		end)
-		for _ = 1, 200 do
-			local garbage = table.create(4000)
-			for index = 1, 4000 do
-				garbage[index] = { index, index + 1 }
-			end
-		end
+		Spec.churnGarbage()
 		expect({ weak[1], world.host.propertyOf(node, "X") }):toEqual { nil, 12 }
 		local replacement = Compose.cell(12)
 		decorate(world, owner, node, { X = replacement })

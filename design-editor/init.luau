@@ -3,25 +3,26 @@
 local Compose = require "./src/core"
 local Design = require "./src/design"
 local DesignTypes = require "./src/design/types"
-local Environment = require "@self/environment"
+local Environment = require "./src/design/environment"
 local Editor = require "@self/editor"
+local EditorTypes = require "@self/editor-types"
 local UI = require "@self/ui"
 local RobloxLibrary = require "@self/roblox-library"
-local Roblox3DLibrary = require "@self/roblox-3d-library"
+local Roblox3DLibrary = require "./src/design/roblox-3d-library"
 local Devices = require "@self/devices"
 local Canvas = require "@self/canvas"
 local Prompt = require "@self/prompt"
 local ThemePanel = require "@self/theme-panel"
 local Stage3D = require "@self/stage3d"
-local RenderPreview = require "@self/render-preview"
+local StageRender = require "@self/stage-render"
 
 export type Environment = Environment.Environment
 export type Values = Environment.Values
 export type Point = UI.Point
-export type Editor = Editor.Editor
-export type Command = Editor.Command
-export type Result = Editor.Result
-export type Device = Editor.Device
+export type Editor = EditorTypes.Editor
+export type Command = EditorTypes.Command
+export type Result = EditorTypes.Result
+export type Device = EditorTypes.Device
 export type Frame = Canvas.Frame
 export type FrameContext = Canvas.Context
 export type SlotSample = Canvas.SlotSample
@@ -31,14 +32,14 @@ export type PromptResult = Prompt.Result
 export type ThemeValue = ThemePanel.Value
 export type ThemeField = ThemePanel.Field
 export type ThemeStore = ThemePanel.Store
-export type Preview = Editor.Preview
-export type RenderPreview = RenderPreview.RenderPreview
+export type Preview = EditorTypes.Preview
+export type RenderPreview = StageRender.RenderPreview
 export type Sequences = Roblox3DLibrary.Sequences
 export type SceneTarget = Stage3D.Target
 export type CameraPreset = Stage3D.Preset
 export type CameraState = Stage3D.CameraState
-export type Options = Editor.Options & { environment: Environment.Environment }
-export type Workspace = Editor.SharedOptions & {
+export type Options = EditorTypes.Options & { environment: Environment.Environment }
+export type Workspace = EditorTypes.SharedOptions & {
 	environment: Environment.Environment,
 	library: Design.Library,
 	root: string,
@@ -46,13 +47,14 @@ export type Workspace = Editor.SharedOptions & {
 }
 export type Kit = DesignTypes.Kit
 
-local function create(
+local function build(
+	environment: Environment.Environment,
 	library: Design.Library,
 	initial: Design.Document,
 	parent: Compose.Node,
-	options: Options
-): Editor.Editor
-	local ui = UI.create(options.runtime, options.environment)
+	options: EditorTypes.Options
+): EditorTypes.Editor
+	local ui = UI.create(options.runtime, environment)
 	local dispose: () -> () = function() end
 	local configured = table.clone(options)
 	configured.onClose = function()
@@ -61,27 +63,23 @@ local function create(
 			options.onClose()
 		end
 	end
-	local ok, result = pcall(function(): Editor.Editor
-		return Compose.withOwner(ui.owner, function(): Editor.Editor
+	local ok, result = pcall(function(): EditorTypes.Editor
+		return Compose.withOwner(ui.owner, function(): EditorTypes.Editor
 			return Editor(
 				ui,
 				function(
 					library: Design.Library,
 					initial: Design.Document,
 					parent: Compose.Node,
-					nestedOptions: Editor.Options
-				): Editor.Editor
-					return create(library, initial, parent, {
-						runtime = nestedOptions.runtime,
-						environment = options.environment,
-						link = nestedOptions.link,
-						token = nestedOptions.token,
-						resolveToken = nestedOptions.resolveToken,
-						tokens = nestedOptions.tokens,
-						stageSize = nestedOptions.stageSize,
-					})
-				end
-			)(library, initial, parent, configured)
+					nestedOptions: EditorTypes.Options
+				): EditorTypes.Editor
+					return build(environment, library, initial, parent, nestedOptions)
+				end,
+				library,
+				initial,
+				parent,
+				configured
+			)
 		end)
 	end)
 	if not ok then
@@ -105,7 +103,7 @@ local function create(
 			error(cleanupFailure, 0)
 		end
 	end
-	local editor: Editor.Editor = {
+	local editor: EditorTypes.Editor = {
 		root = result.root,
 		session = result.session,
 		canvas = result.canvas,
@@ -126,6 +124,15 @@ local function create(
 	return editor
 end
 
+local function create(
+	library: Design.Library,
+	initial: Design.Document,
+	parent: Compose.Node,
+	options: Options
+): EditorTypes.Editor
+	return build(options.environment, library, initial, parent, options)
+end
+
 local function kit(name: string, open: () -> Workspace): Kit
 	return {
 		name = name,
@@ -140,7 +147,6 @@ local function kit(name: string, open: () -> Workspace): Kit
 					link.write(current, Design.emit(initial, library))
 				end
 			end
-			local devices = workspace.devices or Devices.all
 			local released = false
 			local function release()
 				if not released then
@@ -156,7 +162,7 @@ local function kit(name: string, open: () -> Workspace): Kit
 				environment = workspace.environment,
 				scene = workspace.scene,
 				identity = workspace.identity,
-				devices = devices,
+				devices = workspace.devices or Devices.all,
 				device = workspace.device,
 				frame = workspace.frame,
 				prompt = workspace.prompt,
@@ -179,10 +185,9 @@ local function kit(name: string, open: () -> Workspace): Kit
 				release()
 				error(result, 0)
 			end
-			local editor = result
 			return {
 				dispose = function()
-					editor.dispose()
+					result.dispose()
 					release()
 				end,
 			}

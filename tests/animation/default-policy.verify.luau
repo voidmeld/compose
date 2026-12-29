@@ -75,9 +75,7 @@ describe("host reduced motion default", function()
 		local _, adapter = hosted()
 		for _, policy in { true, {} } do
 			Support.invoke(rawset, adapter, "reducedMotion", policy)
-			expect(function()
-				Compose.createRuntime(adapter)
-			end):toThrow "animation/bad-reduced-motion"
+			Support.invalidCall("animation/bad-reduced-motion", Compose.createRuntime, adapter)
 		end
 	end)
 end)

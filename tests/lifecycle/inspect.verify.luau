@@ -1,6 +1,7 @@
 --!strict
 
 local Compose = require "../../src/core"
+local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
 
@@ -44,25 +45,15 @@ describe("inspector attribution", function()
 		Inspect.label(root, "root")
 		local children: { Compose.Owner } = {}
 		Support.weakValues(children)
-		local released = 0
+		local released, release = Support.tally()
 		for index = 1, 12 do
 			local child = Compose.owner.createChild(root)
-			Compose.owner.own(child, function()
-				released += 1
-			end)
+			Compose.owner.own(child, release)
 			children[index] = child
 		end
-		local function allocate()
-			for _ = 1, 40 do
-				local garbage = table.create(4000)
-				for index = 1, 4000 do
-					garbage[index] = { index, index + 1 }
-				end
-			end
-		end
 		expect(assert(Inspect.owner(root)).totalHolding):toBe(24)
-		allocate()
-		expect({ assert(Inspect.owner(root)).totalHolding, Inspect.snapshot().detached[1].descendants, released }):toEqual {
+		Spec.churnGarbage(40)
+		expect({ assert(Inspect.owner(root)).totalHolding, Inspect.snapshot().detached[1].descendants, released.count }):toEqual {
 			24,
 			12,
 			0,
@@ -70,9 +61,9 @@ describe("inspector attribution", function()
 		Compose.owner.dispose(children[1])
 		expect(assert(Inspect.owner(root)).totalHolding):toBe(22)
 		Compose.owner.dispose(root)
-		expect(released):toBe(12)
+		expect(released.count):toBe(12)
 		for _ = 1, 8 do
-			allocate()
+			Spec.churnGarbage(40)
 			if next(children) == nil then
 				break
 			end
@@ -194,9 +185,7 @@ describe("inspector disposal", function()
 	it("holds nothing after stopping, and a second session starts from zero", function()
 		local world = Support.world()
 		Inspect.start()
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" { Name = "One" }
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame", { Name = "One" })
 		expect(#Inspect.snapshot().mounts):toBe(1)
 		dispose()
 		Inspect.stop()
@@ -209,9 +198,7 @@ describe("inspector disposal", function()
 
 	it("stops reporting a tree that has been disposed", function()
 		withInspect(function(world)
-			local dispose = world.runtime.mount(function()
-				return world.create "Frame" { Name = "Temporary" }
-			end, world.root)
+			local dispose = Spec.mountKind(world, "Frame", { Name = "Temporary" })
 			expect(#Inspect.snapshot().mounts):toBe(1)
 			dispose()
 			local after = Inspect.snapshot()
@@ -223,9 +210,7 @@ describe("inspector disposal", function()
 		local world = Support.world()
 		local baselineInstances, baselineConnections = world.host.liveNodes(), world.host.liveSubscriptions()
 		Inspect.start()
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" { Name = "Panel", Activated = function() end }
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame", { Name = "Panel", Activated = function() end })
 		Inspect.snapshot()
 		dispose()
 		Inspect.stop()
@@ -344,9 +329,7 @@ describe("trackedNodes as a diagnostic", function()
 
 	it("is a non-negative integer census, not a value a spec asserts a delta on", function()
 		withInspect(function(world)
-			local dispose = world.runtime.mount(function()
-				return world.create "Frame" { Name = "Root" }
-			end, world.root)
+			local dispose = Spec.mountKind(world, "Frame", { Name = "Root" })
 			local report = Inspect.snapshot()
 			expect({ math.floor(report.trackedNodes) == report.trackedNodes, report.trackedNodes >= 0 }):toEqual {
 				true,
@@ -389,9 +372,7 @@ describe("inspector output", function()
 	it("is deterministic and carries no application value", function()
 		withInspect(function(world)
 			local secret = Compose.cell "a-value-that-must-not-appear"
-			local dispose = world.runtime.mount(function()
-				return world.create "Frame" { Name = "Panel", Text = secret }
-			end, world.root)
+			local dispose = Spec.mountKind(world, "Frame", { Name = "Panel", Text = secret })
 			local report = Inspect.snapshot()
 			local first = Inspect.format(report)
 			expect(Inspect.format(report)):toBe(first)

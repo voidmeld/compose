@@ -150,10 +150,14 @@ local function domainIt(name: string, body: (Compose.Reactor, Compose.Owner, (()
 	end)
 end
 
-local function mountNode(world: Support.World, own: (() -> ()) -> (), kind: string, props: Compose.Props): Compose.Node
-	local dispose, node = world.runtime.mount(function()
-		return world.create(kind)(props)
+local function mountKind(world: Support.World, kind: string, props: Compose.Props?): (() -> (), Compose.Node)
+	return world.runtime.mount(function()
+		return world.create(kind)(props or {})
 	end, world.root)
+end
+
+local function mountNode(world: Support.World, own: (() -> ()) -> (), kind: string, props: Compose.Props): Compose.Node
+	local dispose, node = mountKind(world, kind, props)
 	own(dispose)
 	return node
 end
@@ -163,7 +167,59 @@ local function publish<T>(world: Support.World, cell: Compose.Value<T>, value: T
 	world.settle()
 end
 
+local function worldWith(kind: string, event: string?): (Support.World, Compose.Node)
+	local world = Support.world()
+	if event ~= nil then
+		world.host.declareEvent(kind, event)
+	end
+	return world, world.host.makeNode(kind)
+end
+
+local function disposeIdle(world: Support.World, owner: Compose.Owner)
+	Compose.owner.dispose(owner)
+	Test.expect({ Support.listeners(world), world.host.liveSubscriptions() }):toEqual { 0, 0 }
+end
+
+local function variable<T>(value: T): ({ value: T }, (...unknown) -> T)
+	local held = { value = value }
+	return held, function(...: unknown): T
+		return held.value
+	end
+end
+
+local function churnGarbage(rounds: number?)
+	for _ = 1, rounds or 200 do
+		local garbage = table.create(4000)
+		for index = 1, 4000 do
+			garbage[index] = { index, index + 1 }
+		end
+	end
+end
+
+local function decorate(world: Support.World, owner: Compose.Owner, node: Compose.Node, props: Compose.Props)
+	Compose.withOwner(owner, function()
+		world.runtime.decorate(node, props)
+	end)
+end
+
+local function created(world: Support.World, owner: Compose.Owner, props: Compose.Props, replacement: Compose.Props?)
+	return Compose.withOwner(owner, function()
+		local node = world.create "Frame"(props)
+		if replacement ~= nil then
+			world.runtime.decorate(node, replacement)
+		end
+		return node
+	end)
+end
+
 return {
+	decorate = decorate,
+	created = created,
+	mountKind = mountKind,
+	worldWith = worldWith,
+	variable = variable,
+	disposeIdle = disposeIdle,
+	churnGarbage = churnGarbage,
 	ownedDomain = ownedDomain,
 	track = track,
 	listen = listen,

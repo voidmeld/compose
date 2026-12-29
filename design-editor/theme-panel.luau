@@ -27,12 +27,11 @@ end
 
 local function create(ui: UI.UI, parent: Compose.Node, store: Store)
 	local Chrome = require "./chrome"(ui)
-	local Theme = Chrome.theme
-	local set, udim2 = Theme.set, ui.values.udim2
-	local root = set(Theme.scroller "DesignTheme", { Size = udim2(1, 0, 1, 0), Visible = false, Parent = parent })
-	Theme.pad(root, 12, 12, 4, 12)
-	Theme.list(root, ui.values.enum("FillDirection", "Vertical"), 8)
-	local status = set(Theme.label("Shared tokens", Theme.color.secondary, Theme.size.small), {
+	local set, udim2 = Chrome.set, ui.values.udim2
+	local root = set(Chrome.scroller "DesignTheme", { Size = udim2(1, 0, 1, 0), Visible = false, Parent = parent })
+	Chrome.pad(root, 12, 12, 4, 12)
+	Chrome.list(root, ui.values.enum("FillDirection", "Vertical"), 8)
+	local status = set(Chrome.label("Shared tokens", Chrome.color.secondary, Chrome.size.small), {
 		Name = "ThemeStatus",
 		Size = udim2(1, 0, 0, 24),
 		LayoutOrder = 0,
@@ -53,9 +52,9 @@ local function create(ui: UI.UI, parent: Compose.Node, store: Store)
 	end
 	local release = Chrome.watching(function()
 		for index, field in store.fields do
-			local row = set(Theme.frame(field.id), { Size = udim2(1, 0, 0, 60), LayoutOrder = index, Parent = root })
-			Theme.place(Theme.label(field.label, Theme.color.secondary, Theme.size.small), row, udim2(1, 0, 0, 24))
-			local input = set(Theme.field "", {
+			local row = set(Chrome.frame(field.id), { Size = udim2(1, 0, 0, 60), LayoutOrder = index, Parent = root })
+			Chrome.place(Chrome.label(field.label, Chrome.color.secondary, Chrome.size.small), row, udim2(1, 0, 0, 24))
+			local input = set(Chrome.field "", {
 				Name = "TokenValue",
 				Size = udim2(1, 0, 0, 32),
 				Position = udim2(0, 0, 0, 26),

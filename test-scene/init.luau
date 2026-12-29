@@ -17,7 +17,6 @@ export type Operation =
 	| "destroyNode"
 	| "connectEvent"
 	| "setName"
-
 export type Counts = {
 	createNode: number,
 	setProperty: number,
@@ -34,11 +33,10 @@ export type Counts = {
 	observeProperty: number,
 	frameListeners: number,
 }
-
+export type Options = { ordersChildren: boolean?, namesNodes: boolean? }
 export type TestScene = {
 	adapter: Compose.Host,
 	root: Node,
-
 	makeNode: (kind: string) -> Node,
 	kindOf: (node: Node) -> string?,
 	propertyOf: (node: Node, key: string) -> unknown,
@@ -48,18 +46,14 @@ export type TestScene = {
 	parentOf: (node: Node) -> Node?,
 	isAlive: (node: Node) -> boolean,
 	handlerCount: (node: Node, event: string) -> number,
-
 	declareEvent: (kind: string, event: string) -> (),
 	dispatch: (node: Node, event: string, ...unknown) -> (),
 	poke: (node: Node, key: string, value: unknown) -> (),
-
 	step: (delta: number) -> (),
 	stepPhase: (phase: string, delta: number) -> (),
 	now: () -> number,
-
 	failNext: (operation: Operation, times: number?) -> (),
 	clearFailures: () -> (),
-
 	counts: () -> Counts,
 	resetCounts: () -> (),
 	liveNodes: () -> number,
@@ -69,7 +63,7 @@ export type TestScene = {
 }
 
 type Handler = (...unknown) -> ()
-
+type PhaseEntry = { body: (number) -> (), priority: number, order: number, live: boolean }
 type Record = {
 	kind: string,
 	sequence: number,
@@ -82,45 +76,76 @@ type Record = {
 	observers: { [string]: { () -> () } },
 }
 
-local ATTRIBUTE_TYPES: { [string]: true } = {
-	string = true,
-	number = true,
-	boolean = true,
-	["nil"] = true,
+local ATTRIBUTE_TYPES: { [string]: true } = { string = true, number = true, boolean = true, ["nil"] = true }
+local ZERO_COUNTS: Counts = {
+	createNode = 0,
+	setProperty = 0,
+	setAttribute = 0,
+	setName = 0,
+	clearProperty = 0,
+	insertChild = 0,
+	moveChild = 0,
+	removeChild = 0,
+	destroyNode = 0,
+	connectEvent = 0,
+	disconnectEvent = 0,
+	dispatchEvent = 0,
+	observeProperty = 0,
+	frameListeners = 0,
 }
 
-local function zeroCounts(): Counts
-	return {
-		createNode = 0,
-		setProperty = 0,
-		setAttribute = 0,
-		setName = 0,
-		clearProperty = 0,
-		insertChild = 0,
-		moveChild = 0,
-		removeChild = 0,
-		destroyNode = 0,
-		connectEvent = 0,
-		disconnectEvent = 0,
-		dispatchEvent = 0,
-		observeProperty = 0,
-		frameListeners = 0,
-	}
+local function detach<T>(entries: { T }, entry: T)
+	local at = table.find(entries, entry)
+	if at ~= nil then
+		table.remove(entries, at)
+	end
 end
 
-export type Options = {
-	ordersChildren: boolean?,
-	namesNodes: boolean?,
-}
+local function subscribe<T>(entries: { T }, entry: T, released: (() -> ())?): () -> ()
+	table.insert(entries, entry)
+	local removed = false
+	return function()
+		if removed then
+			return
+		end
+		removed = true
+		if released then
+			released()
+		end
+		detach(entries, entry)
+	end
+end
+
+local function bucketOf<T>(map: { [string]: { T } }, key: string): { T }
+	local bucket = map[key]
+	if bucket == nil then
+		bucket = {}
+		map[key] = bucket
+	end
+	return bucket
+end
+
+local function fire<A...>(listeners: { (A...) -> () }?, ...: A...)
+	if listeners ~= nil then
+		for _, listener in table.clone(listeners) do
+			listener(...)
+		end
+	end
+end
+
+local function describe(record: Record): string
+	return ("%s#%d"):format(record.kind, record.sequence)
+end
 
 local function create(options: Options?): TestScene
 	local records: { [Node]: Record } = {}
-	local sequence = 0
-	local counts = zeroCounts()
+	local sequence, clock, phaseOrder = 0, 0, 0
+	local counts = table.clone(ZERO_COUNTS)
 	local failures = Failures.create "TestScene"
 	local checkFailure = failures.check
-	local clock = 0
 	local frameListeners: { (number) -> () } = {}
+	local phaseListeners: { [string]: { PhaseEntry } } = {}
+	local eventKinds: { [string]: true } = {}
 
 	local function recordOf(node: Node, operation: string): Record
 		local record = records[node]
@@ -150,128 +175,14 @@ local function create(options: Options?): TestScene
 		return node
 	end
 
-	local function detach<T>(entries: { T }, entry: T)
-		local at = table.find(entries, entry)
-		if at ~= nil then
-			table.remove(entries, at)
-		end
-	end
-
-	local function subscribe<T>(entries: { T }, entry: T, released: (() -> ())?): () -> ()
-		table.insert(entries, entry)
-		local removed = false
-		return function()
-			if removed then
-				return
-			end
-			removed = true
-			if released then
-				released()
-			end
-			detach(entries, entry)
-		end
-	end
-
 	local function releaseFrameListener()
 		counts.frameListeners -= 1
 	end
 
-	local eventKinds: { [string]: true } = {}
-
-	local function createNode(kind: string): Node
-		checkFailure "createNode"
-		counts.createNode += 1
-		return newNode(kind)
-	end
-
-	local function setName(node: Node, label: string)
-		checkFailure "setName"
-		counts.setName += 1
-		local record = records[node]
-		if record ~= nil then
-			record.name = label
-		end
-	end
-
-	local function notifyObservers(record: Record, key: string)
-		local listeners = record.observers[key]
-		if listeners == nil then
-			return
-		end
-		for _, listener in table.clone(listeners) do
-			listener()
-		end
-	end
-
-	local function setProperty(node: Node, key: string, value: unknown)
-		checkFailure "setProperty"
-		counts.setProperty += 1
-		local record = recordOf(node, "setProperty")
+	local function writeProperty(node: Node, operation: string, key: string, value: unknown)
+		local record = recordOf(node, operation)
 		record.properties[key] = value
-		notifyObservers(record, key)
-	end
-
-	local function setAttribute(node: Node, name: string, value: unknown): (boolean, string?)
-		counts.setAttribute += 1
-		if failures.refuses "setAttribute" then
-			return false, "TestScene: injected refusal in setAttribute"
-		end
-		local kind = type(value)
-		if not ATTRIBUTE_TYPES[kind] then
-			return false, ("TestScene: attributes hold string, number, boolean or nil, not %s"):format(kind)
-		end
-		recordOf(node, "setAttribute").attributes[name] = value
-		return true, nil
-	end
-
-	local function clearProperty(node: Node, key: string)
-		checkFailure "clearProperty"
-		counts.clearProperty += 1
-		local record = recordOf(node, "clearProperty")
-		record.properties[key] = nil
-		notifyObservers(record, key)
-	end
-
-	local function insertChild(parent: Node, child: Node, position: number?)
-		checkFailure "insertChild"
-		counts.insertChild += 1
-		local parentRecord = recordOf(parent, "insertChild")
-		local childRecord = recordOf(child, "insertChild")
-
-		local previousParent = childRecord.parent
-		if previousParent ~= nil then
-			detach(recordOf(previousParent, "insertChild").children, child)
-		end
-
-		local at = if position ~= nil then position else #parentRecord.children + 1
-		at = math.clamp(at, 1, #parentRecord.children + 1)
-		table.insert(parentRecord.children, at, child)
-		childRecord.parent = parent
-	end
-
-	local function moveChild(parent: Node, child: Node, position: number)
-		checkFailure "moveChild"
-		counts.moveChild += 1
-		local parentRecord = recordOf(parent, "moveChild")
-		local at = table.find(parentRecord.children, child)
-		if at == nil then
-			error("TestScene.moveChild: the node is not a child of that parent", 0)
-		end
-		table.remove(parentRecord.children, at)
-		local target = math.clamp(position, 1, #parentRecord.children + 1)
-		table.insert(parentRecord.children, target, child)
-	end
-
-	local function removeChild(parent: Node, child: Node)
-		checkFailure "removeChild"
-		counts.removeChild += 1
-		local parentRecord = records[parent]
-		local childRecord = records[child]
-		if parentRecord == nil or childRecord == nil or childRecord.parent ~= parent then
-			return
-		end
-		detach(parentRecord.children, child)
-		childRecord.parent = nil
+		fire(record.observers[key])
 	end
 
 	local function destroyNode(node: Node)
@@ -281,200 +192,149 @@ local function create(options: Options?): TestScene
 			return
 		end
 		counts.destroyNode += 1
-
 		local parent = record.parent
 		if parent ~= nil and records[parent] ~= nil then
 			detach(records[parent].children, node)
 		end
-
 		for _, child in table.clone(record.children) do
 			destroyNode(child)
 		end
-
 		records[node] = nil
-	end
-
-	local function connectEvent<Args...>(node: Node, event: string, handler: (Args...) -> ()): () -> ()
-		checkFailure "connectEvent"
-		counts.connectEvent += 1
-		local record = recordOf(node, "connectEvent")
-		local bucket = record.handlers[event] or {}
-		record.handlers[event] = bucket
-		return subscribe(bucket, function(...: unknown)
-			Dynamic.invoke(handler, ...)
-		end, function()
-			counts.disconnectEvent += 1
-		end)
-	end
-
-	local function classifyKey(node: Node, key: string): Compose.KeyKind
-		local record = records[node]
-		if record ~= nil and eventKinds[record.kind .. "." .. key] then
-			return "event"
-		end
-		return "property"
-	end
-
-	local function readProperty(node: Node, key: string): unknown
-		return recordOf(node, "readProperty").properties[key]
-	end
-
-	local function observeProperty(node: Node, key: string, listener: () -> ()): () -> ()
-		counts.observeProperty += 1
-		local record = recordOf(node, "observeProperty")
-		local bucket = record.observers[key] or {}
-		record.observers[key] = bucket
-		return subscribe(bucket, listener)
-	end
-
-	local function onFrame(listener: (number) -> ()): () -> ()
-		counts.frameListeners += 1
-		return subscribe(frameListeners, listener, releaseFrameListener)
-	end
-
-	type PhaseEntry = { body: (number) -> (), priority: number, order: number, live: boolean }
-	local phaseListeners: { [string]: { PhaseEntry } } = {}
-	local phaseOrder = 0
-	local function onPhase(phase: string, listener: (number) -> (), priority: number?): () -> ()
-		local listeners = phaseListeners[phase] or {}
-		phaseListeners[phase] = listeners
-		phaseOrder += 1
-		local entry: PhaseEntry = { body = listener, priority = priority or 0, order = phaseOrder, live = true }
-		counts.frameListeners += 1
-		return subscribe(listeners, entry, function()
-			entry.live = false
-			releaseFrameListener()
-		end)
-	end
-
-	local function describe(record: Record): string
-		return ("%s#%d"):format(record.kind, record.sequence)
-	end
-
-	local function describeNode(node: Node): string
-		local record = records[node]
-		if record == nil then
-			return "<destroyed node>"
-		end
-		return describe(record)
 	end
 
 	local host: Compose.Host = {
 		name = "test",
 		render = {
-			createNode = createNode,
-			setProperty = setProperty,
-			setAttribute = setAttribute,
-			clearProperty = clearProperty,
-			insertChild = insertChild,
-			moveChild = if options ~= nil and options.ordersChildren == false then nil else moveChild,
-			removeChild = removeChild,
+			createNode = function(kind: string): Node
+				checkFailure "createNode"
+				counts.createNode += 1
+				return newNode(kind)
+			end,
+			setProperty = function(node: Node, key: string, value: unknown)
+				checkFailure "setProperty"
+				counts.setProperty += 1
+				writeProperty(node, "setProperty", key, value)
+			end,
+			setAttribute = function(node: Node, name: string, value: unknown): (boolean, string?)
+				counts.setAttribute += 1
+				if failures.refuses "setAttribute" then
+					return false, "TestScene: injected refusal in setAttribute"
+				end
+				local kind = type(value)
+				if not ATTRIBUTE_TYPES[kind] then
+					return false, ("TestScene: attributes hold string, number, boolean or nil, not %s"):format(kind)
+				end
+				recordOf(node, "setAttribute").attributes[name] = value
+				return true, nil
+			end,
+			clearProperty = function(node: Node, key: string)
+				checkFailure "clearProperty"
+				counts.clearProperty += 1
+				writeProperty(node, "clearProperty", key, nil)
+			end,
+			insertChild = function(parent: Node, child: Node, position: number?)
+				checkFailure "insertChild"
+				counts.insertChild += 1
+				local parentRecord, childRecord = recordOf(parent, "insertChild"), recordOf(child, "insertChild")
+				if childRecord.parent ~= nil then
+					detach(recordOf(childRecord.parent, "insertChild").children, child)
+				end
+				local at = math.clamp(
+					if position ~= nil then position else #parentRecord.children + 1,
+					1,
+					#parentRecord.children + 1
+				)
+				table.insert(parentRecord.children, at, child)
+				childRecord.parent = parent
+			end,
+			moveChild = if options ~= nil and options.ordersChildren == false
+				then nil
+				else function(parent: Node, child: Node, position: number)
+					checkFailure "moveChild"
+					counts.moveChild += 1
+					local parentRecord = recordOf(parent, "moveChild")
+					local at = table.find(parentRecord.children, child)
+					if at == nil then
+						error("TestScene.moveChild: the node is not a child of that parent", 0)
+					end
+					table.remove(parentRecord.children, at)
+					table.insert(parentRecord.children, math.clamp(position, 1, #parentRecord.children + 1), child)
+				end,
+			removeChild = function(parent: Node, child: Node)
+				checkFailure "removeChild"
+				counts.removeChild += 1
+				local parentRecord, childRecord = records[parent], records[child]
+				if parentRecord == nil or childRecord == nil or childRecord.parent ~= parent then
+					return
+				end
+				detach(parentRecord.children, child)
+				childRecord.parent = nil
+			end,
 			destroyNode = destroyNode,
 		},
 		events = {
-			connectEvent = connectEvent,
-			classifyKey = classifyKey,
+			connectEvent = function<Args...>(node: Node, event: string, handler: (Args...) -> ()): () -> ()
+				checkFailure "connectEvent"
+				counts.connectEvent += 1
+				return subscribe(bucketOf(recordOf(node, "connectEvent").handlers, event), function(...: unknown)
+					Dynamic.invoke(handler, ...)
+				end, function()
+					counts.disconnectEvent += 1
+				end)
+			end,
+			classifyKey = function(node: Node, key: string): Compose.KeyKind
+				local record = records[node]
+				return if record ~= nil and eventKinds[record.kind .. "." .. key] then "event" else "property"
+			end,
 		},
 		observation = {
-			readProperty = readProperty,
-			observeProperty = observeProperty,
+			readProperty = function(node: Node, key: string): unknown
+				return recordOf(node, "readProperty").properties[key]
+			end,
+			observeProperty = function(node: Node, key: string, listener: () -> ()): () -> ()
+				counts.observeProperty += 1
+				return subscribe(bucketOf(recordOf(node, "observeProperty").observers, key), listener)
+			end,
 		},
-		naming = if options ~= nil and options.namesNodes == false then nil else { setName = setName },
+		naming = if options ~= nil and options.namesNodes == false
+			then nil
+			else {
+				setName = function(node: Node, label: string)
+					checkFailure "setName"
+					counts.setName += 1
+					local record = records[node]
+					if record ~= nil then
+						record.name = label
+					end
+				end,
+			},
 		frames = {
-			onFrame = onFrame,
+			onFrame = function(listener: (number) -> ()): () -> ()
+				counts.frameListeners += 1
+				return subscribe(frameListeners, listener, releaseFrameListener)
+			end,
 			now = function(): number
 				return clock
 			end,
-			onPhase = onPhase,
+			onPhase = function(phase: string, listener: (number) -> (), priority: number?): () -> ()
+				phaseOrder += 1
+				local entry: PhaseEntry = { body = listener, priority = priority or 0, order = phaseOrder, live = true }
+				counts.frameListeners += 1
+				return subscribe(bucketOf(phaseListeners, phase), entry, function()
+					entry.live = false
+					releaseFrameListener()
+				end)
+			end,
 		},
-		describeNode = describeNode,
+		describeNode = function(node: Node): string
+			local record = records[node]
+			return if record == nil then "<destroyed node>" else describe(record)
+		end,
 	}
-
-	local root = newNode "Root"
-
-	local function serialize(node: Node): string
-		local lines: { string } = {}
-		local function walk(current: Node, depth: number)
-			local record = records[current]
-			local indent = string.rep("  ", depth)
-			if record == nil then
-				table.insert(lines, indent .. "<destroyed>")
-				return
-			end
-			local keys: { string } = {}
-			for key in record.properties do
-				table.insert(keys, key)
-			end
-			table.sort(keys)
-			local rendered: { string } = {}
-			for _, key in keys do
-				local value = record.properties[key]
-				local shown = if type(value) == "string" then ("%q"):format(value) else tostring(value)
-				table.insert(rendered, ("%s=%s"):format(key, shown))
-			end
-			local events: { string } = {}
-			for event, handlers in record.handlers do
-				if #handlers > 0 then
-					table.insert(events, ("%s x%d"):format(event, #handlers))
-				end
-			end
-			table.sort(events)
-			local suffix = ""
-			if #rendered > 0 then
-				suffix ..= " { " .. table.concat(rendered, ", ") .. " }"
-			end
-			if #events > 0 then
-				suffix ..= " on[" .. table.concat(events, ", ") .. "]"
-			end
-			table.insert(lines, ("%s%s%s"):format(indent, record.kind, suffix))
-			for _, child in record.children do
-				walk(child, depth + 1)
-			end
-		end
-		walk(node, 0)
-		return table.concat(lines, "\n")
-	end
-
-	local function leaked(): { string }
-		local live: { Record } = {}
-		for _, record in records do
-			table.insert(live, record)
-		end
-		table.sort(live, function(left: Record, right: Record): boolean
-			return left.sequence < right.sequence
-		end)
-		local described: { string } = {}
-		for _, record in live do
-			table.insert(described, describe(record))
-		end
-		return described
-	end
-
-	local function liveNodes(): number
-		local total = 0
-		for _ in records do
-			total += 1
-		end
-		return total
-	end
-
-	local function liveSubscriptions(): number
-		local total = 0
-		for _, record in records do
-			for _, handlers in record.handlers do
-				total += #handlers
-			end
-			for _, observers in record.observers do
-				total += #observers
-			end
-		end
-		return total
-	end
 
 	return {
 		adapter = host,
-		root = root,
-
+		root = newNode "Root",
 		makeNode = newNode,
 		kindOf = function(node: Node): string?
 			local record = records[node]
@@ -503,39 +363,24 @@ local function create(options: Options?): TestScene
 			local handlers = recordOf(node, "handlerCount").handlers[event]
 			return if handlers ~= nil then #handlers else 0
 		end,
-
 		declareEvent = function(kind: string, event: string)
 			eventKinds[kind .. "." .. event] = true
 		end,
 		dispatch = function(node: Node, event: string, ...: unknown)
 			counts.dispatchEvent += 1
-			local handlers = recordOf(node, "dispatch").handlers[event]
-			if handlers == nil then
-				return
-			end
-			for _, handler in table.clone(handlers) do
-				handler(...)
-			end
+			fire(recordOf(node, "dispatch").handlers[event], ...)
 		end,
 		poke = function(node: Node, key: string, value: unknown)
-			local record = recordOf(node, "poke")
-			record.properties[key] = value
-			notifyObservers(record, key)
+			writeProperty(node, "poke", key, value)
 		end,
-
 		step = function(delta: number)
 			clock += delta
-			for _, listener in table.clone(frameListeners) do
-				listener(delta)
-			end
+			fire(frameListeners, delta)
 		end,
 		stepPhase = function(phase: string, delta: number)
 			local ordered = table.clone(phaseListeners[phase] or {})
 			table.sort(ordered, function(a: PhaseEntry, b: PhaseEntry): boolean
-				if a.priority ~= b.priority then
-					return a.priority < b.priority
-				end
-				return a.order < b.order
+				return if a.priority ~= b.priority then a.priority < b.priority else a.order < b.order
 			end)
 			local reported: { string } = {}
 			for _, entry in ordered do
@@ -553,23 +398,85 @@ local function create(options: Options?): TestScene
 		now = function(): number
 			return clock
 		end,
-
 		failNext = failures.next,
 		clearFailures = failures.clear,
-
 		counts = function(): Counts
 			return table.clone(counts)
 		end,
 		resetCounts = function()
-			counts = zeroCounts()
+			counts = table.clone(ZERO_COUNTS)
 		end,
-		liveNodes = liveNodes,
-		liveSubscriptions = liveSubscriptions,
-		leaked = leaked,
-		serialize = serialize,
+		liveNodes = function(): number
+			local total = 0
+			for _ in records do
+				total += 1
+			end
+			return total
+		end,
+		liveSubscriptions = function(): number
+			local total = 0
+			for _, record in records do
+				for _, handlers in record.handlers do
+					total += #handlers
+				end
+				for _, observers in record.observers do
+					total += #observers
+				end
+			end
+			return total
+		end,
+		leaked = function(): { string }
+			local live: { Record } = {}
+			for _, record in records do
+				table.insert(live, record)
+			end
+			table.sort(live, function(left: Record, right: Record): boolean
+				return left.sequence < right.sequence
+			end)
+			local described: { string } = {}
+			for _, record in live do
+				table.insert(described, describe(record))
+			end
+			return described
+		end,
+		serialize = function(node: Node): string
+			local lines: { string } = {}
+			local function walk(current: Node, depth: number)
+				local record, indent = records[current], string.rep("  ", depth)
+				if record == nil then
+					table.insert(lines, indent .. "<destroyed>")
+					return
+				end
+				local keys: { string } = {}
+				for key in record.properties do
+					table.insert(keys, key)
+				end
+				table.sort(keys)
+				local rendered: { string }, events: { string } = {}, {}
+				for _, key in keys do
+					local value = record.properties[key]
+					table.insert(
+						rendered,
+						("%s=%s"):format(key, if type(value) == "string" then ("%q"):format(value) else tostring(value))
+					)
+				end
+				for event, handlers in record.handlers do
+					if #handlers > 0 then
+						table.insert(events, ("%s x%d"):format(event, #handlers))
+					end
+				end
+				table.sort(events)
+				local props = if #rendered > 0 then " { " .. table.concat(rendered, ", ") .. " }" else ""
+				local on = if #events > 0 then " on[" .. table.concat(events, ", ") .. "]" else ""
+				table.insert(lines, ("%s%s%s%s"):format(indent, record.kind, props, on))
+				for _, child in record.children do
+					walk(child, depth + 1)
+				end
+			end
+			walk(node, 0)
+			return table.concat(lines, "\n")
+		end,
 	}
 end
 
-return {
-	create = create,
-}
+return { create = create }

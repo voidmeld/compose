@@ -17,6 +17,25 @@ local function ownedContainer(world: Support.World): (Compose.Node, Compose.Owne
 	end)
 end
 
+local function mountContainer(world: Support.World, fill: (Compose.Node) -> ()): (() -> (), Compose.Node)
+	return world.runtime.mount(function()
+		local frame = world.create "Frame" {}
+		fill(frame)
+		return frame
+	end, world.root)
+end
+
+local function expectDestroyed(world: Support.World, target: Compose.Node)
+	expect(world.host.isAlive(target)):toBe(false)
+	expectClean(world)
+end
+
+local function recordTarget(world: Support.World, order: { string }, target: Compose.Node)
+	Compose.cleanup(function()
+		table.insert(order, if world.host.isAlive(target) then "block:target-alive" else "block:target-gone")
+	end)
+end
+
 local function mountText(world: Support.World, target: Compose.Node, text: string?): (() -> (), Compose.Node)
 	return world.runtime.mount(function()
 		return world.create "Text" { Text = text or "inner" }
@@ -27,15 +46,11 @@ describe("the custody of a mount target", function()
 	describe("a target Compose destroys", function()
 		it("keeps owned custody, and stays in the destruction set", function()
 			local world = Support.world()
-			local container: Compose.Node?, child: Compose.Node? = nil, nil
-			local dispose = world.runtime.mount(function()
-				local frame = world.create "Frame" { Name = "Container" }
-				container = frame
+			local child: Compose.Node? = nil
+			local dispose, owned = mountContainer(world, function(frame)
 				local _, mounted = mountText(world, frame)
 				child = mounted
-				return frame
-			end, world.root)
-			local owned = assert(container)
+			end)
 			expect(Compose.custodyOf(owned)):toBe "owned"
 			expect(world.host.childrenOf(owned)):toEqual { child }
 			dispose()
@@ -53,40 +68,30 @@ describe("the custody of a mount target", function()
 			end, world.root)
 			expect(Compose.custodyOf(external)):toBe "adopted"
 			dispose()
-			expect(world.host.isAlive(external)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, external)
 		end)
 
 		it("disposes what was mounted there before destroying the target", function()
 			local world = Support.world()
 			local order: { string } = {}
-			local container: Compose.Node? = nil
-			local dispose = world.runtime.mount(function()
-				local frame = world.create "Frame" {}
-				container = frame
+			local dispose, owned = mountContainer(world, function(frame)
 				Support.recordCleanup(order, "target-scope")
 				world.runtime.mount(function()
 					Support.recordCleanup(order, "mounted-into-target")
 					return world.create "Text" {}
 				end, frame)
-				return frame
-			end, world.root)
+			end)
 			dispose()
 			expect(order):toEqual { "mounted-into-target", "target-scope" }
-			expect(world.host.isAlive(assert(container))):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, owned)
 		end)
 
 		it("leaves the target standing when only the mounted child is unmounted", function()
 			local world = Support.world()
-			local container: Compose.Node?, detach: (() -> ())? = nil, nil
-			local dispose = world.runtime.mount(function()
-				local frame = world.create "Frame" {}
-				container = frame
+			local detach: (() -> ())? = nil
+			local dispose, owned = mountContainer(world, function(frame)
 				detach = mountText(world, frame)
-				return frame
-			end, world.root)
-			local owned = assert(container)
+			end)
 			expect(#world.host.childrenOf(owned)):toBe(1)
 			world.host.resetCounts()
 			assert(detach)()
@@ -97,26 +102,19 @@ describe("the custody of a mount target", function()
 			}
 			expect(world.host.childrenOf(owned)):toEqual {}
 			dispose()
-			expect(world.host.isAlive(owned)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, owned)
 		end)
 
 		it("keeps owned custody for a fragment mounted into it", function()
 			local world = Support.world()
-			local container: Compose.Node? = nil
-			local dispose = world.runtime.mount(function()
-				local frame = world.create "Frame" {}
-				container = frame
+			local dispose, owned = mountContainer(world, function(frame)
 				world.runtime.mountFragment(function()
 					return { world.create "Text" { Text = "a" }, world.create "Text" { Text = "b" } }
 				end, frame)
-				return frame
-			end, world.root)
-			local owned = assert(container)
+			end)
 			expect({ Compose.custodyOf(owned), #world.host.childrenOf(owned) }):toEqual { "owned", 2 }
 			dispose()
-			expect(world.host.isAlive(owned)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, owned)
 		end)
 	end)
 
@@ -174,18 +172,12 @@ describe("the custody of a mount target", function()
 				return world.create "Frame" { Name = "Container" }
 			end)
 			world.runtime.mount(function()
-				Compose.cleanup(function()
-					table.insert(
-						order,
-						if world.host.isAlive(container) then "block:target-alive" else "block:target-gone"
-					)
-				end)
+				recordTarget(world, order, container)
 				return world.create "Text" { Text = "inner" }
 			end, container)
 			Compose.owner.dispose(owner)
 			expect(order):toEqual { "block:target-alive", "target-scope" }
-			expect(world.host.isAlive(container)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, container)
 		end)
 
 		it("leaves the target alive and owned when the block is unmounted by hand", function()
@@ -204,8 +196,7 @@ describe("the custody of a mount target", function()
 			detach()
 			expect(world.host.isAlive(container)):toBe(true)
 			Compose.owner.dispose(owner)
-			expect(world.host.isAlive(container)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, container)
 		end)
 
 		it("disposes two blocks in one target in reverse mount order", function()
@@ -214,9 +205,7 @@ describe("the custody of a mount target", function()
 			local container, owner = ownedContainer(world)
 			for _, name in { "first", "second" } do
 				world.runtime.mount(function()
-					Compose.cleanup(function()
-						table.insert(order, name)
-					end)
+					Support.recordCleanup(order, name)
 					return world.create "Text" { Text = name }
 				end, container)
 			end
@@ -235,19 +224,13 @@ describe("the custody of a mount target", function()
 			end)
 			expect(Compose.custodyOf(external)):toBe "adopted"
 			world.runtime.mountFragment(function()
-				Compose.cleanup(function()
-					table.insert(
-						order,
-						if world.host.isAlive(external) then "block:target-alive" else "block:target-gone"
-					)
-				end)
+				recordTarget(world, order, external)
 				return { world.create "Text" { Text = "a" } }
 			end, external)
 			expect({ Compose.custodyOf(external), #world.host.childrenOf(external) }):toEqual { "adopted", 1 }
 			Compose.owner.dispose(owner)
 			expect(order):toEqual { "block:target-alive" }
-			expect(world.host.isAlive(external)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, external)
 		end)
 
 		it("still holds only the mount when the target is one Compose does not destroy", function()
@@ -265,9 +248,7 @@ describe("the custody of a mount target", function()
 			local order: { string } = {}
 			local container, owner = ownedContainer(world)
 			world.host.failNext "createNode"
-			expect(function()
-				mountText(world, container, "never built")
-			end):toThrow "createNode"
+			Support.invalidCall("createNode", mountText, world, container, "never built")
 			expect({ Compose.custodyOf(container), world.host.isAlive(container), Compose.outstandingMounts() }):toEqual {
 				"owned",
 				true,
@@ -296,43 +277,31 @@ describe("the custody of a mount target", function()
 	describe("failure injection", function()
 		it("unwinds a failed mount into an owned target and leaves the target intact", function()
 			local world = Support.world()
-			local container: Compose.Node?, raised = nil, false
-			local dispose = world.runtime.mount(function()
-				local frame = world.create "Frame" {}
-				container = frame
+			local raised = false
+			local dispose, owned = mountContainer(world, function(frame)
 				world.host.failNext "createNode"
 				raised = not pcall(mountText, world, frame, "never built")
-				return frame
-			end, world.root)
-			local owned = assert(container)
+			end)
 			expect({ raised, Compose.custodyOf(owned), world.host.isAlive(owned) }):toEqual { true, "owned", true }
 			expect(world.host.childrenOf(owned)):toEqual {}
 			mountText(world, world.root, "second")()
 			dispose()
-			expect(world.host.isAlive(owned)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, owned)
 		end)
 
 		it("unwinds a failed insert into an owned target without demoting it", function()
 			local world = Support.world()
-			local container: Compose.Node?, raised = nil, false
-			local dispose = world.runtime.mount(function()
-				local frame = world.create "Frame" {}
-				container = frame
+			local raised = false
+			local dispose, owned = mountContainer(world, function(frame)
 				world.host.failNext "insertChild"
-				raised = not pcall(function()
-					world.runtime.mountFragment(function()
-						return { world.create "Text" { Text = "never placed" } }
-					end, frame)
-				end)
-				return frame
-			end, world.root)
-			local owned = assert(container)
+				raised = not pcall(world.runtime.mountFragment, function()
+					return { world.create "Text" { Text = "never placed" } }
+				end, frame)
+			end)
 			expect({ raised, Compose.custodyOf(owned) }):toEqual { true, "owned" }
 			expect(world.host.childrenOf(owned)):toEqual {}
 			dispose()
-			expect(world.host.isAlive(owned)):toBe(false)
-			expectClean(world)
+			expectDestroyed(world, owned)
 		end)
 	end)
 end)

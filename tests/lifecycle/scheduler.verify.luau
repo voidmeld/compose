@@ -7,13 +7,6 @@ local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 local FRAME = 1 / 60
 
-local function step(world: Support.World, seconds: number)
-	for _ = 1, math.round(seconds / FRAME) do
-		world.host.step(FRAME)
-	end
-	world.settle()
-end
-
 local function withScheduler(fn: (Support.World, Compose.Scheduler, Compose.Owner) -> ())
 	local world = Support.world()
 	local owner = Compose.createOwner(world.runtime.reactor)
@@ -29,18 +22,16 @@ end
 describe("owner scheduler", function()
 	it("runs a task once after its delay and holds no frame listener while idle", function()
 		withScheduler(function(world, scheduler)
-			local ran = 0
-			expect(world.host.counts().frameListeners):toBe(0)
-			scheduler.after(0.2, function()
-				ran += 1
-			end)
-			expect({ scheduler.pending(), world.host.counts().frameListeners }):toEqual { 1, 1 }
-			step(world, 0.1)
-			expect(ran):toBe(0)
-			step(world, 0.2)
-			expect(ran):toBe(1)
-			step(world, 0.5)
-			expect({ ran, scheduler.pending(), world.host.counts().frameListeners }):toEqual { 1, 0, 0 }
+			local ran, run = Support.tally()
+			expect(Support.listeners(world)):toBe(0)
+			scheduler.after(0.2, run)
+			expect({ scheduler.pending(), Support.listeners(world) }):toEqual { 1, 1 }
+			Support.stepSeconds(world, 0.1)
+			expect(ran.count):toBe(0)
+			Support.stepSeconds(world, 0.2)
+			expect(ran.count):toBe(1)
+			Support.stepSeconds(world, 0.5)
+			expect({ ran.count, scheduler.pending(), Support.listeners(world) }):toEqual { 1, 0, 0 }
 		end)
 	end)
 
@@ -51,7 +42,7 @@ describe("owner scheduler", function()
 				ran = true
 			end)
 			expect(ran):toBe(false)
-			step(world, FRAME)
+			Support.stepSeconds(world, FRAME)
 			expect(ran):toBe(true)
 		end)
 	end)
@@ -67,27 +58,25 @@ describe("owner scheduler", function()
 			scheduler.after(0.1, push "late")
 			scheduler.after(0.05, push "first")
 			scheduler.after(0.05, push "second")
-			step(world, 0.2)
+			Support.stepSeconds(world, 0.2)
 			expect(order):toEqual { "first", "second", "late" }
 		end)
 	end)
 
 	it("cancels one task and reports whether it was still pending", function()
 		withScheduler(function(world, scheduler)
-			local ran = 0
-			local cancel = scheduler.after(0.1, function()
-				ran += 1
-			end)
-			expect({ cancel(), cancel(), scheduler.pending(), world.host.counts().frameListeners }):toEqual {
+			local ran, run = Support.tally()
+			local cancel = scheduler.after(0.1, run)
+			expect({ cancel(), cancel(), scheduler.pending(), Support.listeners(world) }):toEqual {
 				true,
 				false,
 				0,
 				0,
 			}
-			step(world, 0.3)
-			expect(ran):toBe(0)
+			Support.stepSeconds(world, 0.3)
+			expect(ran.count):toBe(0)
 			local fired = scheduler.after(0.01, function() end)
-			step(world, 0.1)
+			Support.stepSeconds(world, 0.1)
 			expect(fired()):toBe(false)
 		end)
 	end)
@@ -101,28 +90,26 @@ describe("owner scheduler", function()
 				end
 			end
 			scheduler.replace("appearance", 0.1, push "old")
-			step(world, 0.05)
+			Support.stepSeconds(world, 0.05)
 			scheduler.replace("appearance", 0.1, push "new")
 			scheduler.replace("other", 0.1, push "other")
 			expect(scheduler.pending()):toBe(2)
-			step(world, 0.2)
+			Support.stepSeconds(world, 0.2)
 			expect(ran):toEqual { "new", "other" }
 		end)
 	end)
 
 	it("cancels by key and refuses a nil key", function()
 		withScheduler(function(world, scheduler)
-			local ran = 0
-			scheduler.replace("a", 0.1, function()
-				ran += 1
-			end)
+			local ran, run = Support.tally()
+			scheduler.replace("a", 0.1, run)
 			expect({ scheduler.cancel "a", scheduler.cancel "a", scheduler.cancel "missing" }):toEqual {
 				true,
 				false,
 				false,
 			}
-			step(world, 0.3)
-			expect(ran):toBe(0)
+			Support.stepSeconds(world, 0.3)
+			expect(ran.count):toBe(0)
 			expect(function()
 				scheduler.replace(nil, 0.1, function() end)
 			end):toThrow "scheduler/invalid-key"
@@ -131,51 +118,43 @@ describe("owner scheduler", function()
 
 	it("clears every pending task without ending the scheduler", function()
 		withScheduler(function(world, scheduler)
-			local ran = 0
-			local function bump()
-				ran += 1
-			end
-			scheduler.after(0.1, bump)
-			scheduler.replace("k", 0.1, bump)
+			local ran, run = Support.tally()
+			scheduler.after(0.1, run)
+			scheduler.replace("k", 0.1, run)
 			scheduler.clear()
 			expect(scheduler.pending()):toBe(0)
-			step(world, 0.3)
-			expect(ran):toBe(0)
-			scheduler.after(0.05, bump)
-			step(world, 0.2)
-			expect(ran):toBe(1)
+			Support.stepSeconds(world, 0.3)
+			expect(ran.count):toBe(0)
+			scheduler.after(0.05, run)
+			Support.stepSeconds(world, 0.2)
+			expect(ran.count):toBe(1)
 		end)
 	end)
 
 	it("releases every task and the frame listener when the owner is disposed", function()
 		withScheduler(function(world, scheduler, owner)
-			local ran = 0
-			local function bump()
-				ran += 1
-			end
-			scheduler.after(0.1, bump)
-			scheduler.replace("k", 0.1, bump)
+			local ran, run = Support.tally()
+			scheduler.after(0.1, run)
+			scheduler.replace("k", 0.1, run)
 			Compose.owner.dispose(owner)
-			expect({ scheduler.pending(), world.host.counts().frameListeners }):toEqual { 0, 0 }
-			step(world, 0.3)
-			expect(ran):toBe(0)
-			local late = scheduler.after(0.1, bump)
+			expect({ scheduler.pending(), Support.listeners(world) }):toEqual { 0, 0 }
+			Support.stepSeconds(world, 0.3)
+			expect(ran.count):toBe(0)
+			local late = scheduler.after(0.1, run)
 			expect({ late(), scheduler.pending() }):toEqual { false, 0 }
-			step(world, 0.3)
-			expect(ran):toBe(0)
+			Support.stepSeconds(world, 0.3)
+			expect(ran.count):toBe(0)
 		end)
 	end)
 
 	it("disposes only its own scope and leaves the parent usable", function()
 		withScheduler(function(world, scheduler, owner)
-			local ran = 0
-			scheduler.after(0.1, function()
-				ran += 1
-			end)
+			local ran, run = Support.tally()
+			scheduler.after(0.1, run)
 			scheduler.dispose()
 			scheduler.dispose()
-			step(world, 0.3)
-			expect({ ran, Compose.owner.isDisposed(owner) }):toEqual { 0, false }
+			Support.stepSeconds(world, 0.3)
+			expect({ ran.count, Compose.owner.isDisposed(owner) }):toEqual { 0, false }
 		end)
 	end)
 
@@ -186,12 +165,10 @@ describe("owner scheduler", function()
 		scheduler.after(0.05, function()
 			ran += 1
 		end)
-		step(world, 0.1)
+		Support.stepSeconds(world, 0.1)
 		expect(ran):toBe(1)
 		Compose.owner.dispose(owner)
-		expect(function()
-			world.runtime.scheduler()
-		end):toThrow "owner/no-active-owner"
+		Support.invalidCall("owner/no-active-owner", world.runtime.scheduler)
 		Support.invalidCall("scheduler/invalid-owner", world.runtime.scheduler, {})
 	end)
 
@@ -201,22 +178,20 @@ describe("owner scheduler", function()
 				Support.invalidCall("scheduler/invalid-delay", scheduler.after, bad, function() end)
 			end
 			Support.invalidCall("scheduler/invalid-body", scheduler.after, 0.1, nil)
-			expect({ scheduler.pending(), world.host.counts().frameListeners }):toEqual { 0, 0 }
+			expect({ scheduler.pending(), Support.listeners(world) }):toEqual { 0, 0 }
 		end)
 	end)
 
 	it("runs a body with the scheduler's scope active so its resources end with the owner", function()
-		local released = 0
+		local released, release = Support.tally()
 		withScheduler(function(world, scheduler)
 			scheduler.after(0.05, function()
-				Compose.cleanup(function()
-					released += 1
-				end)
+				Compose.cleanup(release)
 			end)
-			step(world, 0.1)
-			expect(released):toBe(0)
+			Support.stepSeconds(world, 0.1)
+			expect(released.count):toBe(0)
 		end)
-		expect(released):toBe(1)
+		expect(released.count):toBe(1)
 	end)
 
 	it("lets a body schedule more work, including a zero delay, without spinning", function()
@@ -229,12 +204,12 @@ describe("owner scheduler", function()
 				end
 			end
 			scheduler.after(0, again)
-			step(world, FRAME)
+			Support.stepSeconds(world, FRAME)
 			expect(ticks):toBe(1)
-			step(world, FRAME * 4)
+			Support.stepSeconds(world, FRAME * 4)
 			expect(ticks):toBe(5)
-			step(world, FRAME * 4)
-			expect({ ticks, world.host.counts().frameListeners }):toEqual { 5, 0 }
+			Support.stepSeconds(world, FRAME * 4)
+			expect({ ticks, Support.listeners(world) }):toEqual { 5, 0 }
 		end)
 	end)
 
@@ -248,7 +223,7 @@ describe("owner scheduler", function()
 				end
 			end
 			scheduler.replace("loop", 0.05, body)
-			step(world, 0.5)
+			Support.stepSeconds(world, 0.5)
 			expect({ runs, scheduler.pending() }):toEqual { 3, 0 }
 		end)
 	end)
@@ -267,7 +242,7 @@ describe("owner scheduler", function()
 			second.cancel = scheduler.after(0.05, function()
 				table.insert(ran, "second")
 			end)
-			step(world, 0.1)
+			Support.stepSeconds(world, 0.1)
 			expect(ran):toEqual { "first" }
 		end)
 	end)
@@ -282,9 +257,9 @@ describe("owner scheduler", function()
 			scheduler.after(0.05, function()
 				table.insert(ran, "second")
 			end)
-			step(world, 0.1)
+			Support.stepSeconds(world, 0.1)
 			expect(ran):toEqual { "first" }
-			expect({ scheduler.pending(), world.host.counts().frameListeners }):toEqual { 0, 0 }
+			expect({ scheduler.pending(), Support.listeners(world) }):toEqual { 0, 0 }
 		end)
 	end)
 
@@ -302,32 +277,26 @@ describe("owner scheduler", function()
 			end)
 			scheduler.after(0.05, push "after")
 			scheduler.after(0.5, push "later")
-			expect(function()
-				step(world, 0.1)
-			end):toThrow "task failed"
+			Support.invalidCall("task failed", Support.stepSeconds, world, 0.1)
 			expect(ran):toEqual { "before", "after" }
 			expect(scheduler.pending()):toBe(1)
-			step(world, 0.5)
+			Support.stepSeconds(world, 0.5)
 			expect(ran):toEqual { "before", "after", "later" }
-			expect(world.host.counts().frameListeners):toBe(0)
+			expect(Support.listeners(world)):toBe(0)
 		end)
 	end)
 
 	it("summarises several failing tasks and still runs the rest", function()
 		withScheduler(function(world, scheduler)
-			local ran = 0
+			local ran, run = Support.tally()
 			for _, msg in { "one", "two" } do
 				scheduler.after(0.05, function()
 					error(msg, 0)
 				end)
 			end
-			scheduler.after(0.05, function()
-				ran += 1
-			end)
-			expect(function()
-				step(world, 0.1)
-			end):toThrow "2 errors"
-			expect({ ran, scheduler.pending() }):toEqual { 1, 0 }
+			scheduler.after(0.05, run)
+			Support.invalidCall("2 errors", Support.stepSeconds, world, 0.1)
+			expect({ ran.count, scheduler.pending() }):toEqual { 1, 0 }
 		end)
 	end)
 
@@ -336,12 +305,12 @@ describe("owner scheduler", function()
 			scheduler.after(0.05, function()
 				error("boom", 0)
 			end)
-			pcall(step, world, 0.1)
+			pcall(Support.stepSeconds, world, 0.1)
 			local ran = false
 			scheduler.after(0.05, function()
 				ran = true
 			end)
-			step(world, 0.1)
+			Support.stepSeconds(world, 0.1)
 			expect(ran):toBe(true)
 		end)
 	end)

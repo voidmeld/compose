@@ -4,9 +4,11 @@ local Compose = require "../src/core"
 local Design = require "../src/design"
 local Devices = require "./devices"
 local Canvas = require "./canvas"
-local Drafts = require "./drafts"
 local UI = require "./ui"
 
+export type Variant = { title: string, source: string }
+export type Draft = { message: string, variants: { Variant }, pick: (number) -> string, discard: (() -> ())? }
+export type Render = (string, Devices.Profile, Compose.Node) -> () -> ()
 export type Segment = { id: string, name: string, kind: string }
 export type Request = {
 	designPath: string,
@@ -18,7 +20,7 @@ export type Request = {
 	request: string,
 	count: number,
 }
-export type Result = string | Drafts.Draft
+export type Result = string | Draft
 export type Options = { designPath: string, submit: (Request) -> Result, theme: ((Request) -> string)? }
 
 local function snapshot(session: Design.Session, device: Devices.Profile, path: string, text: string): Request
@@ -82,32 +84,137 @@ export type Prompt = {
 	dispose: () -> (),
 }
 
+local function compare(
+	ui: UI.UI,
+	parent: Compose.Node,
+	device: Devices.Profile,
+	draft: Draft,
+	render: Render,
+	close: () -> ()
+)
+	assert(#draft.variants == 2 or #draft.variants == 3, "Compare two or three Design drafts")
+	local Chrome = require "./chrome"(ui)
+	local set, udim2 = Chrome.set, ui.values.udim2
+	local root = Chrome.frame("DesignDrafts", Chrome.color.canvas)
+	Chrome.place(root, parent, udim2(1, 0, 1, -140))
+	local status = set(Chrome.label("Drafts · Choose one to save", Chrome.color.secondary, Chrome.size.small), {
+		Name = "DraftStatus",
+		Size = udim2(1, -152, 0, 32),
+		Parent = root,
+	})
+	local discard = Chrome.button("DiscardDrafts", "Discard drafts")
+	Chrome.place(discard, root, udim2(0, 140, 0, 32), udim2(1, -140, 0, 0))
+	local body = Chrome.frame "DraftComparison"
+	Chrome.place(body, root, udim2(1, 0, 1, -40), udim2(0, 0, 0, 40))
+	Chrome.list(body, ui.values.enum("FillDirection", "Horizontal"), 12)
+	local releases: { () -> () } = {}
+	local connections = Chrome.connections()
+	local disposed, busy = false, false
+	local function choose(index: number)
+		assert(not disposed and not busy, "Drafts are unavailable")
+		assert(draft.variants[index], "Unknown draft index")
+		busy = true
+		ui.set(status, "Text", "Saving selected variant...")
+		ui.runtime.scheduler(ui.owner).after(0, function()
+			if disposed then
+				return
+			end
+			local chosen = pcall(draft.pick, index)
+			if disposed then
+				return
+			end
+			busy = false
+			if chosen then
+				close()
+			else
+				ui.set(status, "Text", "Variant request failed; check source sync")
+			end
+		end)
+	end
+	connections.on(discard, "Activated", function()
+		if not busy then
+			close()
+		end
+	end)
+	local function dispose()
+		if disposed then
+			return
+		end
+		disposed = true
+		local onDiscard = draft.discard
+		if onDiscard then
+			ui.runtime.scheduler(ui.owner).after(0, function()
+				pcall(onDiscard)
+			end)
+		end
+		connections.clear()
+		for _, release in releases do
+			release()
+		end
+		ui.destroy(root)
+	end
+	local ok, failure = pcall(function()
+		local count = #draft.variants
+		for index, variant in draft.variants do
+			local card = set(Chrome.frame("Draft" .. index, Chrome.color.panel), {
+				LayoutOrder = index,
+				Size = udim2(1 / count, -12 * (count - 1) / count, 1, 0),
+				Parent = body,
+			})
+			Chrome.place(
+				Chrome.label(variant.title, Chrome.color.text, Chrome.size.text, Chrome.font.bold),
+				card,
+				udim2(1, 0, 0, 28)
+			)
+			local preview = Chrome.frame "DraftPreview"
+			Chrome.place(preview, card, udim2(1, 0, 1, -76), udim2(0, 0, 0, 32))
+			releases[#releases + 1] = render(variant.source, device, preview)
+			local pick = set(Chrome.button("ChooseVariant", "Choose this variant", Chrome.color.white), {
+				BackgroundTransparency = 0,
+				BackgroundColor3 = Chrome.color.accent,
+				Size = udim2(1, -16, 0, 32),
+				Position = udim2(0, 8, 1, -36),
+				Parent = card,
+			})
+			connections.on(pick, "Activated", function()
+				if not busy then
+					choose(index)
+				end
+			end)
+		end
+	end)
+	if not ok then
+		dispose()
+		error(failure, 0)
+	end
+	return { dispose = dispose, choose = choose }
+end
+
 local function create(
 	ui: UI.UI,
 	session: Design.Session,
 	canvas: Canvas.Canvas,
 	parent: Compose.Node,
 	options: Options,
-	render: Drafts.Render
+	render: Render
 ): Prompt
 	local Chrome = require "./chrome"(ui)
-	local Theme = Chrome.theme
-	local set = Theme.set
+	local set = Chrome.set
 	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
-	local panel = set(Theme.frame("DesignPrompt", Theme.color.panel), {
+	local panel = set(Chrome.frame("DesignPrompt", Chrome.color.panel), {
 		AnchorPoint = vec2(0, 1),
 		Size = udim2(1, 0, 0, 140),
 		Position = udim2(0, 0, 1, 0),
 		Parent = parent,
 	})
 	ui.set(canvas.root, "Size", udim2(1, 0, 1, -140))
-	local caption = set(Theme.label("", Theme.color.secondary, Theme.size.small), {
+	local caption = set(Chrome.label("", Chrome.color.secondary, Chrome.size.small), {
 		Name = "PromptTarget",
 		Size = udim2(1, -24, 0, 24),
 		Position = udim2(0, 12, 0, 4),
 		Parent = panel,
 	})
-	local field = set(Theme.field "", {
+	local field = set(Chrome.field "", {
 		Name = "PromptRequest",
 		PlaceholderText = "Describe a change to the selected node",
 		MultiLine = true,
@@ -117,15 +224,15 @@ local function create(
 		Position = udim2(0, 12, 0, 32),
 		Parent = panel,
 	})
-	local send = set(Theme.button("SendPrompt", "Apply prompt", Theme.color.white), {
+	local send = set(Chrome.button("SendPrompt", "Apply prompt", Chrome.color.white), {
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Theme.color.accent,
+		BackgroundColor3 = Chrome.color.accent,
 		Size = udim2(0, 140, 0, 32),
 		Position = udim2(1, -152, 0, 100),
 		Parent = panel,
 	})
-	Theme.corner(send, 6)
-	local status = set(Theme.label("", Theme.color.secondary, Theme.size.small), {
+	Chrome.corner(send, 6)
+	local status = set(Chrome.label("", Chrome.color.secondary, Chrome.size.small), {
 		Name = "PromptStatus",
 		Size = udim2(1, if options.theme then -384 else -280, 0, 32),
 		Position = udim2(0, 12, 0, 100),
@@ -140,7 +247,7 @@ local function create(
 		end
 		ui.set(canvas.root, "Visible", true)
 	end
-	local variants = set(Theme.button("PromptVariants", "1 variant"), {
+	local variants = set(Chrome.button("PromptVariants", "1 variant"), {
 		Position = udim2(1, if options.theme then -360 else -256, 0, 100),
 		Size = udim2(0, 96, 0, 32),
 		Parent = panel,
@@ -153,8 +260,8 @@ local function create(
 		end
 	end)
 	if options.theme then
-		local scope = Theme.button("PromptScope", "Design")
-		Theme.place(scope, panel, udim2(0, 96, 0, 32), udim2(1, -256, 0, 100))
+		local scope = Chrome.button("PromptScope", "Design")
+		Chrome.place(scope, panel, udim2(0, 96, 0, 32), udim2(1, -256, 0, 100))
 		connections.on(scope, "Activated", function()
 			if not busy then
 				theming = not theming
@@ -194,7 +301,7 @@ local function create(
 			busy = false
 			ui.set(send, "Text", if theming then "Apply theme" else "Apply prompt")
 			if submitted and type(message) == "table" then
-				local ok, result = pcall(Drafts, ui, parent, request.frame, message, render, clear)
+				local ok, result = pcall(compare, ui, parent, request.frame, message, render, clear)
 				if ok then
 					draft = result
 					ui.set(canvas.root, "Visible", false)

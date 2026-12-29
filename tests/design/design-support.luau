@@ -13,7 +13,7 @@ export type Values = { [string]: Design.Value }
 export type Draft = {
 	library: Design.Library,
 	doc: Design.Document,
-	add: (parent: string, kind: string, props: Values?, name: string?) -> string,
+	add: (parent: string, kind: string, props: Values?, name: string?, at: number?) -> string,
 	content: (id: string, key: string, kind: string) -> string,
 	set: (id: string, props: Values) -> (),
 	unset: (id: string, key: string) -> (),
@@ -24,6 +24,8 @@ export type Draft = {
 	rename: (id: string, name: string) -> (),
 	nameFrom: (id: string, field: string) -> (),
 	nameInput: (id: string, input: string) -> (),
+	rootVariant: (variant: Design.RootVariant) -> (),
+	rowVariant: (id: string, item: string, ...Design.VariantCase) -> (),
 	state: (state: { Design.State }) -> (),
 	contract: (inputs: { Design.Input }, outputs: { Design.Output }?) -> (),
 	invalid: (message: string?, damage: (Design.Document) -> ()) -> (),
@@ -85,6 +87,15 @@ local function library(kinds: { [string]: Design.Kind }): Design.Library
 	}
 end
 
+local function withKinds(base: Design.Library, kinds: { [string]: Design.Kind }): Design.Library
+	local copy = table.clone(base)
+	copy.kinds = table.clone(base.kinds)
+	for name, added in kinds do
+		copy.kinds[name] = added
+	end
+	return copy
+end
+
 local function roundTrip(
 	doc: Design.Document,
 	target: Design.Library,
@@ -108,9 +119,9 @@ local function edit(doc: Design.Document, target: Design.Library): Draft
 			draft.doc = Doc.change(draft.doc, target, id, key, value)
 		end
 	end
-	function draft.add(parent: string, kindName: string, props: Values?, name: string?): string
+	function draft.add(parent: string, kindName: string, props: Values?, name: string?, at: number?): string
 		local id
-		draft.doc, id = Doc.insert(draft.doc, target, parent, kindName)
+		draft.doc, id = Doc.insert(draft.doc, target, parent, kindName, at)
 		if name then
 			draft.rename(id, name)
 		end
@@ -149,6 +160,12 @@ local function edit(doc: Design.Document, target: Design.Library): Draft
 	end
 	function draft.nameInput(id: string, input: string)
 		draft.doc = Doc.nameFromInput(draft.doc, target, id, input)
+	end
+	function draft.rootVariant(variant: Design.RootVariant)
+		draft.doc = Doc.setRootVariant(draft.doc, target, variant)
+	end
+	function draft.rowVariant(id: string, item: string, ...: Design.VariantCase)
+		draft.doc = Doc.setRowVariant(draft.doc, target, id, { item = item, cases = { ... } })
 	end
 	function draft.state(state: { Design.State })
 		draft.doc = Doc.setState(draft.doc, target, state)
@@ -239,6 +256,7 @@ return {
 	end,
 	render = render,
 	roundTrip = roundTrip,
+	withKinds = withKinds,
 	row = function(list: Built, item: Design.Row): Built
 		return builtNode(assert(list.props.render.template)(Core.cell(item)))
 	end,

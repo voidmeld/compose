@@ -410,7 +410,6 @@ return {
 	world = world,
 	instance = instance,
 	node = Support.node,
-	setLiterals = setLiterals,
 	expectClean = expectClean,
 	finish = function(w: World)
 		w.dispose()

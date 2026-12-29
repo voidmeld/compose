@@ -22,6 +22,7 @@ export type Entity = {
 local KINDS = { "document", "image", "audio", "video", "archive", "other" }
 local PREFIXES = { "Annual", "Brief", "Daily", "Draft", "Final", "Interim", "Monthly", "Weekly" }
 local NOUNS = { "Report", "Summary", "Invoice", "Ledger", "Memo", "Notice", "Receipt", "Survey" }
+local PARITY_KEYS = { "Name", "Size", "Visible", "Text", "LayoutOrder" }
 
 local function items(count: number): { Item }
 	local next = Helpers.sequence(20260828)
@@ -76,4 +77,5 @@ return {
 	sortKey = sortKey,
 	matches = matches,
 	KINDS = KINDS,
+	PARITY_KEYS = PARITY_KEYS,
 }

@@ -14,7 +14,6 @@ export type Operation =
 	| "removeChild"
 	| "destroyNode"
 	| "setName"
-
 export type LogEntry = {
 	operation: Operation,
 	node: Compose.Node,
@@ -23,12 +22,7 @@ export type LogEntry = {
 	value: unknown?,
 	parent: Compose.Node?,
 }
-
-export type Connection = {
-	Connected: boolean,
-	Disconnect: (self: Connection) -> (),
-}
-
+export type Connection = { Connected: boolean, Disconnect: (self: Connection) -> () }
 export type Signal<A... = ...unknown> = {
 	Connect: (self: Signal<A...>, handler: (A...) -> ()) -> Connection,
 	Wait: (self: Signal<A...>) -> A...,
@@ -36,7 +30,6 @@ export type Signal<A... = ...unknown> = {
 	Fire: (self: Signal<A...>, A...) -> (),
 	DisconnectAll: (self: Signal<A...>) -> (),
 }
-
 export type Method<A... = ...unknown, R... = ...unknown> = (A...) -> R...
 export type Object = {
 	ClassName: string,
@@ -94,11 +87,7 @@ export type ClassSpec<P = { [string]: unknown }, M = { [string]: unknown }> = {
 	methods: M?,
 	access: { [string]: "read" | "write" | "none" | "callback" }?,
 }
-
-export type DefineOptions = {
-	replace: boolean?,
-}
-
+export type DefineOptions = { replace: boolean? }
 export type Environment = {
 	root: Instance,
 	heartbeat: Signal<number>,
@@ -117,7 +106,6 @@ export type Environment = {
 	liveObjects: () -> number,
 	liveConnections: () -> number,
 }
-
 export type Engine = {
 	read new: index<ComposeRoblox.Engine, "new">,
 	read heartbeat: index<ComposeRoblox.Engine, "heartbeat">,
@@ -127,19 +115,15 @@ export type Engine = {
 	read propertyChanged: index<ComposeRoblox.Engine, "propertyChanged">,
 	read datatypes: index<ComposeRoblox.Engine, "datatypes">,
 }
-
 export type Emulator<I = Instance, E = Environment> = {
 	engine: ComposeRoblox.Engine,
 	adapter: Compose.Host,
 	render: Compose.Renderer,
 	read environment: E,
 	read root: I,
-
 	read createInstance: (className: string, props: { [unknown]: unknown }?) -> I,
-
 	log: () -> { LogEntry },
 	clearLog: () -> (),
-
 	failNext: (operation: Operation, times: number?) -> (),
 	clearFailures: () -> (),
 }
@@ -147,7 +131,6 @@ export type Emulator<I = Instance, E = Environment> = {
 local function identity<T>(value: T): T
 	return value
 end
-
 local views: { [string]: (engine: Engine) -> ComposeRoblox.Engine } = {}
 setmetatable(views, {
 	__index = function()
@@ -163,55 +146,34 @@ local function create<I, E>(
 	},
 	source: Engine
 ): Emulator<I, E>
-	local engine = complete(source)
-	local failures = Failures.create "RobloxEmulator"
+	local engine, failures, log: { LogEntry } = complete(source), Failures.create "RobloxEmulator", {}
 	local checkFailure = failures.check
-	local log: { LogEntry } = {}
 
-	local function classNameOf(node: Compose.Node): string
+	local function record(op: Operation, node: Compose.Node, key: string?, value: unknown?, parent: Compose.Node?)
 		local name = Dynamic.read(node, "ClassName")
 		assert(type(name) == "string")
-		return name
-	end
-
-	local function record(
-		operation: Operation,
-		node: Compose.Node,
-		key: string?,
-		value: unknown?,
-		parent: Compose.Node?
-	)
-		table.insert(log, {
-			operation = operation,
-			node = node,
-			className = classNameOf(node),
-			key = key,
-			value = value,
-			parent = parent,
-		})
+		table.insert(log, { operation = op, node = node, className = name, key = key, value = value, parent = parent })
 	end
 
 	local adapter = ComposeRoblox.createHost(engine)
-	local adapterRender = adapter.render
-	local adapterNaming = adapter.naming
-
+	local base, baseNaming = adapter.render, adapter.naming
 	local render: Compose.Renderer = {
 		createNode = function(kind: string): Compose.Node
 			checkFailure "createNode"
-			local node = adapterRender.createNode(kind)
+			local node = base.createNode(kind)
 			record("createNode", node)
 			return node
 		end,
 		setProperty = function(node: Compose.Node, key: string, value: unknown)
 			checkFailure "setProperty"
-			adapterRender.setProperty(node, key, value)
+			base.setProperty(node, key, value)
 			record("setProperty", node, key, value)
 		end,
 		setAttribute = function(node: Compose.Node, name: string, value: unknown): (boolean, string?)
 			if failures.refuses "setAttribute" then
 				return false, "RobloxEmulator: injected refusal in setAttribute"
 			end
-			local write = adapterRender.setAttribute
+			local write = base.setAttribute
 			if write == nil then
 				return false, "RobloxEmulator: the adapter declares no attribute store"
 			end
@@ -221,73 +183,38 @@ local function create<I, E>(
 		end,
 		clearProperty = function(node: Compose.Node, key: string)
 			checkFailure "clearProperty"
-			adapterRender.clearProperty(node, key)
+			base.clearProperty(node, key)
 			record("clearProperty", node, key)
 		end,
 		insertChild = function(parent: Compose.Node, child: Compose.Node, position: number?)
 			checkFailure "insertChild"
-			adapterRender.insertChild(parent, child, position)
+			base.insertChild(parent, child, position)
 			record("insertChild", child, nil, position, parent)
 		end,
-
 		moveChild = nil,
 		removeChild = function(parent: Compose.Node, child: Compose.Node)
 			checkFailure "removeChild"
-			adapterRender.removeChild(parent, child)
+			base.removeChild(parent, child)
 			record("removeChild", child, nil, nil, parent)
 		end,
 		destroyNode = function(node: Compose.Node)
 			checkFailure "destroyNode"
 			record("destroyNode", node)
-			adapterRender.destroyNode(node)
+			base.destroyNode(node)
 		end,
 	}
 
-	local naming: Compose.Naming? = if adapterNaming == nil
+	local host = table.clone(adapter)
+	host.render = render
+	host.naming = if baseNaming == nil
 		then nil
 		else {
 			setName = function(node: Compose.Node, label: string)
-				local write = adapterNaming.setName
 				checkFailure "setName"
-				write(node, label)
+				baseNaming.setName(node, label)
 				record("setName", node, "Name", label)
 			end,
 		}
-
-	local host: Compose.Host = {
-		name = adapter.name,
-		render = render,
-		events = adapter.events,
-		observation = adapter.observation,
-		frames = adapter.frames,
-		naming = naming,
-		describeNode = adapter.describeNode,
-		typeNameOf = adapter.typeNameOf,
-	}
-
-	local function createInstance(className: string, props: { [unknown]: unknown }?): I
-		local object = environment.createInstance(className)
-		if props == nil then
-			return object
-		end
-		local keys: { string } = {}
-		for key in props do
-			if type(key) == "string" and key ~= "Parent" then
-				table.insert(keys, key)
-			end
-		end
-		table.sort(keys)
-		for _, key in keys do
-			Dynamic.write(object, key, props[key])
-		end
-		for index = 1, #props do
-			Dynamic.write(props[index], "Parent", object)
-		end
-		if props.Parent ~= nil then
-			Dynamic.write(object, "Parent", props.Parent)
-		end
-		return object
-	end
 
 	return {
 		engine = engine,
@@ -295,21 +222,38 @@ local function create<I, E>(
 		render = render,
 		environment = environment,
 		root = environment.root,
-
-		createInstance = createInstance,
-
+		createInstance = function(className: string, props: { [unknown]: unknown }?): I
+			local object = environment.createInstance(className)
+			if props == nil then
+				return object
+			end
+			local keys: { string } = {}
+			for key in props do
+				if type(key) == "string" and key ~= "Parent" then
+					table.insert(keys, key)
+				end
+			end
+			table.sort(keys)
+			for _, key in keys do
+				Dynamic.write(object, key, props[key])
+			end
+			for index = 1, #props do
+				Dynamic.write(props[index], "Parent", object)
+			end
+			if props.Parent ~= nil then
+				Dynamic.write(object, "Parent", props.Parent)
+			end
+			return object
+		end,
 		log = function(): { LogEntry }
 			return table.clone(log)
 		end,
 		clearLog = function()
 			table.clear(log)
 		end,
-
 		failNext = failures.next,
 		clearFailures = failures.clear,
 	}
 end
 
-return {
-	create = create,
-}
+return { create = create }

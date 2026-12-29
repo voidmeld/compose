@@ -1,6 +1,7 @@
 --!strict
 
 local Compose = require "../../src/core"
+local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
 
@@ -16,6 +17,15 @@ end
 local function expectMountFailsClean(world: Support.World, body: () -> Compose.Node)
 	expect(pcall(world.runtime.mount, body, world.root)):toBe(false)
 	expectNothingLeft(world)
+end
+
+local function record(owner: Compose.Owner, log: { string }, tag: string, fail: string?)
+	Compose.owner.own(owner, function()
+		table.insert(log, tag)
+		if fail then
+			error(fail)
+		end
+	end)
 end
 
 describe("unwinding a failed render", function()
@@ -169,12 +179,7 @@ describe("unwinding a failed render", function()
 		it("runs all of them and reports every error", function()
 			local owner, ran: { string } = Compose.createOwner(), {}
 			local function add(tag: string, fail: string?)
-				Compose.owner.own(owner, function()
-					table.insert(ran, tag)
-					if fail then
-						error(fail)
-					end
-				end)
+				record(owner, ran, tag, fail)
 			end
 			add "first"
 			add("second", "second failed")
@@ -199,9 +204,7 @@ describe("unwinding a failed render", function()
 			Compose.owner.own(owner, function()
 				error "only failure"
 			end)
-			expect(function()
-				Compose.owner.dispose(owner)
-			end):toThrow "only failure"
+			Support.invalidCall("only failure", Compose.owner.dispose, owner)
 			expect(ran):toBe(1)
 		end)
 
@@ -209,12 +212,7 @@ describe("unwinding a failed render", function()
 			local root, released: { string } = Compose.createOwner(), {}
 			local function addChild(tag: string, fail: string?): Compose.Owner
 				local child = Compose.owner.createChild(root)
-				Compose.owner.own(child, function()
-					table.insert(released, tag)
-					if fail then
-						error(fail)
-					end
-				end)
+				record(child, released, tag, fail)
 				return child
 			end
 			local first, failing, last = addChild "first", addChild("failing", "child failed"), addChild "last"
@@ -230,12 +228,7 @@ describe("unwinding a failed render", function()
 		it("keeps a rollback going past a disposer that raises", function()
 			local owner, ran: { string } = Compose.createOwner(), {}
 			local function add(tag: string, fail: string?)
-				Compose.owner.own(owner, function()
-					table.insert(ran, tag)
-					if fail then
-						error(fail)
-					end
-				end)
+				record(owner, ran, tag, fail)
 			end
 			add "kept"
 			local mark = Compose.owner.checkpoint(owner)
@@ -259,9 +252,7 @@ describe("unwinding a failed render", function()
 			return world.create "Frame" {}
 		end, world.root)
 		expect(world.pending()):toBe(0)
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" {}
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame")
 		expect(world.host.childrenOf(world.root)):toHaveLength(1)
 		dispose()
 		expectNothingLeft(world)
