@@ -107,8 +107,8 @@ end
 local function shape(data: Record): Variant
 	assert(data.schema == Paths.SCHEMA, "Unsupported design variant format")
 	known(data, KEYS, "A design variant")
-	for _, list in { data.remove, data.clear, data.typeImports } do
-		for _, entry in tableOf(list, "A design variant lists text") do
+	for _, key in { "remove", "clear", "typeImports" } do
+		for _, entry in tableOf(data[key], "A design variant lists text") do
 			assert(type(entry) == "string", "A design variant lists paths and field names as text")
 		end
 	end
