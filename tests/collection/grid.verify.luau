@@ -1,50 +1,34 @@
 --!strict
-
 local Grid = require "../../src/core/collection/grid"
+local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-type Point = { x: number, y: number, z: number }
-
-local function positionOf(point: Point): (number, number, number)
-	return point.x, point.y, point.z
-end
-
-local function entries<V>(map: { [number]: V }): number
-	local count = 0
-	for _ in map do
-		count += 1
-	end
-	return count
+local function alongX(x: number): (number, number, number)
+	return x, 0, 0
 end
 
 describe("spatial grid", function()
 	it("retains bucket capacity without retaining cells a population left", function()
 		local grid = Grid.create(10)
 		for step = 1, 200 do
-			Grid.build(grid, { { x = step * 1000, y = 0, z = 0 } }, positionOf)
+			Grid.build(grid, { step * 1000 }, alongX)
 		end
-
-		expect(#grid.activeKeys):toBe(1)
-		expect(entries(grid.buckets)):toBe(1)
-		expect(entries(grid.lengths)):toBe(1)
-		expect(#grid.pool):toBe(0)
+		local buckets, lengths = Support.record(grid.buckets), Support.record(grid.lengths)
+		expect({ #grid.activeKeys, Support.fieldCount(buckets), Support.fieldCount(lengths), #grid.pool }):toEqual {
+			1,
+			1,
+			1,
+			0,
+		}
 	end)
-
 	it("reports the actual cells visited after intersecting occupied bounds", function()
-		local grid = Grid.create(10)
-		Grid.build(grid, {
-			{ x = 0, y = 0, z = 0 },
-			{ x = 25, y = 0, z = 0 },
-		}, positionOf)
-		local candidates = 0
+		local grid, candidates = Grid.create(10), 0
+		Grid.build(grid, { 0, 25 }, alongX)
 		local visited = Grid.query(grid, 0, 0, 0, 1000, function()
 			candidates += 1
 		end)
-
-		expect(visited):toBe(3)
-		expect(candidates):toBe(2)
+		expect({ visited, candidates }):toEqual { 3, 2 }
 	end)
 end)
 

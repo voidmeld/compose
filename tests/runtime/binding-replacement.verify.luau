@@ -1,42 +1,77 @@
 --!strict
-
 local Compose = require "../../src/core"
+local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
+local publish = Spec.publish
 
-local function setupTwo(own: (() -> ()) -> ())
+type Own = (() -> ()) -> ()
+
+local function setupTwo(own: Own)
 	local world, first = Support.worldWithOwner(own)
 	local second = Compose.createOwner(world.runtime.reactor)
 	own(function()
 		Compose.owner.dispose(second)
 	end)
-	return world, first, second
+	return world, first, second, world.host.makeNode "External"
 end
-
+local function setupExternal(own: Own)
+	local world, owner = Support.worldWithOwner(own)
+	return world, owner, world.host.makeNode "External"
+end
 local function decorate(world: Support.World, owner: Compose.Owner, node: Compose.Node, props: Compose.Props)
 	Compose.withOwner(owner, function()
 		world.runtime.decorate(node, props)
 	end)
 end
+local function created(world: Support.World, owner: Compose.Owner, props: Compose.Props, replacement: Compose.Props?)
+	return Compose.withOwner(owner, function()
+		local node = world.create "Frame"(props)
+		if replacement ~= nil then
+			world.runtime.decorate(node, replacement)
+		end
+		return node
+	end)
+end
+local function expectProps(world: Support.World, node: Compose.Node, expected: { [string]: unknown }, ...: string)
+	local actual: { [string]: unknown } = {}
+	for key in expected do
+		actual[key] = world.host.propertyOf(node, key)
+	end
+	for _, cleared in { ... } do
+		actual[cleared] = world.host.propertyOf(node, cleared)
+	end
+	expect(actual):toEqual(expected)
+end
+local function afterWrite(world: Support.World, key: string?, action: () -> ())
+	local write, fired = world.host.adapter.render.setProperty, false
+	world.host.adapter.render.setProperty = function(node, written, value)
+		write(node, written, value)
+		if not fired and (key == nil or written == key) then
+			fired = true
+			action()
+		end
+	end
+end
+local function scaledPair(source: Compose.Value<number>, scale: number): (Compose.Use) -> (number, number)
+	return function(use: Compose.Use): (number, number)
+		local value = use(source)
+		return value, value * scale
+	end
+end
 
 describe("binding replacement", function()
 	it("owns constant bindings like literal properties", function(own)
 		local world, literal, bound = setupTwo(own)
-		Compose.withOwner(literal, function()
-			world.create "Frame" { X = 12 }
-		end)
-		Compose.withOwner(bound, function()
-			world.create "Frame" {
-				X = function()
-					return 12
-				end,
-			}
-		end)
+		created(world, literal, { X = 12 })
+		created(world, bound, {
+			X = function()
+				return 12
+			end,
+		})
 		expect(Compose.owner.size(bound)):toBe(Compose.owner.size(literal))
 	end)
-
 	it("releases a constant binding callback and permits a reactive replacement", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local weak: { { number } } = {}
@@ -59,38 +94,32 @@ describe("binding replacement", function()
 		expect({ weak[1], world.host.propertyOf(node, "X") }):toEqual { nil, 12 }
 		local replacement = Compose.cell(12)
 		decorate(world, owner, node, { X = replacement })
-		replacement:set(21)
-		world.settle()
-		expect(world.host.propertyOf(node, "X")):toBe(21)
+		publish(world, replacement, 21)
+		expectProps(world, node, { X = 21 })
 		Compose.owner.dispose(owner)
 		expect(world.host.isAlive(node)):toBe(false)
 	end)
-
 	it("replaces attributes independently from properties with the same name", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local property, attribute, other, replacement =
 			Compose.cell(12), Compose.cell(12), Compose.cell(3), Compose.cell(12)
-		local node = Compose.withOwner(owner, function()
-			local created = world.create "Frame" { X = property, Attributes = { X = attribute, Other = other } }
-			world.runtime.decorate(created, { Attributes = { X = 12 } })
-			return created
-		end)
+		local node = created(
+			world,
+			owner,
+			{ X = property, Attributes = { X = attribute, Other = other } },
+			{ Attributes = { X = 12 } }
+		)
 		attribute:set(100)
 		property:set(20)
-		other:set(8)
-		world.settle()
-		expect({
-			world.host.attributeOf(node, "X"),
-			world.host.propertyOf(node, "X"),
-			world.host.attributeOf(node, "Other"),
-		}):toEqual { 12, 20, 8 }
+		publish(world, other, 8)
+		expect({ world.host.attributeOf(node, "X"), world.host.attributeOf(node, "Other") }):toEqual { 12, 8 }
+		expectProps(world, node, { X = 20 })
 		decorate(world, owner, node, { Attributes = { X = replacement } })
 		replacement:set(21)
-		attribute:set(200)
-		world.settle()
-		expect({ world.host.attributeOf(node, "X"), world.host.propertyOf(node, "X") }):toEqual { 21, 20 }
+		publish(world, attribute, 200)
+		expect(world.host.attributeOf(node, "X")):toBe(21)
+		expectProps(world, node, { X = 20 })
 	end)
-
 	it("replaces an equal literal without disturbing other bindings, children, or events", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local x, y, clicks = Compose.cell(12), Compose.cell(3), 0
@@ -108,227 +137,149 @@ describe("binding replacement", function()
 		local child = world.host.childrenOf(node)[1]
 		decorate(world, owner, node, { X = 12 })
 		x:set(100)
-		y:set(8)
-		world.settle()
+		publish(world, y, 8)
 		world.host.dispatch(node, "Activated")
-		expect({
-			world.host.propertyOf(node, "X"),
-			world.host.propertyOf(node, "Y"),
-			world.host.isAlive(child),
-			world.host.handlerCount(node, "Activated"),
-			clicks,
-		}):toEqual { 12, 8, true, 1, 1 }
-		expect(world.host.childrenOf(node)):toEqual { child }
+		expectProps(world, node, { X = 12, Y = 8 })
+		expect({ world.host.isAlive(child), world.host.handlerCount(node, "Activated"), clicks }):toEqual { true, 1, 1 }
+		local children = world.host.childrenOf(node)
+		expect({ #children, children[1] == child }):toEqual { 1, true }
 	end)
-
 	it("replaces a cell with an equal-valued cell and detaches the old source", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local old, replacement = Compose.cell(12), Compose.cell(12)
-		local node = Compose.withOwner(owner, function()
-			local created = world.create "Frame" { X = old }
-			world.runtime.decorate(created, { X = replacement })
-			return created
-		end)
+		local node = created(world, owner, { X = old }, { X = replacement })
 		world.host.resetCounts()
-		old:set(100)
-		world.settle()
+		publish(world, old, 100)
 		expect({ world.host.propertyOf(node, "X"), world.host.counts().setProperty }):toEqual { 12, 0 }
-		replacement:set(21)
-		world.settle()
+		publish(world, replacement, 21)
 		expect({ world.host.propertyOf(node, "X"), world.host.counts().setProperty }):toEqual { 21, 1 }
 	end)
-
 	it("replaces a reactive body and stops evaluating its old dependencies", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local old, replacement, oldRuns = Compose.cell(6), Compose.cell(4), 0
-		local node = Compose.withOwner(owner, function()
-			local created = world.create "Frame" {
-				X = function(use: Compose.Use)
-					oldRuns += 1
-					return use(old) * 2
-				end,
-			}
-			world.runtime.decorate(created, {
-				X = function(use: Compose.Use)
-					return use(replacement) * 3
-				end,
-			})
-			return created
-		end)
+		local node = created(world, owner, {
+			X = function(use: Compose.Use)
+				oldRuns += 1
+				return use(old) * 2
+			end,
+		}, {
+			X = function(use: Compose.Use)
+				return use(replacement) * 3
+			end,
+		})
 		local runsBefore = oldRuns
-		old:set(100)
-		world.settle()
+		publish(world, old, 100)
 		expect({ oldRuns, world.host.propertyOf(node, "X") }):toEqual { runsBefore, 12 }
-		replacement:set(7)
-		world.settle()
-		expect(world.host.propertyOf(node, "X")):toBe(21)
+		publish(world, replacement, 7)
+		expectProps(world, node, { X = 21 })
 	end)
-
 	it("preserves the newer borrowed binding when its former owner disposes", function(own)
-		local world, first, second = setupTwo(own)
-		local external = world.host.makeNode "External"
+		local world, first, second, external = setupTwo(own)
 		local old, replacement = Compose.cell(12), Compose.cell(12)
 		decorate(world, first, external, { X = old, FirstOnly = 7 })
 		decorate(world, second, external, { X = replacement })
 		Compose.owner.dispose(first)
-		expect({
-			world.host.isAlive(external),
-			world.host.propertyOf(external, "FirstOnly"),
-			world.host.propertyOf(external, "X"),
-		}):toEqual { true, nil, 12 }
+		expect(world.host.isAlive(external)):toBe(true)
+		expectProps(world, external, { X = 12 }, "FirstOnly")
 		old:set(100)
-		replacement:set(21)
-		world.settle()
-		expect(world.host.propertyOf(external, "X")):toBe(21)
+		publish(world, replacement, 21)
+		expectProps(world, external, { X = 21 })
 		Compose.owner.dispose(second)
-		expect(world.host.propertyOf(external, "X")):toBeNil()
+		expectProps(world, external, {}, "X")
 	end)
-
 	it("does not resurrect a replaced borrowed binding when the newer owner disposes first", function(own)
-		local world, first, second = setupTwo(own)
-		local external = world.host.makeNode "External"
+		local world, first, second, external = setupTwo(own)
 		local old = Compose.cell(12)
 		decorate(world, first, external, { X = old })
 		decorate(world, second, external, { X = 12 })
 		Compose.owner.dispose(second)
-		expect(world.host.propertyOf(external, "X")):toBeNil()
+		expectProps(world, external, {}, "X")
 		world.host.resetCounts()
-		old:set(100)
-		world.settle()
+		publish(world, old, 100)
 		expect({ world.host.propertyOf(external, "X"), world.host.counts().setProperty }):toEqual { nil, 0 }
 		Compose.owner.dispose(first)
 		expect({ world.host.counts().clearProperty, world.host.isAlive(external) }):toEqual { 0, true }
 	end)
-
 	it("keeps an unreplaced group member reactive until the last member is replaced", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local source, runs = Compose.cell(12), 0
-		local node = Compose.withOwner(owner, function()
-			local created = world.create "Frame" {
-				[Compose.group { "X", "Y" }] = function(use: Compose.Use)
-					runs += 1
-					local value = use(source)
-					return value, value * 2
-				end,
-			}
-			world.runtime.decorate(created, { X = 12 })
-			return created
-		end)
-		source:set(20)
-		world.settle()
-		expect({ world.host.propertyOf(node, "X"), world.host.propertyOf(node, "Y") }):toEqual { 12, 40 }
+		local node = created(world, owner, {
+			[Compose.group { "X", "Y" }] = function(use: Compose.Use)
+				runs += 1
+				return scaledPair(source, 2)(use)
+			end,
+		}, { X = 12 })
+		publish(world, source, 20)
+		expectProps(world, node, { X = 12, Y = 40 })
 		decorate(world, owner, node, { Y = 40 })
 		local runsBefore = runs
 		world.host.resetCounts()
-		source:set(30)
-		world.settle()
+		publish(world, source, 30)
 		expect({ runs, world.host.counts().setProperty }):toEqual { runsBefore, 0 }
 	end)
-
 	it("replaces overlapping group properties without taking unrelated members", function(own)
 		local world, owner = Support.worldWithOwner(own)
 		local old, replacement = Compose.cell(2), Compose.cell(2)
-		local node = Compose.withOwner(owner, function()
-			local created = world.create "Frame" {
-				[Compose.group { "X", "Y" }] = function(use: Compose.Use)
-					local value = use(old)
-					return value, value * 2
-				end,
-			}
-			world.runtime.decorate(created, {
-				[Compose.group { "X", "Z" }] = function(use: Compose.Use)
-					local value = use(replacement)
-					return value, value * 3
-				end,
-			})
-			return created
-		end)
-		old:set(5)
-		world.settle()
-		expect({
-			world.host.propertyOf(node, "X"),
-			world.host.propertyOf(node, "Y"),
-			world.host.propertyOf(node, "Z"),
-		}):toEqual { 2, 10, 6 }
-		replacement:set(7)
-		world.settle()
-		expect({
-			world.host.propertyOf(node, "X"),
-			world.host.propertyOf(node, "Y"),
-			world.host.propertyOf(node, "Z"),
-		}):toEqual { 7, 10, 21 }
+		local node = created(
+			world,
+			owner,
+			{ [Compose.group { "X", "Y" }] = scaledPair(old, 2) },
+			{ [Compose.group { "X", "Z" }] = scaledPair(replacement, 3) }
+		)
+		publish(world, old, 5)
+		expectProps(world, node, { X = 2, Y = 10, Z = 6 })
+		publish(world, replacement, 7)
+		expectProps(world, node, { X = 7, Y = 10, Z = 21 })
 	end)
-
 	it("keeps the old binding usable when the first replacement write refuses", function(own)
-		local world, owner = Support.worldWithOwner(own)
-		local external = world.host.makeNode "External"
+		local world, owner, external = setupExternal(own)
 		local old, replacement = Compose.cell(12), Compose.cell(30)
 		decorate(world, owner, external, { X = old })
 		world.host.failNext("setProperty", 1)
-		local accepted = pcall(decorate, world, owner, external, { X = replacement })
-		expect({ accepted, world.host.propertyOf(external, "X") }):toEqual { false, 12 }
-		replacement:set(100)
-		world.settle()
-		expect(world.host.propertyOf(external, "X")):toBe(12)
-		old:set(21)
-		world.settle()
-		expect(world.host.propertyOf(external, "X")):toBe(21)
+		expect(pcall(decorate, world, owner, external, { X = replacement })):toBe(false)
+		expectProps(world, external, { X = 12 })
+		publish(world, replacement, 100)
+		expectProps(world, external, { X = 12 })
+		publish(world, old, 21)
+		expectProps(world, external, { X = 21 })
 	end)
-
 	it("keeps a reentrant replacement after the outer first host write returns", function(own)
-		local world, outer, inner = setupTwo(own)
-		local external = world.host.makeNode "External"
-		local source, runs, fired = Compose.cell(1), 0, false
-		local write = world.host.adapter.render.setProperty
-		world.host.adapter.render.setProperty = function(node, key, value)
-			write(node, key, value)
-			if not fired then
-				fired = true
-				decorate(world, inner, external, { X = 20 })
-			end
-		end
+		local world, outer, inner, external = setupTwo(own)
+		local source, runs = Compose.cell(1), 0
+		afterWrite(world, nil, function()
+			decorate(world, inner, external, { X = 20 })
+		end)
 		decorate(world, outer, external, {
 			X = function(use: Compose.Use)
 				runs += 1
 				return use(source)
 			end,
 		})
-		source:set(2)
-		world.settle()
+		publish(world, source, 2)
 		expect({ runs, world.host.propertyOf(external, "X") }):toEqual { 1, 20 }
 		Compose.owner.dispose(outer)
-		expect(world.host.propertyOf(external, "X")):toBe(20)
+		expectProps(world, external, { X = 20 })
 	end)
-
 	it("retires a group replaced reentrantly before its watch registration completes", function(own)
-		local world, outer, inner = setupTwo(own)
-		local external = world.host.makeNode "External"
-		local source, runs, fired = Compose.cell(1), 0, false
-		local write = world.host.adapter.render.setProperty
-		world.host.adapter.render.setProperty = function(node, key, value)
-			write(node, key, value)
-			if not fired and key == "X" then
-				fired = true
-				decorate(world, inner, external, { X = 20, Y = 30 })
-			end
-		end
+		local world, outer, inner, external = setupTwo(own)
+		local source, runs = Compose.cell(1), 0
+		afterWrite(world, "X", function()
+			decorate(world, inner, external, { X = 20, Y = 30 })
+		end)
 		decorate(world, outer, external, {
 			[Compose.group { "X", "Y" }] = function(use: Compose.Use)
 				runs += 1
-				local value = use(source)
-				return value, value * 2
+				return scaledPair(source, 2)(use)
 			end,
 		})
-		source:set(2)
-		world.settle()
-		expect({ runs, world.host.propertyOf(external, "X"), world.host.propertyOf(external, "Y") }):toEqual { 1, 20, 30 }
+		publish(world, source, 2)
+		expect(runs):toBe(1)
+		expectProps(world, external, { X = 20, Y = 30 })
 		Compose.owner.dispose(outer)
-		expect({ world.host.propertyOf(external, "X"), world.host.propertyOf(external, "Y") }):toEqual { 20, 30 }
+		expectProps(world, external, { X = 20, Y = 30 })
 	end)
-
 	it("releases a group when its owner disposes inside its first host write", function(own)
-		local world, owner = Support.worldWithOwner(own)
-		local external = world.host.makeNode "External"
+		local world, owner, external = setupExternal(own)
 		local source, runs = Compose.cell(1), 0
 		local write = world.host.adapter.render.setProperty
 		world.host.adapter.render.setProperty = function(node, key, value)
@@ -338,23 +289,16 @@ describe("binding replacement", function()
 		decorate(world, owner, external, {
 			[Compose.group { "X", "Y" }] = function(use: Compose.Use)
 				runs += 1
-				local value = use(source)
-				return value, value * 2
+				return scaledPair(source, 2)(use)
 			end,
 		})
-		source:set(2)
-		world.settle()
-		expect({ runs, world.host.propertyOf(external, "X"), world.host.propertyOf(external, "Y") }):toEqual {
-			1,
-			nil,
-			nil,
-		}
+		publish(world, source, 2)
+		expect(runs):toBe(1)
+		expectProps(world, external, {}, "X", "Y")
 	end)
-
 	it("detaches failed first-write function and group dependencies", function(own)
 		for _, grouped in { false, true } do
-			local world, owner = Support.worldWithOwner(own)
-			local external = world.host.makeNode "External"
+			local world, owner, external = setupExternal(own)
 			local old, replacement, runs = Compose.cell(12), Compose.cell(30), 0
 			decorate(world, owner, external, { X = old })
 			local props: Compose.Props = {}
@@ -365,18 +309,14 @@ describe("binding replacement", function()
 			end
 			world.host.failNext("setProperty", 1)
 			expect(pcall(decorate, world, owner, external, props)):toBe(false)
-			replacement:set(100)
-			world.settle()
+			publish(world, replacement, 100)
 			expect({ runs, world.host.propertyOf(external, "X") }):toEqual { 1, 12 }
-			old:set(21)
-			world.settle()
-			expect(world.host.propertyOf(external, "X")):toBe(21)
+			publish(world, old, 21)
+			expectProps(world, external, { X = 21 })
 		end
 	end)
-
 	it("does not overwrite a replacement created while an older source evaluates", function(own)
-		local world, owner = Support.worldWithOwner(own)
-		local external = world.host.makeNode "External"
+		local world, owner, external = setupExternal(own)
 		local source, runs = Compose.cell(1), 0
 		decorate(world, owner, external, {
 			X = function(use: Compose.Use)
@@ -388,37 +328,26 @@ describe("binding replacement", function()
 				return value
 			end,
 		})
-		source:set(2)
-		world.settle()
-		expect(world.host.propertyOf(external, "X")):toBe(20)
-		source:set(3)
-		world.settle()
+		publish(world, source, 2)
+		expectProps(world, external, { X = 20 })
+		publish(world, source, 3)
 		expect({ runs, world.host.propertyOf(external, "X") }):toEqual { 2, 20 }
 	end)
-
 	it("keeps the current registry when a host callback replaces an emptied registry", function(own)
 		local world, owner = Support.worldWithOwner(own)
-		local node = Compose.withOwner(owner, function()
-			return world.create "Frame" {}
+		local node = created(world, owner, {})
+		local outer, inner = Compose.cell(1), Compose.cell(20)
+		afterWrite(world, nil, function()
+			Compose.withOwner(owner, function()
+				world.runtime.decorate(node, { X = 10 })
+				world.runtime.decorate(node, { X = inner })
+			end)
 		end)
-		local outer, inner, fired = Compose.cell(1), Compose.cell(20), false
-		local write = world.host.adapter.render.setProperty
-		world.host.adapter.render.setProperty = function(target, key, value)
-			write(target, key, value)
-			if not fired then
-				fired = true
-				Compose.withOwner(owner, function()
-					world.runtime.decorate(node, { X = 10 })
-					world.runtime.decorate(node, { X = inner })
-				end)
-			end
-		end
 		decorate(world, owner, node, { X = outer })
 		decorate(world, owner, node, { X = 30 })
 		inner:set(21)
-		outer:set(2)
-		world.settle()
-		expect(world.host.propertyOf(node, "X")):toBe(30)
+		publish(world, outer, 2)
+		expectProps(world, node, { X = 30 })
 	end)
 end)
 

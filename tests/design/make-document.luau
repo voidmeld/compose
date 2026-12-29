@@ -1,5 +1,4 @@
 --!strict
-
 local Design = require "../../src/design"
 local Doc = Design.document
 
@@ -10,9 +9,6 @@ return function(
 	inputs: { Design.Input }?,
 	outputs: { Design.Output }?
 ): Design.Document
-	local doc = Doc.new(name, lib, root)
-	if inputs or outputs then
-		doc = Doc.setContract(doc, lib, { inputs = inputs or {}, outputs = outputs or {} })
-	end
-	return doc
+	local d = Doc.new(name, lib, root)
+	return if inputs or outputs then Doc.setContract(d, lib, { inputs = inputs or {}, outputs = outputs or {} }) else d
 end

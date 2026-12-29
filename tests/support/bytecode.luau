@@ -8,8 +8,7 @@ local FIXED = { [0] = 0, [1] = 1, [2] = 8, [4] = 4, [7] = 16 }
 local STRING, TABLE, CLOSURE, SHAPE = 3, 5, 6, 8
 
 local function sizes(source: string): { Size }
-	local data = buffer.fromstring(luau.compile("--!optimize 2\n" .. source).bytecode)
-	local at = 0
+	local data, at = buffer.fromstring(luau.compile("--!optimize 2\n" .. source).bytecode), 0
 	local function byte(): number
 		at += 1
 		return buffer.readu8(data, at - 1)
@@ -25,20 +24,17 @@ local function sizes(source: string): { Size }
 			scale *= 128
 		end
 	end
-	local function skip(count: number)
-		at += count
-	end
 	local function constant()
 		local kind = byte()
 		local fixed = FIXED[kind]
 		if fixed ~= nil then
-			skip(fixed)
+			at += fixed
 		elseif kind == STRING or kind == CLOSURE then
 			varint()
 		elseif kind == TABLE or kind == SHAPE then
 			for _ = 1, varint() do
 				varint()
-				skip(if kind == SHAPE then 4 else 0)
+				at += if kind == SHAPE then 4 else 0
 			end
 		else
 			error(("the bytecode reader does not know constant kind %d"):format(kind), 0)
@@ -46,28 +42,26 @@ local function sizes(source: string): { Size }
 	end
 
 	byte()
-	local typesVersion = byte()
-	local strings: { string } = {}
+	local typesVersion, strings: { string } = byte(), {}
 	for index = 1, varint() do
 		local length = varint()
 		strings[index] = buffer.readstring(data, at, length)
-		skip(length)
+		at += length
 	end
 	if typesVersion == 3 then
 		while byte() ~= 0 do
 			varint()
 		end
 	end
-	local found: { Size } = {}
-	local seen: { [string]: number } = {}
+	local found: { Size }, seen: { [string]: number } = {}, {}
 	for _ = 1, varint() do
 		local length = varint()
 		local finish = at + length
-		skip(5)
+		at += 5
 		local types = varint()
-		skip(types)
+		at += types
 		local words = varint()
-		skip(words * 4)
+		at += words * 4
 		for _ = 1, varint() do
 			constant()
 		end

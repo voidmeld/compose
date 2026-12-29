@@ -8,7 +8,6 @@ local Cst = require "@std/syntax/types/cst"
 local Lute = require "@verify/src/lute"
 
 type Edit = { at: number, order: number, text: string }
-
 export type Cost = { steps: number, created: number }
 export type Live = { objects: number, fields: number }
 export type Work = {
@@ -18,29 +17,26 @@ export type Work = {
 	live: () -> Live,
 }
 
-local PARAMETERS = "local __work, __keep, require, table = ...; "
 local PROVIDED: { [string]: unknown } = { ["@std/fs"] = fs }
 local boundary = luau.load(luau.compile "return ...", "work-boundary")
 
 local function instrument(source: string): string
-	local lines = { 1 }
+	local lines, edits: { Edit }, declared: { [Cst.CstExprFunction]: true } = { 1 }, {}, {}
 	for at in string.gmatch(source, "\n()") do
 		table.insert(lines, assert(tonumber(at)))
 	end
-	local edits: { Edit } = {}
-	local function insert(line: number, column: number, order: number, text: string)
+	local function put(line: number, column: number, order: number, text: string)
 		table.insert(edits, { at = lines[line] + column - 1, order = order, text = text })
 	end
 	local function keep(at: Cst.Span)
-		insert(at.beginLine, at.beginColumn, 3, "(__keep(")
-		insert(at.endLine, at.endColumn, 1, "))")
+		put(at.beginLine, at.beginColumn, 3, "(__keep(")
+		put(at.endLine, at.endColumn, 1, "))")
 	end
-	local declared: { [Cst.CstExprFunction]: true } = {}
 	local walk = visitor.create()
 	walk.visitStatBlock = function(node: Cst.CstStatBlock)
 		local first = node.statements[1]
 		if first ~= nil then
-			insert(first.location.beginLine, first.location.beginColumn, 2, "__work.done += 1; ")
+			put(first.location.beginLine, first.location.beginColumn, 2, "__work.done += 1; ")
 		end
 		return true
 	end
@@ -50,7 +46,7 @@ local function instrument(source: string): string
 	end
 	walk.visitStatLocalFunction = function(node)
 		declared[node.func] = true
-		insert(node.location.endLine, node.location.endColumn, 2, (" __keep(%s);"):format(node.name.name.text))
+		put(node.location.endLine, node.location.endColumn, 2, (" __keep(%s);"):format(node.name.name.text))
 		return true
 	end
 	walk.visitExprFunction = function(node)
@@ -67,11 +63,10 @@ local function instrument(source: string): string
 		return false
 	end
 	visitor.visit(parser.parse(source).root, walk)
-	table.sort(edits, function(left: Edit, right: Edit): boolean
-		return if left.at == right.at then left.order < right.order else left.at < right.at
+	table.sort(edits, function(a: Edit, b: Edit): boolean
+		return if a.at == b.at then a.order < b.order else a.at < b.at
 	end)
-	local pieces = { PARAMETERS }
-	local from = 1
+	local pieces, from = { "local __work, __keep, require, table = ...; " }, 1
 	for _, edit in edits do
 		table.insert(pieces, string.sub(source, from, edit.at - 1))
 		table.insert(pieces, edit.text)
@@ -115,9 +110,7 @@ local function create(counted: string, others: { string }?): Work
 		end
 		error("no counted module at " .. path, 0)
 	end
-	local counter = { done = 0, created = 0 }
-	local ignored = { done = 0, created = 0 }
-	local kept: { [unknown]: true } = {}
+	local counter, ignored, kept: { [unknown]: true } = { done = 0, created = 0 }, { done = 0, created = 0 }, {}
 	setmetatable(kept, { __mode = "ks" })
 	local function instruments(into: typeof(counter))
 		local function keep<T>(value: T): T
@@ -151,8 +144,7 @@ local function create(counted: string, others: { string }?): Work
 		end
 		return { counter = into, keep = keep, library = library }
 	end
-	local measured, unmeasured = instruments(counter), instruments(ignored)
-	local cache: { [string]: { value: unknown } } = {}
+	local measured, unmeasured, cache: { [string]: { value: unknown } } = instruments(counter), instruments(ignored), {}
 	local function run(path: string): unknown
 		local known = cache[path]
 		if known ~= nil then
@@ -160,16 +152,22 @@ local function create(counted: string, others: { string }?): Work
 		end
 		local directory = assert(string.match(path, "^(.*)/[^/]+$"))
 		local siblings = if string.match(path, "/init%.luau$") then directory .. "/.." else directory
-		local chunk = luau.load(luau.compile(sources[path]), "@" .. path)
 		local tools = if string.sub(path, 1, #counted + 1) == counted .. "/" then measured else unmeasured
-		local value: unknown = chunk(tools.counter, tools.keep, function(request: string): unknown
-			if PROVIDED[request] ~= nil then
-				return PROVIDED[request]
-			elseif string.sub(request, 1, 6) == "@self/" then
-				return run(resolve(directory, string.sub(request, 7)))
-			end
-			return run(resolve(siblings, request))
-		end, tools.library)
+		local value: unknown = luau.load(luau.compile(sources[path]), "@" .. path)(
+			tools.counter,
+			tools.keep,
+			function(request: string): unknown
+				if PROVIDED[request] ~= nil then
+					return PROVIDED[request]
+				end
+				return run(
+					if string.sub(request, 1, 6) == "@self/"
+						then resolve(directory, string.sub(request, 7))
+						else resolve(siblings, request)
+				)
+			end,
+			tools.library
+		)
 		cache[path] = { value = value }
 		return value
 	end

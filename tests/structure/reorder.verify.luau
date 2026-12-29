@@ -5,19 +5,14 @@ local Support = require "../support"
 local List = require "./keyed-list"
 local Test = require "../harness"
 
-local describe, it, expect = Test.describe, Test.it, Test.expect
+local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 
 type Item = List.Item
+local world: Support.World
 
-local function itemList(count: number): { Item }
-	local allocateList: (number, Item?) -> { Item } = table.create
-	local list: { Item } = allocateList(count)
-	for index = 1, count do
-		list[index] = { id = "k" .. index }
-	end
-	return list
+local function numbered(count: number): { Item }
+	return List.numbered(count, "k")
 end
-
 local function generator(seed: number): () -> number
 	local state = seed % 4294967296
 	return function(): number
@@ -25,7 +20,6 @@ local function generator(seed: number): () -> number
 		return state
 	end
 end
-
 local function shuffled(list: { Item }, next: () -> number): { Item }
 	local result = table.clone(list)
 	for index = #result, 2, -1 do
@@ -34,216 +28,121 @@ local function shuffled(list: { Item }, next: () -> number): { Item }
 	end
 	return result
 end
-
-local function idsOf(list: { Item }): { string }
-	local allocateNames: (number, string?) -> { string } = table.create
-	local names: { string } = allocateNames(#list)
-	for index, item in list do
-		names[index] = item.id
-	end
-	return names
-end
-
-local function mountList(world: Support.World, initial: { Item })
+local function mountList(initial: { Item })
 	local list = Compose.cell(initial)
-	local dispose, root = world.runtime.mount(function()
-		return world.create "Frame" {
-			Compose.keyed {
-				from = Support.readOf(list),
-				render = function(value)
-					return world.create "Row" {
-						Id = function(use)
-							return use(value).id
-						end,
-					}
-				end,
-				key = List.idOf,
-			},
-		}
-	end, world.root)
-	return dispose, root, list
+	local dispose, root = List.frame(world, function()
+		return Compose.keyed { from = Support.readOf(list), render = List.idRow(world, "Row"), key = List.idOf }
+	end)
+	local set = List.setter(world, list)
+	local function nodes(): { [string]: Compose.Node }
+		return Support.nodesByKey(world, root)
+	end
+	local function apply(following: { Item })
+		set(following)
+		local wanted: { string } = {}
+		for index, item in following do
+			wanted[index] = item.id
+		end
+		expect(Support.idsOf(world, root)):toEqual(wanted)
+	end
+	local function arrange(following: { Item })
+		local before = nodes()
+		world.host.resetCounts()
+		apply(following)
+		expect(List.counts(world, "createNode", "destroyNode")):toEqual { 0, 0 }
+		expect(List.keptAll(before, nodes())):toBe(true)
+	end
+	return { dispose = dispose, root = root, set = set, nodes = nodes, apply = apply, arrange = arrange }
+end
+local function finish(dispose: () -> ())
+	dispose()
+	expect(world.host.leaked()):toEqual { "Root#1" }
 end
 
 describe("keyed reordering under permutations", function()
+	beforeEach(function()
+		world = Support.world()
+	end)
 	it("keeps order and identity through random permutations, without a single rebuild", function()
 		for seed = 1, 5 do
-			local world = Support.world()
-			local next = generator(seed * 7919)
-			local base = itemList(24)
-			local dispose, root, list = mountList(world, base)
-
-			local current = base
+			world = Support.world()
+			local next, current = generator(seed * 7919), numbered(24)
+			local list = mountList(current)
 			for _ = 1, 8 do
-				local before = Support.nodesByKey(world, root)
-				world.host.resetCounts()
-
 				current = shuffled(current, next)
-				list:set(current)
-				world.settle()
-
-				local got, want = Support.idsOf(world, root), idsOf(current)
-				expect(got):toEqual(want)
-				expect(world.host.counts().createNode):toBe(0)
-				expect(world.host.counts().destroyNode):toBe(0)
-				local after = Support.nodesByKey(world, root)
-				for key, node in before do
-					expect(after[key]):toBe(node)
-				end
+				list.arrange(current)
 			end
-			dispose()
-			expect(world.host.leaked()):toEqual { "Root#1" }
+			finish(list.dispose)
 		end
 	end)
-
 	it("keeps identity through permutations mixed with churn", function()
-		local world = Support.world()
-		local next = generator(99991)
-		local dispose, root, list = mountList(world, itemList(12))
-
-		local population = 12
-		local current = itemList(12)
+		local next, current, population = generator(99991), numbered(12), 12
+		local list = mountList(numbered(12))
 		for _ = 1, 10 do
-			local before = Support.nodesByKey(world, root)
-
-			local mutated = table.clone(current)
-			table.remove(mutated, (next() % #mutated) + 1)
-			table.remove(mutated, (next() % #mutated) + 1)
-			population += 1
-			table.insert(mutated, { id = "k" .. population })
-			population += 1
-			table.insert(mutated, { id = "k" .. population })
+			local before, mutated = list.nodes(), table.clone(current)
+			for _ = 1, 2 do
+				table.remove(mutated, (next() % #mutated) + 1)
+			end
+			for _ = 1, 2 do
+				population += 1
+				table.insert(mutated, { id = "k" .. population })
+			end
 			current = shuffled(mutated, next)
-
-			list:set(current)
-			world.settle()
-
-			expect(Support.idsOf(world, root)):toEqual(idsOf(current))
-			local after = Support.nodesByKey(world, root)
-			for key, node in after do
-				if before[key] ~= nil then
-					expect(node):toBe(before[key])
-				end
+			list.apply(current)
+			for key, node in list.nodes() do
+				expect(before[key] == nil or before[key] == node):toBe(true)
 			end
 		end
-		dispose()
-		expect(world.host.leaked()):toEqual { "Root#1" }
+		finish(list.dispose)
 	end)
-
 	describe("edge shapes", function()
 		it("grows from empty to many", function()
-			local world = Support.world()
-			local dispose, root, list = mountList(world, {})
-			expect(Support.idsOf(world, root)):toEqual {}
-
-			list:set(itemList(8))
-			world.settle()
-			expect(Support.idsOf(world, root)):toEqual(idsOf(itemList(8)))
-			dispose()
+			local list = mountList {}
+			expect(Support.idsOf(world, list.root)):toEqual {}
+			list.apply(numbered(8))
+			list.dispose()
 		end)
-
 		it("shrinks from many to empty and destroys every row", function()
-			local world = Support.world()
-			local dispose, root, list = mountList(world, itemList(8))
-			local rows = world.host.childrenOf(root)
-
-			list:set {}
-			world.settle()
-			expect(Support.idsOf(world, root)):toEqual {}
+			local list = mountList(numbered(8))
+			local rows = world.host.childrenOf(list.root)
+			list.apply {}
 			for _, row in rows do
 				expect(world.host.isAlive(row)):toBe(false)
 			end
-			dispose()
-			expect(world.host.leaked()):toEqual { "Root#1" }
+			finish(list.dispose)
 		end)
-
 		it("replaces every key wholesale", function()
-			local world = Support.world()
-			local dispose, root, list = mountList(world, itemList(6))
-			local before = world.host.childrenOf(root)
-
-			local replacement: { Item } = {}
-			for index = 1, 6 do
-				replacement[index] = { id = "fresh" .. index }
-			end
-			list:set(replacement)
-			world.settle()
-
-			expect(Support.idsOf(world, root)):toEqual(idsOf(replacement))
+			local list = mountList(numbered(6))
+			local before = world.host.childrenOf(list.root)
+			list.apply(List.numbered(6, "fresh"))
 			for _, old in before do
 				expect(world.host.isAlive(old)):toBe(false)
 			end
-			dispose()
+			list.dispose()
 		end)
-
 		it("performs a single move without touching identity", function()
-			local world = Support.world()
-			local dispose, root, list = mountList(world, itemList(10))
-			local before = Support.nodesByKey(world, root)
-			world.host.resetCounts()
-
-			local moved = itemList(10)
-			table.insert(moved, 4, Support.required(table.remove(moved, 9)))
-			list:set(moved)
-			world.settle()
-
-			expect(Support.idsOf(world, root)):toEqual(idsOf(moved))
-			expect(world.host.counts().createNode):toBe(0)
-			expect(world.host.counts().destroyNode):toBe(0)
-			local after = Support.nodesByKey(world, root)
-			for key, node in before do
-				expect(after[key]):toBe(node)
-			end
-			dispose()
+			local list, moved = mountList(numbered(10)), numbered(10)
+			table.insert(moved, 4, assert(table.remove(moved, 9)))
+			list.arrange(moved)
+			list.dispose()
 		end)
-
 		it("reverses, which defeats a diff whose increasing-run logic is inverted", function()
-			local world = Support.world()
-			local dispose, root, list = mountList(world, itemList(16))
-			local before = Support.nodesByKey(world, root)
-			world.host.resetCounts()
-
-			local reversed = itemList(16)
-			local allocateFlipped: (number, Item?) -> { Item } = table.create
-			local flipped: { Item } = allocateFlipped(16)
+			local list, flipped: { Item } = mountList(numbered(16)), {}
 			for index = 16, 1, -1 do
-				table.insert(flipped, reversed[index])
+				table.insert(flipped, { id = "k" .. index })
 			end
-			list:set(flipped)
-			world.settle()
-
-			expect(Support.idsOf(world, root)):toEqual(idsOf(flipped))
-			expect(world.host.counts().createNode):toBe(0)
-			local after = Support.nodesByKey(world, root)
-			for key, node in before do
-				expect(after[key]):toBe(node)
-			end
-			dispose()
+			list.arrange(flipped)
+			list.dispose()
 		end)
-
 		it("rejects a duplicate key introduced by an update, not only at mount", function()
-			local world = Support.world()
-			local dispose, _root, list = mountList(world, itemList(3))
-			expect(function()
-				list:set { { id = "k1" }, { id = "k2" }, { id = "k1" } }
-				world.settle()
-			end):toThrow "duplicate-key"
-			dispose()
+			local list = mountList(numbered(3))
+			Support.invalidCall("duplicate-key", list.set, List.words "k1 k2 k1")
+			list.dispose()
 		end)
-
 		it("handles a permutation of two", function()
-			local world = Support.world()
-			local dispose, root, list = mountList(world, itemList(2))
-			local before = Support.nodesByKey(world, root)
-			world.host.resetCounts()
-
-			list:set { { id = "k2" }, { id = "k1" } }
-			world.settle()
-
-			expect(Support.idsOf(world, root)):toEqual { "k2", "k1" }
-			expect(world.host.counts().createNode):toBe(0)
-			expect(Support.nodesByKey(world, root).k1):toBe(before.k1)
-			expect(Support.nodesByKey(world, root).k2):toBe(before.k2)
-			dispose()
+			local list = mountList(numbered(2))
+			list.arrange(List.words "k2 k1")
+			list.dispose()
 		end)
 	end)
 end)

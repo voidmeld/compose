@@ -1,185 +1,126 @@
 --!strict
-
 local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
-local function makeCache<K, T>(owner: Compose.Owner, maxRetained: number, build: (K) -> T)
-	local destroyed: { T } = {}
+type Entry = { key: string, serial: number }
+type Fixture = {
+	cache: Compose.KeyedCache<string, Entry>,
+	destroyed: { Entry },
+	builds: () -> number,
+	owner: Compose.Owner,
+}
+local function withCache(maxRetained: number, body: (Fixture) -> (), touch: ((string, Entry) -> ())?)
+	local owner, builds, destroyed: { Entry } = Compose.createOwner(), 0, {}
 	local cache = Compose.withOwner(owner, function()
 		return Compose.createKeyedCache {
-			build = build,
-			destroy = function(value: T)
+			build = function(key: string): Entry
+				builds += 1
+				return { key = key, serial = builds }
+			end,
+			destroy = function(value: Entry)
 				table.insert(destroyed, value)
 			end,
 			maxRetained = maxRetained,
+			touch = touch,
 		}
 	end)
-	return cache, destroyed
+	body {
+		cache = cache,
+		destroyed = destroyed,
+		builds = function(): number
+			return builds
+		end,
+		owner = owner,
+	}
+	Compose.owner.dispose(owner)
 end
-
-describe("keyed cache", function()
-	it("builds once per key and returns the cached value on a repeat get", function()
-		local owner = Compose.createOwner()
-		local builds = 0
-		local cache = makeCache(owner, 4, function(key: string)
-			builds += 1
-			return { key = key, serial = builds }
-		end)
-
-		local first = cache.get "sword"
-		local second = cache.get "sword"
-		expect(first):toBe(second)
-		expect(builds):toBe(1)
-		expect(cache.size()):toBe(1)
-		Compose.owner.dispose(owner)
+local function case(name: string, maxRetained: number, body: (Fixture) -> ())
+	it(name, function()
+		withCache(maxRetained, body)
 	end)
-
+end
+local function noop() end
+describe("keyed cache", function()
+	case("builds once per key and returns the cached value on a repeat get", 4, function(fixture)
+		local cache = fixture.cache
+		expect({ cache.get "sword" == cache.get "sword", fixture.builds(), cache.size() }):toEqual { true, 1, 1 }
+	end)
 	it("evicts the least-recently-used entry once over the cap", function()
 		for _, touch in { false, true } do
-			local owner = Compose.createOwner()
-			local cache, destroyed = makeCache(owner, 2, function(key: string)
-				return { key = key }
+			withCache(2, function(fixture)
+				local cache = fixture.cache
+				local sword, shield = cache.get "sword", cache.get "shield"
+				expect(cache.size()):toBe(2)
+				if touch then
+					cache.get "sword"
+				end
+				cache.get "helmet"
+				expect({ cache.size(), #fixture.destroyed }):toEqual { 2, 1 }
+				expect(fixture.destroyed[1]):toBe(if touch then shield else sword)
+				expect(cache.peek(if touch then "shield" else "sword")):toBe(nil)
+				expect(cache.peek(if touch then "sword" else "shield")):toBe(if touch then sword else shield)
+				expect(cache.peek "helmet" ~= nil):toBe(true)
 			end)
-			local sword = cache.get "sword"
-			local shield = cache.get "shield"
-			expect(cache.size()):toBe(2)
-			if touch then
-				cache.get "sword"
-			end
-			cache.get "helmet"
-			expect(cache.size()):toBe(2)
-			expect(destroyed):toEqual { if touch then shield else sword }
-			expect(cache.peek(if touch then "shield" else "sword")):toBe(nil)
-			expect(cache.peek(if touch then "sword" else "shield")):toBe(if touch then sword else shield)
-			expect(cache.peek "helmet" ~= nil):toBe(true)
-			Compose.owner.dispose(owner)
 		end
 	end)
-
-	it("keys() reports recency order, least-recently-used first", function()
-		local owner = Compose.createOwner()
-		local cache = makeCache(owner, 4, function(key: string)
-			return { key = key }
-		end)
-
-		cache.get "a"
-		cache.get "b"
-		cache.get "c"
-		cache.get "a"
-		expect(cache.keys()):toEqual { "b", "c", "a" }
-		Compose.owner.dispose(owner)
+	case("keys() reports recency order, least-recently-used first", 4, function(fixture)
+		for _, key in { "a", "b", "c", "a" } do
+			fixture.cache.get(key)
+		end
+		expect(fixture.cache.keys()):toEqual { "b", "c", "a" }
 	end)
-
-	it("evict() destroys one entry and no-ops for a key that is not retained", function()
-		local owner = Compose.createOwner()
-		local cache, destroyed = makeCache(owner, 4, function(key: string)
-			return { key = key }
-		end)
-
-		local sword = cache.get "sword"
-		cache.evict "sword"
-		expect(destroyed):toEqual { sword }
-		expect(cache.size()):toBe(0)
-
-		cache.evict "sword"
-		expect(destroyed):toEqual { sword }
-		Compose.owner.dispose(owner)
+	case("evict() destroys one entry and no-ops for a key that is not retained", 4, function(fixture)
+		local sword = fixture.cache.get "sword"
+		for _ = 1, 2 do
+			fixture.cache.evict "sword"
+			expect({ fixture.destroyed, fixture.cache.size() }):toEqual { { sword }, 0 }
+		end
 	end)
-
-	it("peek never builds and never affects recency", function()
-		local owner = Compose.createOwner()
-		local builds = 0
-		local cache = makeCache(owner, 4, function(key: string)
-			builds += 1
-			return { key = key }
-		end)
-
-		expect(cache.peek "sword"):toBe(nil)
-		expect(builds):toBe(0)
-		Compose.owner.dispose(owner)
+	case("peek never builds and never affects recency", 4, function(fixture)
+		expect({ fixture.cache.peek "sword", fixture.builds() }):toEqual { nil, 0 }
 	end)
-
-	it("disposing the owner destroys every retained entry exactly once", function()
-		local owner = Compose.createOwner()
-		local cache, destroyed = makeCache(owner, 4, function(key: string)
-			return { key = key }
-		end)
-
-		cache.get "sword"
-		cache.get "shield"
-		Compose.owner.dispose(owner)
-		expect(#destroyed):toBe(2)
-		Compose.owner.dispose(owner)
-		expect(#destroyed):toBe(2)
-		expect(function()
-			cache.get "sword"
-		end):toThrow "disposed"
+	case("disposing the owner destroys every retained entry exactly once", 4, function(fixture)
+		fixture.cache.get "sword"
+		fixture.cache.get "shield"
+		for _ = 1, 2 do
+			Compose.owner.dispose(fixture.owner)
+			expect(#fixture.destroyed):toBe(2)
+		end
+		Support.invalidCall("disposed", fixture.cache.get, "sword")
 	end)
-
 	it("fires the touch hook on both a miss and a hit, without changing eviction", function()
-		local owner = Compose.createOwner()
 		local touches: { string } = {}
-		local cache = Compose.withOwner(owner, function()
-			return Compose.createKeyedCache {
-				build = function(key: string)
-					return { key = key }
-				end,
-				destroy = function() end,
-				maxRetained = 4,
-				touch = function(key: string)
-					table.insert(touches, key)
-				end,
-			}
+		withCache(4, function(fixture)
+			fixture.cache.get "sword"
+			fixture.cache.get "sword"
+			expect(touches):toEqual { "sword", "sword" }
+		end, function(key)
+			table.insert(touches, key)
 		end)
-
-		cache.get "sword"
-		cache.get "sword"
-		expect(touches):toEqual { "sword", "sword" }
-		Compose.owner.dispose(owner)
 	end)
-
 	it("requires an explicit finite retention bound", function()
 		local owner = Compose.createOwner()
-		expect(function()
-			Compose.withOwner(owner, function()
-				Support.invoke(Compose.createKeyedCache, {
-					build = function(key: string)
-						return key
-					end,
-					destroy = function() end,
-				})
-			end)
-		end):toThrow "retained-entry bound"
+		Compose.withOwner(owner, function()
+			local unbounded = { build = tostring, destroy = noop }
+			Support.invalidCall("retained-entry bound", Compose.createKeyedCache, unbounded)
+		end)
 		Compose.owner.dispose(owner)
 	end)
-
 	it("requires an active owner", function()
 		expect(function()
-			Compose.createKeyedCache {
-				build = function(key: string)
-					return key
-				end,
-				destroy = function() end,
-				maxRetained = 4,
-			}
+			Compose.createKeyedCache { build = tostring, destroy = noop, maxRetained = 4 }
 		end):toThrow "createKeyedCache ran outside an owner"
 	end)
-
 	it("destroys overflow instead of retaining without bound when maxRetained is 0", function()
-		local owner = Compose.createOwner()
-		local cache, destroyed = makeCache(owner, 0, function(key: string)
-			return { key = key }
+		local destroyed: { Entry } = {}
+		withCache(0, function(fixture)
+			destroyed = fixture.destroyed
+			fixture.cache.get "sword"
+			fixture.cache.get "shield"
+			expect({ #destroyed, fixture.cache.size() }):toEqual { 1, 1 }
 		end)
-		cache.get "sword"
-		cache.get "shield"
-		expect(#destroyed):toBe(1)
-		expect(cache.size()):toBe(1)
-		Compose.owner.dispose(owner)
 		expect(#destroyed):toBe(2)
 	end)
 end)
-
 return nil

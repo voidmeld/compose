@@ -1,174 +1,106 @@
 --!strict
-
 local Compose = require "../../src/core"
+local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 describe("a node under a string key", function()
-	it("names the key and the fix", function()
-		local world = Support.world()
-
-		local ok, err: unknown = pcall(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {
-					Corner = world.create "UICorner" {},
-				}
-			end, world.root)
+	local function refuse(name: string, build: (Support.World) -> Compose.Node, checkDetails: boolean?)
+		it(name, function()
+			local world = Support.world()
+			local report = Spec.expectDiag(function()
+				world.runtime.mount(function()
+					return build(world)
+				end, world.root)
+			end, "props/child-under-string-key")
+			if checkDetails then
+				expect({ world.host.counts().setProperty, report.fields.key }):toEqual { 0, "Corner" }
+				expect(report.fields.fix):toContain "positional child"
+			end
 		end)
-		expect(ok):toBe(false)
-
-		local parsed = Compose.parseDiagnostic(tostring(err))
-		expect(parsed ~= nil):toBe(true)
-		local report = Support.required(parsed)
-		expect(world.host.counts().setProperty):toBe(0)
-		expect(report.code):toBe "props/child-under-string-key"
-		expect(report.fields.key):toBe "Corner"
-		expect(string.find(report.fields.fix, "positional child", 1, true) ~= nil):toBe(true)
+	end
+	local function accept(name: string, key: string, make: (Support.World) -> (unknown, unknown))
+		it(name, function()
+			local expected: unknown = nil
+			Spec.withMount(function(world)
+				local value: unknown
+				value, expected = make(world)
+				return world.create "Frame" { [key] = value }
+			end, function(world, node)
+				expect(world.host.propertyOf(node, key)):toBe(expected)
+			end)
+		end)
+	end
+	local function withOpaque(name: string, body: (Support.Instance) -> ())
+		it(name, function()
+			local emulator = Support.emulator { undeclaredReads = "raise" }
+			local external = emulator.createInstance "Frame"
+			body(external)
+			expect(emulator.environment.isAlive(external)):toBe(true)
+			external:Destroy()
+		end)
+	end
+	refuse("names the key and the fix", function(world)
+		return world.create "Frame" { Corner = world.create "UICorner" {} }
+	end, true)
+	refuse("refuses a node under a wrapped property key", function(world)
+		return world.create "Frame" { [Compose.property "Corner"] = world.create "UICorner" {} }
 	end)
-
-	it("refuses a node under a wrapped property key", function()
-		local world = Support.world()
-
-		expect(function()
-			world.runtime.mount(function()
-				return world.create "Frame" {
-					[Compose.property "Corner"] = world.create "UICorner" {},
-				}
-			end, world.root)
-		end):toThrow "props/child-under-string-key"
+	refuse("refuses a node under a string key on decorate", function(world)
+		world.runtime.decorate(world.host.makeNode "External", { Corner = world.create "UICorner" {} })
+		return world.create "Frame" {}
 	end)
-
-	it("refuses a node under a string key on decorate", function()
-		local world = Support.world()
-		local external = world.host.makeNode "External"
-
-		expect(function()
-			world.runtime.mount(function()
-				world.runtime.decorate(external, {
-					Corner = world.create "UICorner" {},
-				})
-				return world.create "Frame" {}
-			end, world.root)
-		end):toThrow "props/child-under-string-key"
-	end)
-
-	it("refuses a node this runtime adopted", function()
-		local world = Support.world()
+	refuse("refuses a node this runtime adopted", function(world)
 		local external = world.host.makeNode "Adopted"
-
-		expect(function()
-			world.runtime.mount(function()
-				world.runtime.adopt(external)
-				return world.create "Frame" { Value = external }
-			end, world.root)
-		end):toThrow "props/child-under-string-key"
+		world.runtime.adopt(external)
+		return world.create "Frame" { Value = external }
 	end)
-
 	it("leaves the positional child shape alone", function()
-		local world = Support.world()
-
-		local dispose, node = world.runtime.mount(function()
-			return world.create "Frame" {
-				world.create "UICorner" {},
-			}
-		end, world.root)
-
-		expect(#world.host.childrenOf(node)):toBe(1)
-		expect(world.host.kindOf(world.host.childrenOf(node)[1])):toBe "UICorner"
-		dispose()
+		Spec.withMount(function(world)
+			return world.create "Frame" { world.create "UICorner" {} }
+		end, function(world, node)
+			local children = world.host.childrenOf(node)
+			expect({ #children, world.host.kindOf(children[1]) }):toEqual { 1, "UICorner" }
+		end)
 	end)
-
-	it("still writes an ordinary table value", function()
-		local world = Support.world()
+	accept("still writes an ordinary table value", "Size", function()
 		local size = { width = 3, height = 4 }
-
-		local dispose, node = world.runtime.mount(function()
-			return world.create "Frame" { Size = size }
-		end, world.root)
-
-		expect(world.host.propertyOf(node, "Size")):toBe(size)
-		dispose()
+		return size, size
 	end)
-
-	it("still writes a host node Compose never took custody of", function()
-		local world = Support.world()
+	accept("still writes a host node Compose never took custody of", "CurrentCamera", function(world)
 		local external = world.host.makeNode "Camera"
-
-		local dispose, node = world.runtime.mount(function()
-			return world.create "Frame" { CurrentCamera = external }
-		end, world.root)
-
-		expect(world.host.propertyOf(node, "CurrentCamera")):toBe(external)
-		dispose()
+		return external, external
 	end)
-
-	it("writes a strict opaque table value without reading wrapper markers", function()
-		local world = Support.world()
-		local emulator = Support.emulator { undeclaredReads = "raise" }
-		local external = emulator.createInstance "Frame"
-		local dispose, node = world.runtime.mount(function()
+	withOpaque("writes a strict opaque table value without reading wrapper markers", function(external)
+		Spec.withMount(function(world)
 			return world.create "Frame" { Reference = external }
-		end, world.root)
-		expect(world.host.propertyOf(node, "Reference")):toBe(external)
-		dispose()
-		expect(emulator.environment.isAlive(external)):toBe(true)
-		external:Destroy()
+		end, function(world, node)
+			expect(world.host.propertyOf(node, "Reference")):toBe(external)
+		end)
 	end)
-
-	it("reports a strict opaque table key through the props diagnostic", function()
+	withOpaque("reports a strict opaque table key through the props diagnostic", function(external)
 		local world = Support.world()
-		local emulator = Support.emulator { undeclaredReads = "raise" }
-		local external = emulator.createInstance "Frame"
-		expect(function()
+		Spec.expectDiag(function()
 			world.runtime.mount(function()
 				return world.create "Frame" { [external] = "value" }
 			end, world.root)
-		end):toThrow "props/unsupported-key"
+		end, "props/unsupported-key")
 		expect(world.host.liveNodes()):toBe(1)
-		expect(emulator.environment.isAlive(external)):toBe(true)
-		external:Destroy()
 	end)
-
-	it("still writes a node this runtime borrowed", function()
-		local world = Support.world()
+	accept("still writes a node this runtime borrowed", "CurrentCamera", function(world)
 		local external = world.host.makeNode "Camera"
-
-		local dispose, node = world.runtime.mount(function()
-			return world.create "Frame" { CurrentCamera = world.runtime.borrow(external) }
-		end, world.root)
-
-		expect(world.host.propertyOf(node, "CurrentCamera")):toBe(external)
-		dispose()
+		return world.runtime.borrow(external), external
 	end)
-
-	it("writes an owned node under static", function()
-		local world = Support.world()
-
-		local dispose, node = world.runtime.mount(function()
-			local corner = world.create "UICorner" {}
-			return world.create "Frame" { Corner = Compose.static(corner) }
-		end, world.root)
-
-		expect(world.host.kindOf(Support.node(world.host.propertyOf(node, "Corner")))):toBe "UICorner"
-		dispose()
+	accept("writes an owned node under static", "Corner", function(world)
+		local corner = world.create "UICorner" {}
+		return Compose.static(corner), corner
 	end)
-
-	it("does not check a node that arrives through a binding", function()
-		local world = Support.world()
-
-		local dispose, node = world.runtime.mount(function()
-			local corner = world.create "UICorner" {}
-			return world.create "Frame" {
-				Corner = function()
-					return corner
-				end,
-			}
-		end, world.root)
-
-		expect(world.host.kindOf(Support.node(world.host.propertyOf(node, "Corner")))):toBe "UICorner"
-		dispose()
+	accept("does not check a node that arrives through a binding", "Corner", function(world)
+		local corner = world.create "UICorner" {}
+		return function()
+			return corner
+		end, corner
 	end)
 end)
 

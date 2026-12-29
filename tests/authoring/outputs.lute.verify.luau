@@ -1,7 +1,5 @@
 --!strict
-
 local fs = require "@std/fs"
-
 local Author = require "../../authoring"
 local Design = require "../../src/design"
 local DesignViews = require "../../authoring/design-views"
@@ -9,101 +7,98 @@ local Support = require "../support"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
-local ROOT = ".worker-tmp/outputs-spec"
-
+local bakeOutputs, expectThrows, ROOT = Author.bake.outputs, Support.invalidCall, ".worker-tmp/outputs-spec"
 local function fresh(name: string): string
-	local directory = `{ROOT}/{name}`
-	if fs.exists(directory) then
-		fs.removeDirectory(directory, { recursive = true })
+	local dir = `{ROOT}/{name}`
+	if fs.exists(dir) then
+		fs.removeDirectory(dir, { recursive = true })
 	end
-	return directory
+	return dir
+end
+local function expectEqual(a: unknown, b: unknown)
+	expect(a):toEqual(b)
 end
 
 describe("Author.bake.outputs", function()
 	it("reports every planned file as stale before the first write and writes nothing while checking", function()
-		local directory = fresh "check"
-		local report = Author.bake.outputs(
-			{ directory = directory, files = { ["a.luau"] = "A", ["views/b.luau"] = "B" } },
-			"check"
-		)
-		expect(report.stale):toEqual { "a.luau", "views/b.luau" }
-		expect(report.written):toEqual {}
-		expect(fs.exists(directory)):toBe(false)
+		local dir = fresh "check"
+		local r = bakeOutputs({ directory = dir, files = { ["a.luau"] = "A", ["views/b.luau"] = "B" } }, "check")
+		expectEqual({ r.stale, r.written, fs.exists(dir) }, { { "a.luau", "views/b.luau" }, {}, false })
 	end)
-
 	it("writes changed files only, creates folders, and then reports nothing stale", function()
-		local directory = fresh "write"
-		local files = { ["a.luau"] = "A", ["views/b.luau"] = "B" }
-		expect(Author.bake.outputs({ directory = directory, files = files }).written):toEqual { "a.luau", "views/b.luau" }
-		expect(fs.readFileToString(directory .. "/views/b.luau")):toBe "B"
-		local second = Author.bake.outputs { directory = directory, files = files }
-		expect(second.written):toEqual {}
-		expect(second.unchanged):toBe(2)
+		local dir, files = fresh "write", { ["a.luau"] = "A", ["views/b.luau"] = "B" }
+		local spec: Author.OutputSpec = { directory = dir, files = files }
+		expectEqual(bakeOutputs(spec).written, { "a.luau", "views/b.luau" })
+		expect(fs.readFileToString(dir .. "/views/b.luau")):toBe "B"
+		local second = bakeOutputs(spec)
+		expectEqual({ second.written, second.unchanged }, { {}, 2 })
 		files["a.luau"] = "A2"
-		expect(Author.bake.outputs({ directory = directory, files = files }, "check").stale):toEqual { "a.luau" }
-		expect(Author.bake.outputs({ directory = directory, files = files }).written):toEqual { "a.luau" }
-		expect(fs.readFileToString(directory .. "/a.luau")):toBe "A2"
+		expectEqual(bakeOutputs(spec, "check").stale, { "a.luau" })
+		expectEqual(bakeOutputs(spec).written, { "a.luau" })
+		expect(fs.readFileToString(dir .. "/a.luau")):toBe "A2"
 	end)
-
 	it("lists files the plan no longer names and removes them only when it writes with prune", function()
-		local directory = fresh "prune"
-		Author.bake.outputs { directory = directory, files = { ["a.luau"] = "A", ["old/b.luau"] = "B" } }
-		local plan: Author.OutputSpec = { directory = directory, files = { ["a.luau"] = "A" }, prune = true }
-		expect(Author.bake.outputs(plan, "check").extra):toEqual { "old/b.luau" }
-		expect(fs.exists(directory .. "/old/b.luau")):toBe(true)
-		expect(Author.bake.outputs(plan).extra):toEqual { "old/b.luau" }
-		expect(fs.exists(directory .. "/old/b.luau")):toBe(false)
-		expect(Author.bake.outputs(plan, "check").extra):toEqual {}
-		local kept = Author.bake.outputs({ directory = directory, files = {} }, "check")
-		expect(kept.extra):toEqual {}
+		local dir = fresh "prune"
+		bakeOutputs { directory = dir, files = { ["a.luau"] = "A", ["old/b.luau"] = "B" } }
+		local plan: Author.OutputSpec = { directory = dir, files = { ["a.luau"] = "A" }, prune = true }
+		local c1, e1 = bakeOutputs(plan, "check").extra, fs.exists(dir .. "/old/b.luau")
+		local w1, e2 = bakeOutputs(plan).extra, fs.exists(dir .. "/old/b.luau")
+		expectEqual({ c1, e1, w1, e2 }, { { "old/b.luau" }, true, { "old/b.luau" }, false })
+		expectEqual(
+			{ bakeOutputs(plan, "check").extra, bakeOutputs({ directory = dir, files = {} }, "check").extra },
+			{ {}, {} }
+		)
 	end)
-
 	it("removes folders that pruning leaves empty and keeps the others", function()
-		local directory = fresh "folders"
-		Author.bake.outputs {
-			directory = directory,
+		local dir = fresh "folders"
+		bakeOutputs {
+			directory = dir,
 			files = { ["old/deep/a.luau"] = "A", ["kept/b.luau"] = "B", ["kept/c.luau"] = "C" },
 		}
-		Author.bake.outputs { directory = directory, files = { ["kept/b.luau"] = "B" }, prune = true }
-		expect(fs.exists(directory .. "/old")):toBe(false)
-		expect(fs.exists(directory .. "/kept/b.luau")):toBe(true)
-		expect(fs.exists(directory .. "/kept/c.luau")):toBe(false)
+		bakeOutputs { directory = dir, files = { ["kept/b.luau"] = "B" }, prune = true }
+		expectEqual(
+			{ fs.exists(dir .. "/old"), fs.exists(dir .. "/kept/b.luau"), fs.exists(dir .. "/kept/c.luau") },
+			{ false, true, false }
+		)
 	end)
-
 	it("refuses to write through a symbolic link inside the directory", function()
-		local directory = fresh "links"
-		local outside = fresh "links-outside"
-		fs.createDirectory(directory, { makeParents = true })
+		local dir, outside = fresh "links", fresh "links-outside"
+		fs.createDirectory(dir, { makeParents = true })
 		fs.createDirectory(outside, { makeParents = true })
-		fs.symbolicLink("../links-outside", directory .. "/escape")
-		local modes: { Author.OutputMode } = { "write", "check" }
-		for _, mode in modes do
-			expect(function()
-				Author.bake.outputs({ directory = directory, files = { ["escape/a.luau"] = "A" } }, mode)
-			end):toThrow "passes through a symbolic link"
+		fs.symbolicLink("../links-outside", dir .. "/escape")
+		for _, mode: Author.OutputMode in { "write", "check" } do
+			expectThrows(
+				"passes through a symbolic link",
+				bakeOutputs,
+				{ directory = dir, files = { ["escape/a.luau"] = "A" } },
+				mode
+			)
 		end
 		expect(fs.exists(outside .. "/a.luau")):toBe(false)
-		fs.remove(directory .. "/escape")
+		fs.remove(dir .. "/escape")
 	end)
-
 	it("names a spec that is not a table", function()
-		Support.invalidCall("bake/not-a-spec", Author.bake.outputs, nil)
+		expectThrows("bake/not-a-spec", bakeOutputs, nil)
 	end)
-
 	it("refuses a path that leaves the directory and a spec without one", function()
-		for _, path in { "../a.luau", "/a.luau", "a//b.luau", "./a.luau", "" } do
-			expect(function()
-				Author.bake.outputs { directory = fresh "refuse", files = { [path] = "A" } }
-			end):toThrow "bake/bad-output"
+		for _, p in { "../a.luau", "/a.luau", "a//b.luau", "./a.luau", "" } do
+			expectThrows("bake/bad-output", bakeOutputs, { directory = fresh "refuse", files = { [p] = "A" } })
 		end
-		expect(function()
-			Author.bake.outputs { directory = "", files = {} }
-		end):toThrow "bake/missing-directory"
+		expectThrows("bake/missing-directory", bakeOutputs, { directory = "", files = {} })
 	end)
 end)
 
 describe("authoring/design-views", function()
+	local function kind(name: string, children: "list" | "none", fields: { [string]: Design.Field }): Design.Kind
+		return {
+			fields = fields,
+			children = children,
+			call = `UI.{name}`,
+			build = function(): unknown
+				return {}
+			end,
+		}
+	end
 	local library: Design.Library = {
 		name = "Toy",
 		parameter = "UI",
@@ -112,41 +107,22 @@ describe("authoring/design-views", function()
 		returnType = "Instance",
 		readable = "Toy.Readable",
 		cell = "Toy.Cell",
-		kinds = {
-			Group = {
-				fields = {},
-				children = "list",
-				call = "UI.Group",
-				build = function(): unknown
-					return {}
-				end,
-			},
-			Label = {
-				fields = { text = { type = "string" } },
-				children = "none",
-				call = "UI.Label",
-				build = function(): unknown
-					return {}
-				end,
-			},
-		},
+		kinds = { Group = kind("Group", "list", {}), Label = kind("Label", "none", { text = { type = "string" } }) },
 	}
-
-	local function sources(): DesignViews.DesignSource
-		local base = Design.document.new("Sign", library, "Group")
-		local label
-		base, label = Design.document.insert(base, library, "n1", "Label")
+	local function sources(variant: Design.Variant): DesignViews.DesignSource
+		local base, label =
+			Design.document.insert(Design.document.new("Sign", library, "Group"), library, "n1", "Label")
 		base = Design.document.change(base, library, label, "text", { literal = "Open" })
-		local variant: Design.Variant = {
-			schema = "compose-design-variant/1",
-			name = "SignClosed",
-			change = { ["/Label"] = { props = { text = { literal = "Closed" } } } },
-		}
 		return { source = Design.emit(base, library), variants = { Design.variants.emit(variant) } }
 	end
+	local closed: Design.Variant = {
+		schema = "compose-design-variant/1",
+		name = "SignClosed",
+		change = { ["/Label"] = { props = { text = { literal = "Closed" } } } },
+	}
 
 	it("plans one emitted view for each base design and each variant", function()
-		local entry = sources()
+		local entry = sources(closed)
 		local files = DesignViews.designViews { library = library, designs = { entry } }
 		expect(files["Sign.luau"]):toBe(entry.source)
 		expect(files["SignClosed.luau"]):toContain 'text = "Closed"'
@@ -154,30 +130,19 @@ describe("authoring/design-views", function()
 		local named = DesignViews.designViews { library = library, designs = { entry }, extension = ".view.luau" }
 		expect(named["Sign.view.luau"]):toBe(entry.source)
 	end)
-
 	it("refuses two views with one name, and a variant that no longer fits its base", function()
-		local entry = sources()
-		expect(function()
-			DesignViews.designViews { library = library, designs = { entry, entry } }
-		end):toThrow "bake/duplicate-id"
-		local unnamed: Design.Variant = { schema = "compose-design-variant/1" }
-		expect(function()
-			DesignViews.designViews {
-				library = library,
-				designs = { { source = entry.source, variants = { Design.variants.emit(unnamed) } } },
-			}
-		end):toThrow "bake/duplicate-id"
-		local lost: Design.Variant = {
-			schema = "compose-design-variant/1",
-			name = "SignLost",
-			remove = { "/Missing" },
-		}
-		expect(function()
-			DesignViews.designViews {
-				library = library,
-				designs = { { source = entry.source, variants = { Design.variants.emit(lost) } } },
-			}
-		end):toThrow "A variant removes unknown node /Missing"
+		local function refuses(message: string, designs: { DesignViews.DesignSource })
+			expect(function()
+				DesignViews.designViews { library = library, designs = designs }
+			end):toThrow(message)
+		end
+		local entry = sources(closed)
+		refuses("bake/duplicate-id", { entry, entry })
+		refuses("bake/duplicate-id", { sources { schema = "compose-design-variant/1" } })
+		refuses(
+			"A variant removes unknown node /Missing",
+			{ sources { schema = "compose-design-variant/1", name = "SignLost", remove = { "/Missing" } } }
+		)
 	end)
 end)
 

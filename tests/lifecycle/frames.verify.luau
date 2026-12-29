@@ -1,77 +1,40 @@
 --!strict
 
 local Compose = require "../../src/core"
-local Host = require "../../src/core/host"
+local TestScene = require "../../test-scene"
 local Test = require "../harness"
 local share = require "../../src/core/frames"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function source(): (Host.Frames, (number) -> ())
-	local listener: ((number) -> ())? = nil
-	local frames: Host.Frames = {
-		now = function(): number
-			return 0
-		end,
-		onFrame = function(body: (number) -> ()): Host.Unsubscribe
-			listener = body
-			return function()
-				listener = nil
-			end
-		end,
-	}
-	return frames, function(delta: number)
-		local body = listener
-		if body then
-			body(delta)
-		end
-	end
-end
-
 describe("shared frames", function()
 	it("finishes each frame over its own listeners when a listener yields and a later frame runs meanwhile", function()
-		local frames, fire = source()
-		local shared = share(frames, Compose.reactor.create())
-		local seen: { [string]: number } = {}
-		local calls: { [string]: number } = {}
-		local frame = 0
-		local function listen(name: string, yieldOn: number?, once: boolean?)
-			local stop: Host.Unsubscribe? = nil
+		local host = TestScene.create()
+		local shared = share(assert(host.adapter.frames), Compose.reactor.create())
+		local calls: { [string]: number }, expected: { [string]: number } = {}, { first = 2, last = 2 }
+		local function listen(name: string, once: boolean?)
+			local stop: (() -> ())? = nil
 			stop = shared.onFrame(function()
 				calls[name] = (calls[name] or 0) + 1
-				local current = frame
-				if calls[name] == yieldOn then
+				if not once and calls[name] == 1 then
 					coroutine.yield()
-				end
-				seen[`{name}@{current}`] = (seen[`{name}@{current}`] or 0) + 1
-				local release = stop
-				if once and release then
-					release()
+				elseif once and stop then
+					stop()
 				end
 			end)
 		end
-		listen("first", 1)
-		for index = 1, 8 do
-			listen(`once{index}`, nil, true)
+		listen "first"
+		for i = 1, 8 do
+			listen(`once{i}`, true)
+			expected[`once{i}`] = 1
 		end
-		listen("last", 1)
-		frame = 1
-		local early = coroutine.create(fire)
-		expect((coroutine.resume(early, 1 / 60))):toBe(true)
-		frame = 2
-		local late = coroutine.create(fire)
-		expect((coroutine.resume(late, 1 / 60))):toBe(true)
+		listen "last"
+		local early, late = coroutine.create(host.step), coroutine.create(host.step)
+		expect({ (coroutine.resume(early, 1 / 60)), (coroutine.resume(late, 1 / 60)) }):toEqual { true, true }
 		local earlyRan, earlyProblem = coroutine.resume(early)
-		expect(earlyProblem):toBe(nil)
-		expect(earlyRan):toBe(true)
 		local lateRan, lateProblem = coroutine.resume(late)
-		expect(lateProblem):toBe(nil)
-		expect(lateRan):toBe(true)
-		expect(calls.last):toBe(2)
-		expect(calls.first):toBe(2)
-		for index = 1, 8 do
-			expect(calls[`once{index}`]):toBe(1)
-		end
+		expect({ earlyRan, earlyProblem, lateRan, lateProblem }):toEqual { true, nil, true, nil }
+		expect(calls):toEqual(expected)
 	end)
 end)
 

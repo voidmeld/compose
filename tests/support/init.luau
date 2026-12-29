@@ -41,166 +41,125 @@ local function world(options: TestScene.Options?): World
 	}
 end
 
-local function idsOf(world: World, parent: Compose.Node): { string }
-	local names: { string } = {}
-	for _, child in world.host.childrenOf(parent) do
-		table.insert(names, tostring(world.host.propertyOf(child, "Id")))
-	end
-	return names
-end
-
-local function nodesByKey(world: World, parent: Compose.Node): { [string]: Compose.Node }
-	local map: { [string]: Compose.Node } = {}
-	for _, child in world.host.childrenOf(parent) do
-		map[tostring(world.host.propertyOf(child, "Id"))] = child
-	end
-	return map
-end
-
-local function worldWithOwner(own: (() -> ()) -> ())
-	local scene = world()
-	local owner = Compose.createOwner(scene.runtime.reactor)
-	own(function()
-		Compose.owner.dispose(owner)
-	end)
-	return scene, owner
-end
-
-local function invalidCall(message: string, target: unknown, ...: unknown)
-	local arguments = table.pack(...)
-	Test.expect(function()
-		Dynamic.invoke(target, table.unpack(arguments, 1, arguments.n))
-	end):toThrow(message)
-end
-
-local function readOf<T>(cell: Compose.ReadOnlyValue<T>): (Compose.Use) -> T
-	return function(use: Compose.Use): T
-		return use(cell)
-	end
-end
-
-local function recordCleanup(order: { string }, name: string)
-	Compose.cleanup(function()
-		table.insert(order, name)
-	end)
-end
-
-local function stepFrames(scene: World, count: number?)
-	for _ = 1, count or 1 do
-		scene.host.step(1 / 60)
-		scene.settle()
-	end
-end
-
-local function owned<T>(body: () -> T): (T, Compose.Owner)
-	local owner = Compose.createOwner()
-	local result = Compose.withOwner(owner, body)
-	return result, owner
-end
-
 local function emulator(options: VerifyRoblox.EnvironmentOptions?): Emulator
 	local environment = VerifyRoblox.testEnvironment(options)
 	return RobloxEmulator.create(environment, VerifyRoblox.environmentEngine(environment))
 end
 
-local function emulatedRuntime(): (Emulator, Compose.Runtime)
-	Compose.__resetForTests()
-	local host = emulator()
-	return host, Compose.createRuntime(host.adapter)
-end
-
-local function node(value: unknown): Compose.Node
-	assert(type(value) == "table" or type(value) == "userdata")
-	return value
-end
-
-local function instance(value: unknown): Instance
-	return VerifyRoblox.assertInstance(value)
-end
-
-local function weakValues<K, V>(values: { [K]: V })
-	setmetatable(values, { __mode = "v" })
-end
-
 local function record(value: unknown): { [unknown]: unknown }
-	local fields = Records.read(ReactiveNodes.asNode(value) or value)
-	assert(fields ~= nil)
-	return fields
-end
-
-local function fieldCount(value: { [unknown]: unknown }): number
-	local count = 0
-	for _ in value do
-		count += 1
-	end
-	return count
-end
-
-local function numberValue(value: unknown, ...: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
-local function required<T>(value: T?): T
-	assert(value ~= nil)
-	return value
-end
-
-local function invokeMethod(object: unknown, name: string, ...: unknown): ...unknown
-	return Dynamic.invoke(Dynamic.read(object, name), object, ...)
-end
-
-local function orderedStatus(): Compose.Value<Compose.OrderedCollectionStatus>
-	return Compose.cell<<Compose.OrderedCollectionStatus>> {
-		mode = "all",
-		direction = "vertical",
-		total = 0,
-		retained = 0,
-		first = 0,
-		last = 0,
-		firstRow = 0,
-		lastRow = 0,
-		rowCount = 0,
-		extent = 0,
-		following = false,
-		measured = 0,
-	}
-end
-
-local function spatialStatus(): Compose.Value<Compose.SpatialCollectionStatus>
-	return Compose.cell<<Compose.SpatialCollectionStatus>> {
-		total = 0,
-		retained = 0,
-		queried = 0,
-		pending = 0,
-		perTier = {},
-		cells = 0,
-	}
+	return assert(Records.read(ReactiveNodes.asNode(value) or value))
 end
 
 return {
 	read = Dynamic.read,
 	invoke = Dynamic.invoke,
-	invokeMethod = invokeMethod,
+	invokeMethod = function(object: unknown, name: string, ...: unknown): ...unknown
+		return Dynamic.invoke(Dynamic.read(object, name), object, ...)
+	end,
 	datatypes = VerifyRoblox.datatypes,
-	numberValue = numberValue,
-	required = required,
-	weakValues = weakValues,
+	numberValue = function(value: unknown, ...: unknown): number
+		assert(type(value) == "number")
+		return value
+	end,
+	required = function<T>(value: T?): T
+		assert(value ~= nil)
+		return value
+	end,
+	weakValues = function<K, V>(values: { [K]: V })
+		setmetatable(values, { __mode = "v" })
+	end,
 	record = record,
-	fieldCount = fieldCount,
-	node = node,
-	instance = instance,
-	emulatedRuntime = emulatedRuntime,
+	fieldCount = function<K, V>(value: { [K]: V }): number
+		local count = 0
+		for _ in value do
+			count += 1
+		end
+		return count
+	end,
+	node = function(value: unknown): Compose.Node
+		assert(type(value) == "table" or type(value) == "userdata")
+		return value
+	end,
+	instance = VerifyRoblox.assertInstance,
 	emulator = emulator,
-	readOf = readOf,
-	recordCleanup = recordCleanup,
-	stepFrames = stepFrames,
-	idsOf = idsOf,
-	nodesByKey = nodesByKey,
-	worldWithOwner = worldWithOwner,
-	invalidCall = invalidCall,
+	emulatedRuntime = function(): (Emulator, Compose.Runtime)
+		Compose.__resetForTests()
+		local host = emulator()
+		return host, Compose.createRuntime(host.adapter)
+	end,
+	readOf = function<T>(cell: Compose.ReadOnlyValue<T>): (Compose.Use) -> T
+		return function(use: Compose.Use): T
+			return use(cell)
+		end
+	end,
+	recordCleanup = function(order: { string }, name: string)
+		Compose.cleanup(function()
+			table.insert(order, name)
+		end)
+	end,
+	stepFrames = function(scene: World, count: number?)
+		for _ = 1, count or 1 do
+			scene.host.step(1 / 60)
+			scene.settle()
+		end
+	end,
+	idsOf = function(scene: World, parent: Compose.Node): { string }
+		local names: { string } = {}
+		for _, child in scene.host.childrenOf(parent) do
+			table.insert(names, tostring(scene.host.propertyOf(child, "Id")))
+		end
+		return names
+	end,
+	nodesByKey = function(scene: World, parent: Compose.Node): { [string]: Compose.Node }
+		local map: { [string]: Compose.Node } = {}
+		for _, child in scene.host.childrenOf(parent) do
+			map[tostring(scene.host.propertyOf(child, "Id"))] = child
+		end
+		return map
+	end,
+	worldWithOwner = function(own: (() -> ()) -> ())
+		local scene = world()
+		local owner = Compose.createOwner(scene.runtime.reactor)
+		own(function()
+			Compose.owner.dispose(owner)
+		end)
+		return scene, owner
+	end,
+	invalidCall = function(message: string, target: unknown, ...: unknown)
+		local arguments = table.pack(...)
+		Test.expect(function()
+			Dynamic.invoke(target, table.unpack(arguments, 1, arguments.n))
+		end):toThrow(message)
+	end,
 	world = world,
-	owned = owned,
-	orderedStatus = orderedStatus,
-	spatialStatus = spatialStatus,
+	owned = function<T>(body: () -> T): (T, Compose.Owner)
+		local owner = Compose.createOwner()
+		return Compose.withOwner(owner, body), owner
+	end,
+	orderedStatus = function(): Compose.Value<Compose.OrderedCollectionStatus>
+		return Compose.cell<<Compose.OrderedCollectionStatus>> {
+			mode = "all",
+			direction = "vertical",
+			total = 0,
+			retained = 0,
+			first = 0,
+			last = 0,
+			firstRow = 0,
+			lastRow = 0,
+			rowCount = 0,
+			extent = 0,
+			following = false,
+			measured = 0,
+		}
+	end,
+	spatialStatus = function(): Compose.Value<Compose.SpatialCollectionStatus>
+		return Compose.cell<<Compose.SpatialCollectionStatus>> {
+			total = 0,
+			retained = 0,
+			queried = 0,
+			pending = 0,
+			perTier = {},
+			cells = 0,
+		}
+	end,
 }

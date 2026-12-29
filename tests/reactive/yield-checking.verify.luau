@@ -1,129 +1,81 @@
 --!strict
-
 local Compose = require "../../src/core"
+local Support = require "../support"
 local Test = require "../harness"
-
-local describe, it, expect, afterEach = Test.describe, Test.it, Test.expect, Test.afterEach
-
+local describe, it, expect, beforeEach, afterEach = Test.describe, Test.it, Test.expect, Test.beforeEach, Test.afterEach
+local cell = Compose.cell
+local function yielding<T>(value: T): (...unknown) -> T
+	return function()
+		coroutine.yield()
+		return value
+	end
+end
+local yieldingNumber, yieldingComparison = yielding(1), yielding(false)
 describe("setYieldChecking", function()
+	beforeEach(function()
+		Compose.setYieldChecking(true)
+	end)
 	afterEach(function()
 		Compose.setYieldChecking(false)
 	end)
-
 	it("preserves the checked run scope around an explicit nested owner", function()
-		Compose.setYieldChecking(true)
-		local owner = Compose.createOwner()
-		local nested = Compose.owner.createChild(owner)
-		local source = Compose.cell(0)
-		local runReleases, nestedReleases = 0, 0
+		local owner, source = Compose.createOwner(), cell(0)
+		local nested, runReleases: { string }, nestedReleases: { string } = Compose.owner.createChild(owner), {}, {}
 		Compose.owner.watch(owner, function(use)
 			use(source)
 			Compose.withOwner(nested, function()
-				Compose.cleanup(function()
-					nestedReleases += 1
-				end)
+				Support.recordCleanup(nestedReleases, "")
 			end)
-			Compose.cleanup(function()
-				runReleases += 1
-			end)
+			Support.recordCleanup(runReleases, "")
 		end)
 		source:set(1)
-		local runBeforeDisposal, nestedBeforeDisposal = runReleases, nestedReleases
+		expect({ #runReleases, #nestedReleases }):toEqual { 1, 0 }
 		Compose.owner.dispose(owner)
 		Compose.owner.dispose(owner)
-		expect(runBeforeDisposal):toBe(1)
-		expect(nestedBeforeDisposal):toBe(0)
-		expect(runReleases):toBe(2)
-		expect(nestedReleases):toBe(2)
+		expect({ #runReleases, #nestedReleases }):toEqual { 2, 2 }
 	end)
-
 	it("reports a lazy cell initialiser that yields as an error, not a suspension", function()
-		Compose.setYieldChecking(true)
-		local lazy = Compose.lazyCell(function(): number
-			coroutine.yield()
-			return 1
-		end)
-		local ok, err = pcall(function()
-			lazy:peek()
-		end)
+		local lazy = Compose.lazyCell(yieldingNumber)
+		local ok, failure = pcall(lazy.peek, lazy)
 		expect(ok):toBe(false)
-		expect(tostring(err)):toContain "yielded"
-		expect(tostring(err)):toContain "async resource"
+		expect(tostring(failure)):toContain "yielded"
+		expect(tostring(failure)):toContain "async resource"
 	end)
-
 	it("reports an update function that yields", function()
-		Compose.setYieldChecking(true)
-		local count = Compose.cell(1)
-		expect(function()
-			count:update(function(value: number): number
-				coroutine.yield()
-				return value
-			end)
-		end):toThrow "yielded"
+		local count = cell(1)
+		Support.invalidCall("yielded", count.update, count, yieldingNumber)
 		expect(count:peek()):toBe(1)
 	end)
-
 	it("reports a supplied comparison that yields", function()
-		Compose.setYieldChecking(true)
-		local word = Compose.cell("cat", function(): boolean
-			coroutine.yield()
-			return false
-		end)
-		expect(function()
-			word:set "dog"
-		end):toThrow "yielded"
+		local word = cell("cat", yieldingComparison)
+		Support.invalidCall("yielded", word.set, word, "dog")
 	end)
-
 	it("reports a formula body that yields", function()
-		Compose.setYieldChecking(true)
-		local f = Compose.formula(function(): number
-			coroutine.yield()
-			return 1
-		end)
-		expect(function()
-			f:peek()
-		end):toThrow "yielded"
+		local derived = Compose.formula(yieldingNumber)
+		Support.invalidCall("yielded", derived.peek, derived)
 	end)
-
 	it("reports a watch body that yields, from the first run and from a queued run", function()
-		Compose.setYieldChecking(true)
-		local owner = Compose.createOwner()
-		local source = Compose.cell(0)
-		expect(function()
+		local owner, source = Compose.createOwner(), cell(0)
+		local function watchUntilYield(completeRuns: number)
 			Compose.withOwner(owner, function()
+				local runs = 0
 				Compose.watch(function(use)
 					use(source)
-					coroutine.yield()
+					runs += 1
+					if runs > completeRuns then
+						coroutine.yield()
+					end
 				end)
 			end)
-		end):toThrow "yielded"
-
-		local runs = 0
-		Compose.withOwner(owner, function()
-			Compose.watch(function(use)
-				use(source)
-				runs += 1
-				if runs > 1 then
-					coroutine.yield()
-				end
-			end)
-		end)
-		expect(function()
-			source:set(1)
-		end):toThrow "yielded"
+		end
+		Support.invalidCall("yielded", watchUntilYield, 0)
+		watchUntilYield(1)
+		Support.invalidCall("yielded", source.set, source, 1)
 		Compose.owner.dispose(owner)
 	end)
-
 	it("leaves the graph healthy after reporting a yield", function()
-		Compose.setYieldChecking(true)
-		local count = Compose.cell(2)
-		pcall(function()
-			count:update(function(value: number): number
-				coroutine.yield()
-				return value
-			end)
-		end)
-
+		local count = cell(2)
+		pcall(count.update, count, yieldingNumber)
 		local doubled = Compose.formula(function(use)
 			return use(count) * 2
 		end)
@@ -131,41 +83,24 @@ describe("setYieldChecking", function()
 		count:set(5)
 		expect(doubled:peek()):toBe(10)
 	end)
-
 	it("runs a guarded function on a fresh coroutine while on, and on the caller's while off", function()
-		local seen: { thread } = {}
+		local seen: { thread }, count, main = {}, cell(1), coroutine.running()
 		local function record(value: number): number
 			table.insert(seen, coroutine.running())
 			return value * 10
 		end
-
-		Compose.setYieldChecking(false)
-		local count = Compose.cell(1)
-		count:update(record)
-		Compose.setYieldChecking(true)
-		count:update(record)
-		count:update(record)
-		Compose.setYieldChecking(false)
-		count:update(record)
-
-		expect(#seen):toBe(4)
-		expect(count:peek()):toBe(10000)
-		expect(seen[1]):toBe(coroutine.running())
-		expect(seen[4]):toBe(coroutine.running())
-		expect(seen[2] ~= coroutine.running()):toBe(true)
-		expect(seen[3] ~= coroutine.running()):toBe(true)
-		expect(seen[2] ~= seen[3]):toBe(true)
+		for _, on in { false, true, true, false } do
+			Compose.setYieldChecking(on)
+			count:update(record)
+		end
+		expect({ #seen, count:peek(), seen[1] == main, seen[4] == main }):toEqual { 4, 10000, true, true }
+		expect({ seen[2] ~= main, seen[3] ~= main, seen[2] ~= seen[3] }):toEqual { true, true, true }
 	end)
-
 	it("propagates an ordinary error from a checked function with its message intact", function()
-		Compose.setYieldChecking(true)
-		local count = Compose.cell(1)
-		expect(function()
-			count:update(function(): number
-				error "deliberate failure inside the body"
-			end)
-		end):toThrow "deliberate failure inside the body"
+		local count = cell(1)
+		Support.invalidCall("deliberate failure inside the body", count.update, count, function()
+			error "deliberate failure inside the body"
+		end)
 	end)
 end)
-
 return nil
