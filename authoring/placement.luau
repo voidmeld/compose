@@ -43,31 +43,22 @@ export type ResolveSpec = {
 
 local fail = Diagnostics.reporter "placement"
 
+local function refuse(code: string, name: string, needs: string, value: unknown, expected: string): never
+	return fail(code, `{name} must {needs}`, { key = name, actual = desc(value), expected = expected })
+end
+
 local function number(name: string, value: unknown, nonNegative: boolean?): number
 	if type(value) ~= "number" or not Diagnostics.isFinite(value) then
-		return fail(
-			"non-finite-number",
-			name .. " must be a finite number",
-			{ key = name, actual = desc(value), expected = "a finite number" }
-		)
-	end
-	if nonNegative == true and value < 0 then
-		return fail(
-			"negative-number",
-			name .. " must not be negative",
-			{ key = name, actual = desc(value), expected = "zero or more" }
-		)
+		return refuse("non-finite-number", name, "be a finite number", value, "a finite number")
+	elseif nonNegative == true and value < 0 then
+		return refuse("negative-number", name, "not be negative", value, "zero or more")
 	end
 	return value
 end
 
 local function position(name: string, value: Position): Position
 	if type(value) ~= "table" then
-		return fail(
-			"non-finite-number",
-			name .. " must be a position",
-			{ key = name, actual = desc(value), expected = "a table with finite x, y and z" }
-		)
+		return refuse("non-finite-number", name, "be a position", value, "a table with finite x, y and z")
 	end
 	number(name .. ".x", value.x)
 	number(name .. ".y", value.y)
@@ -78,8 +69,7 @@ end
 local function spaceOf(space: string?, planOnly: boolean, what: string): boolean
 	if space == nil or space == "xz" then
 		return false
-	end
-	if space == "xyz" then
+	elseif space == "xyz" then
 		if planOnly then
 			fail("unsupported-space", what .. " measures the plan only", { actual = '"xyz"', expected = 'nil or "xz"' })
 		end
@@ -134,8 +124,7 @@ local function alongLateral(point: Position, from: Position, to: Position, space
 	position("point", point)
 	position("from", from)
 	position("to", to)
-	local dx, dz = to.x - from.x, to.z - from.z
-	local length = math.sqrt(dx * dx + dz * dz)
+	local length = measure(to, from, false)
 	if length <= 0 then
 		fail(
 			"degenerate-segment",
@@ -143,7 +132,7 @@ local function alongLateral(point: Position, from: Position, to: Position, space
 			{ actual = "both ends share one plan position" }
 		)
 	end
-	local ux, uz, px, pz = dx / length, dz / length, point.x - from.x, point.z - from.z
+	local ux, uz, px, pz = (to.x - from.x) / length, (to.z - from.z) / length, point.x - from.x, point.z - from.z
 	return px * ux + pz * uz, px * -uz + pz * ux, length
 end
 
@@ -198,19 +187,17 @@ local function pathPoint(path: { Position }, along: number, lateral: number, y: 
 	for i = 1, count - 1 do
 		local a, b = path[i], path[i + 1]
 		if a.x == b.x and a.z == b.z then
-			fail(
-				"degenerate-segment",
-				"a path segment needs two distinct ends",
-				{ index = i, actual = "both ends share one plan position" }
-			)
+			fail("degenerate-segment", "a path segment needs two distinct ends", {
+				index = i,
+				actual = "both ends share one plan position",
+			})
 		end
 	end
 	local start, ux, uz, travelled = path[1], 0, 0, 0
 	for i = 1, count - 1 do
 		local a, b = path[i], path[i + 1]
-		local dx, dz = b.x - a.x, b.z - a.z
-		local length = math.sqrt(dx * dx + dz * dz)
-		start, ux, uz = a, dx / length, dz / length
+		local length = measure(b, a, false)
+		start, ux, uz = a, (b.x - a.x) / length, (b.z - a.z) / length
 		if i == count - 1 or along <= travelled + length then
 			break
 		end

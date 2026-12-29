@@ -1,6 +1,7 @@
 --!strict
 
 local Capture = require "./capture"
+local Tree = require "./tree"
 local Types = require "./types"
 local Datatype = require "./datatype"
 
@@ -15,6 +16,12 @@ local MAX_DEPTH = 32
 local IDENTIFIER = "^%l[%w]*$"
 local OUTPUT = "^on%u[%w]*$"
 local TOKEN = "^%a[%w]*$"
+local SCALARS: { [string]: { type: string, label: string } } = {
+	number = { type = "number", label = "a number" },
+	boolean = { type = "boolean", label = "true or false" },
+	string = { type = "string", label = "text" },
+	color = { type = "string", label = "text" },
+}
 
 type Copies = typeof(require "./document-copy")
 local copiesModule: Copies? = nil
@@ -31,6 +38,7 @@ local document = {
 	copyNode = function(node: Node): Node
 		return copies().node(node)
 	end,
+	cellsOf = Tree.cellsOf,
 }
 
 local function findById<T>(items: { T & { read id: string } }?, id: string): T?
@@ -40,10 +48,6 @@ local function findById<T>(items: { T & { read id: string } }?, id: string): T?
 		end
 	end
 	return nil
-end
-
-local function fieldById(fields: { Types.ItemField }?, id: string): Types.ItemField?
-	return findById(fields, id)
 end
 
 local function plain(value: Literal, depth: number): boolean
@@ -194,27 +198,12 @@ local function listOf(value: Document, from: string, collection: Types.Input?): 
 	if qualifier ~= nil and (collection == nil or qualifier ~= collection.id) then
 		return nil
 	end
-	local field = fieldById(fields, selected or from)
+	local field = findById(fields, selected or from)
 	if field ~= nil and field.type == "list" then
 		return { id = field.id, kind = "readable", type = "list", fields = field.fields }
 	end
 	return nil
 end
-
-local function cellsOf(current: Literal, found: { [string]: true }): { [string]: true }
-	if type(current) == "table" then
-		local template = current["$template"]
-		if type(template) == "string" then
-			found[template] = true
-		else
-			for _, item in current do
-				cellsOf(item, found)
-			end
-		end
-	end
-	return found
-end
-document.cellsOf = cellsOf
 
 local function checkOutputs(value: Document, current: Literal, key: string, collection: Types.Input?)
 	if type(current) ~= "table" then
@@ -264,13 +253,12 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 	end
 	local current = property.literal
 	local input, item, output = property.input, property.item, property.output
+	local source = property.nodeFrom
+	assert((property.node == nil and source == nil) or field.type == "node", `{key} cannot reference a node`)
 	if property.node ~= nil then
-		assert(field.type == "node", `{key} cannot reference a node`)
 		return
 	end
-	local source = property.nodeFrom
 	if source ~= nil then
-		assert(field.type == "node", `{key} cannot reference a node`)
 		assert(field.reference ~= "native", `{key} needs a direct node reference for native emission`)
 		local declared = inputOf(value, source)
 		local held = stateOf(value, source)
@@ -317,17 +305,14 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 		if also ~= nil and table.find(also, type(current)) ~= nil then
 			return
 		end
+		local scalar = SCALARS[field.type]
 		if field.type == "choice" then
 			assert(
 				type(current) == "string" and table.find(field.options or {}, current) ~= nil,
 				`{key} must be one of its options`
 			)
-		elseif field.type == "number" then
-			assert(type(current) == "number", `{key} must be a number`)
-		elseif field.type == "boolean" then
-			assert(type(current) == "boolean", `{key} must be true or false`)
-		elseif field.type == "string" or field.type == "color" then
-			assert(type(current) == "string", `{key} must be text`)
+		elseif scalar then
+			assert(type(current) == scalar.type, `{key} must be {scalar.label}`)
 		elseif field.type == "vector3" then
 			assert(
 				type(current) == "table"
@@ -390,7 +375,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 			local fields = declared.fields
 			for index, segment in path do
 				assert(string.match(segment, "^[%a_][%w_]*$") ~= nil, `{key} input path needs field identifiers`)
-				local selected = fieldById(fields, segment)
+				local selected = findById(fields, segment)
 				if fields ~= nil then
 					assert(selected ~= nil, `{key} reads unknown record field {segment}`)
 				end
@@ -403,7 +388,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 	elseif item then
 		local list = assert(collection, `{key} reads an item outside a collection template`)
 		if list.fields then
-			assert(fieldById(list.fields, item) ~= nil, `{key} reads unknown item field {item}`)
+			assert(findById(list.fields, item) ~= nil, `{key} reads unknown item field {item}`)
 		end
 	elseif output then
 		assert(field.type == "event", `{key} cannot call an output`)
@@ -425,7 +410,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 				local expected = signature[index]
 				if argument.item then
 					local list = assert(collection, `{key} passes item fields outside a collection template`)
-					local selected = fieldById(list.fields, argument.item)
+					local selected = findById(list.fields, argument.item)
 					assert(
 						selected and selected.type == expected,
 						`{key} item argument {argument.item} must match output type {expected}`
@@ -456,7 +441,7 @@ local function checkValue(value: Document, field: Types.Field, property: Value, 
 			local list = assert(collection, `{key} passes item fields outside a collection template`)
 			if list.fields then
 				for _, name in passed do
-					assert(fieldById(list.fields, name) ~= nil, `{key} passes unknown item field {name}`)
+					assert(findById(list.fields, name) ~= nil, `{key} passes unknown item field {name}`)
 				end
 			end
 		end
@@ -585,7 +570,7 @@ function document.validate(value: Document, library: Library): Document
 				local input = assert(inputOf(value, binding.input))
 				typed, luauType = input.type, input.luauType
 			elseif binding.item then
-				local field = fieldById(assert(collection).fields, binding.item)
+				local field = findById(assert(collection).fields, binding.item)
 				if field then
 					typed, luauType = field.type, field.luauType
 				end
@@ -600,7 +585,7 @@ function document.validate(value: Document, library: Library): Document
 			local list = assert(collection, `{node.name} takes its name from an item outside a collection template`)
 			if list.fields then
 				assert(
-					fieldById(list.fields, nameField) ~= nil,
+					findById(list.fields, nameField) ~= nil,
 					`{node.name} takes its name from unknown item field {nameField}`
 				)
 			end
@@ -624,7 +609,7 @@ function document.validate(value: Document, library: Library): Document
 			local typed = if declared then declared.type elseif held then held.type else nil
 			local options = if declared then declared.options else nil
 			if typed == nil and collection then
-				local field = fieldById(collection.fields, condition)
+				local field = findById(collection.fields, condition)
 				if field then
 					typed, options = field.type, field.options
 				end
@@ -672,7 +657,7 @@ function document.validate(value: Document, library: Library): Document
 				assert(field.type ~= "event" and field.type ~= "content" and field.type ~= "node", `{key} cannot move`)
 			end
 			if literal ~= nil then
-				cellsOf(literal, cells)
+				Tree.cellsOf(literal, cells)
 			end
 			if property.node ~= nil then
 				references[property.node] = key
@@ -686,11 +671,13 @@ function document.validate(value: Document, library: Library): Document
 		local rowCollection: Types.Input? = nil
 		local rowId: string? = nil
 		local ordinary = 0
+		local first: string? = nil
 		local children: { [string]: true } = {}
 		for _, child in node.children do
 			children[child.id] = true
 			if not cells[child.id] then
 				ordinary += 1
+				first = first or child.id
 			end
 		end
 		local function checkBindList(bind: Types.Bind): Types.Input
@@ -746,12 +733,6 @@ function document.validate(value: Document, library: Library): Document
 				assert(children[bind.row], `{node.kind} repeats unknown row {bind.row}`)
 			end
 			rowCollection = list
-			local first: string? = nil
-			for _, child in node.children do
-				if first == nil and not cells[child.id] then
-					first = child.id
-				end
-			end
 			rowId = bind.row or first
 		end
 		for id in cells do
@@ -787,7 +768,7 @@ function document.validate(value: Document, library: Library): Document
 		if variant then
 			assert(rowRoot == true, "Row variants belong to the root of a row template")
 			local list = assert(collection, "Row variants need a collection item")
-			local field = fieldById(list.fields, variant.item)
+			local field = findById(list.fields, variant.item)
 			local choices = assert(
 				if field and field.type == "string" then field.options else nil,
 				"Row variants need a declared text enum field"
@@ -800,10 +781,7 @@ function document.validate(value: Document, library: Library): Document
 					"Row variants select distinct enum options"
 				)
 				selected[case.value] = true
-				local wrapper = table.clone(node)
-				wrapper.rowVariant = nil
-				wrapper.kind, wrapper.props, wrapper.children = case.kind, case.props, case.children
-				visit(wrapper, depth, collection, true)
+				visit(Tree.caseNode(node, case.kind, case.props, case.children), depth, collection, true)
 			end
 		end
 	end
@@ -842,17 +820,10 @@ function document.validate(value: Document, library: Library): Document
 		)
 		assert(root.bind == nil, "Root variants cannot repeat the root")
 		if variant.children == nil then
-			local cells: { [string]: true } = {}
-			for _, props in { root.props, variant.props } do
-				for _, property in props do
-					if property.literal ~= nil then
-						cellsOf(property.literal, cells)
-					end
-				end
-			end
+			local primary, alternate = Tree.cellsIn(root.props), Tree.cellsIn(variant.props)
 			local shared = 0
 			for _, child in root.children do
-				if not cells[child.id] then
+				if not primary[child.id] and not alternate[child.id] then
 					shared += if child.when == nil then 1 else 2
 				end
 			end
@@ -874,15 +845,9 @@ local function updateDoc(value: Document, library: Library, mutate: (Document) -
 	return document.validate(copy, library)
 end
 
-local function updateNode(
-	value: Document,
-	library: Library,
-	id: string,
-	mutate: (Node, Document) -> (),
-	missing: string?
-): Document
+local function updateNode(value: Document, library: Library, id: string, mutate: (Node) -> ()): Document
 	return updateDoc(value, library, function(copy: Document)
-		mutate(assert(document.find(copy.root, id), missing or "Choose a node"), copy)
+		mutate(assert(document.find(copy.root, id), "Choose a node"))
 	end)
 end
 
@@ -899,23 +864,23 @@ local function renumberClone(nextValue: Document, source: Node): Node
 	return twin
 end
 
-local function defaults(kind: Types.Kind): { [string]: Value }
+local function blank(library: Library, kind: string, id: string): Node
+	local definition = assert(library.kinds[kind], `Unknown {library.name} kind {kind}`)
 	local props: { [string]: Value } = {}
-	for key, item in kind.defaults or {} do
+	for key, item in definition.defaults or {} do
 		props[key] = { literal = copies().literal(item) }
 	end
-	return props
+	return { id = id, kind = kind, name = kind, props = props, children = {} }
 end
 
 function document.new(name: string, library: Library, rootKind: string): Document
-	local kind = assert(library.kinds[rootKind], `Unknown {library.name} kind {rootKind}`)
 	return {
 		schema = "compose-design/1",
 		name = name,
 		library = library.name,
 		nextId = 2,
 		contract = { inputs = {}, outputs = {} },
-		root = { id = "n1", kind = rootKind, name = rootKind, props = defaults(kind), children = {} },
+		root = blank(library, rootKind, "n1"),
 	}
 end
 
@@ -923,8 +888,8 @@ function document.find(root: Node, id: string): (Node?, Node?, number?)
 	if root.id == id then
 		return root, nil, nil
 	end
-	local function search(parent: Node, children: { Node }): (Node?, Node?, number?)
-		for index, child in children do
+	local function search(parent: Node): (Node?, Node?, number?)
+		for index, child in parent.children do
 			if child.id == id then
 				return child, parent, index
 			end
@@ -935,22 +900,14 @@ function document.find(root: Node, id: string): (Node?, Node?, number?)
 		end
 		return nil, nil, nil
 	end
-	local found, parent, at = search(root, root.children)
-	if found then
-		return found, parent, at
-	end
-	if root.rowVariant then
-		for _, case in root.rowVariant.cases do
-			local wrapper = table.clone(root)
-			wrapper.rowVariant = nil
-			wrapper.children = case.children
-			found, parent, at = search(wrapper, case.children)
-			if found then
-				return found, parent, at
-			end
+	local found, parent, at = search(root)
+	for _, case in if found == nil and root.rowVariant then root.rowVariant.cases else {} do
+		found, parent, at = search(Tree.caseNode(root, nil, root.props, case.children))
+		if found then
+			break
 		end
 	end
-	return nil, nil, nil
+	return found, parent, at
 end
 
 export type Row = { node: Node, depth: number }
@@ -1011,19 +968,12 @@ function document.insert(
 		`{parent.kind} cannot take this node`
 	)
 	local function create(seed: Types.Seed): Node
-		local kind = assert(library.kinds[seed.kind], `Unknown {library.name} kind {seed.kind}`)
-		local created: Node = {
-			id = `n{nextValue.nextId}`,
-			kind = seed.kind,
-			name = seed.kind,
-			props = defaults(kind),
-			children = {},
-		}
+		local created = blank(library, seed.kind, `n{nextValue.nextId}`)
 		nextValue.nextId += 1
 		for key, item in seed.props or {} do
 			created.props[key] = { literal = copies().literal(item) }
 		end
-		for _, child in seed.children or kind.seeds or {} do
+		for _, child in seed.children or library.kinds[seed.kind].seeds or {} do
 			table.insert(created.children, create(child))
 		end
 		return created
@@ -1062,7 +1012,7 @@ end
 
 local function changeProperty(node: Node, kind: Types.Kind?, key: string, property: Value?)
 	local previous = node.props[key]
-	local before = if previous and previous.literal ~= nil then cellsOf(previous.literal, {}) else {}
+	local before = if previous and previous.literal ~= nil then Tree.cellsOf(previous.literal, {}) else {}
 	if property and kind and kind.children == "slot" and key == kind.slot then
 		for _, child in node.children do
 			before[child.id] = true
@@ -1070,12 +1020,7 @@ local function changeProperty(node: Node, kind: Types.Kind?, key: string, proper
 	end
 	node.props[key] = if property then copies().value(property) else nil
 	if next(before) ~= nil then
-		local kept: { [string]: true } = {}
-		for _, other in node.props do
-			if other.literal ~= nil then
-				cellsOf(other.literal, kept)
-			end
-		end
+		local kept = Tree.cellsIn(node.props)
 		for index = #node.children, 1, -1 do
 			local childId = node.children[index].id
 			if before[childId] and not kept[childId] then
@@ -1097,16 +1042,12 @@ function document.content(
 	local kind = assert(library.kinds[node.kind])
 	local field = assert(kind.fields[key], `{node.kind} has no property {key}`)
 	assert(field.type == "content" or (field.type == "value" and not field.perRow), `{key} does not hold content`)
-	local child = assert(library.kinds[kindName], `Unknown {library.name} kind {kindName}`)
-	local childId = `n{nextValue.nextId}`
+	local child = blank(library, kindName, `n{nextValue.nextId}`)
 	nextValue.nextId += 1
-	table.insert(
-		node.children,
-		{ id = childId, kind = kindName, name = kindName, props = defaults(child), children = {} }
-	)
-	local marker: Types.Row = { ["$template"] = childId }
+	table.insert(node.children, child)
+	local marker: Types.Row = { ["$template"] = child.id }
 	changeProperty(node, kind, key, { literal = marker })
-	return document.validate(nextValue, library), childId
+	return document.validate(nextValue, library), child.id
 end
 
 function document.change(value: Document, library: Library, id: string, key: string, property: Value?): Document

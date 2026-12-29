@@ -5,7 +5,7 @@ local UI = require "./ui"
 local Math = require "./math"
 local Compose = require "../src/core"
 local Design = require "../src/design"
-local RenderPreview = require "./render-preview"
+local StageRender = require "./stage-render"
 
 local MAX_DISTANCE = 5000
 local MODIFIERS =
@@ -41,45 +41,36 @@ export type Scene = {
 	reframe: () -> (),
 	dispose: () -> (),
 }
-export type Options = {
-	renderPreview: RenderPreview.RenderPreview?,
-	target: Target?,
-	library: Design.Library?,
-	fieldOfView: number?,
-	readOnly: boolean?,
-	accent: unknown?,
-	token: ((name: string) -> Design.Literal)?,
-	resolveToken: ((name: string) -> Design.Resolved)?,
-	inputs: { [string]: Design.Literal }?,
-	bindings: { [string]: Design.Resolved }?,
-	outputs: { [string]: (args: { Design.Literal }) -> () }?,
-	slots: { [string]: () -> unknown }?,
-}
-
-local function finitePair(a: number, b: number, message: string)
-	assert(a == a and b == b and math.abs(a) < math.huge and math.abs(b) < math.huge, message)
-end
+local PRESETS: { Preset } = { "fit", "eye-height", "approach-20", "close-up", "top-down" }
 
 local function asPreset(name: string): Preset?
-	return if name == "fit"
-			or name == "eye-height"
-			or name == "approach-20"
-			or name == "close-up"
-			or name == "top-down"
-		then name
-		else nil
+	for _, preset in PRESETS do
+		if preset == name then
+			return preset
+		end
+	end
+	return nil
 end
 
 return function(ui: UI.UI)
-	local Theme = require "./theme"(ui)
-	local set = Theme.set
+	local Chrome = require "./chrome"(ui)
+	local Theme, finitePair = Chrome.theme, Chrome.finitePair
+	local set, accent = Theme.set, Theme.color.accent
 	local udim2, vec3, cframe, enum = ui.values.udim2, ui.values.vector3, ui.values.cframe, ui.values.enum
-	local ATTRIBUTE = "ComposeDesignNode"
+	local GIZMO = {
+		{ name = "Axis", size = { X = 0.12, Y = 0.12, Z = 2.4 } },
+		{ name = "Tip", size = { X = 0.4, Y = 0.4, Z = 0.6 } },
+	}
+	local UNIT = { X = 1, Y = 1, Z = 1 }
 	local AXES = {
 		{ name = "X", direction = { X = 1, Y = 0, Z = 0 }, color = ui.rgb(242, 92, 84) },
 		{ name = "Y", direction = { X = 0, Y = 1, Z = 0 }, color = ui.rgb(80, 200, 120) },
 		{ name = "Z", direction = { X = 0, Y = 0, Z = 1 }, color = ui.rgb(53, 129, 247) },
 	}
+
+	local function vector3(value: UI.Vector): unknown
+		return vec3(value.X, value.Y, value.Z)
+	end
 
 	local function helper(
 		name: string,
@@ -95,7 +86,7 @@ return function(ui: UI.UI)
 			CanQuery = false,
 			CastShadow = false,
 			Material = enum("Material", "SmoothPlastic"),
-			Size = vec3(size.X, size.Y, size.Z),
+			Size = vector3(size),
 			Color = color,
 			Transparency = transparency,
 			Parent = parent,
@@ -109,7 +100,7 @@ return function(ui: UI.UI)
 		elseif ui.isA(instance, "BasePart") then
 			return ui.get(instance, "CFrame"), ui.xyz(instance, "Size")
 		end
-		return ui.call(instance, "GetPivot"), { X = 1, Y = 1, Z = 1 }
+		return ui.call(instance, "GetPivot"), UNIT
 	end
 
 	local function closestOnAxis(
@@ -128,10 +119,11 @@ return function(ui: UI.UI)
 		return if math.abs(denominator) < 1e-6 then 0 else (b * e - c * d) / denominator
 	end
 
-	return function(session: Design.Session, parent: Compose.Node, options: Options): Scene
-		local library = options.library or session.library
-		local accent = options.accent or Theme.color.accent
-		local target = options.target
+	local function pivotOf(instance: Compose.Node): UI.Vector
+		return ui.xyz(ui.call(instance, "GetPivot"), "Position")
+	end
+
+	return function(session: Design.Session, parent: Compose.Node, shared: StageRender.Options, target: Target?): Scene
 		local viewport = set(ui.new(if target then "Frame" else "ViewportFrame"), {
 			Name = "DesignScene",
 			Size = udim2(1, 0, 1, 0),
@@ -161,7 +153,9 @@ return function(ui: UI.UI)
 		local restoreCamera = Compose.owner.own(ui.owner, function()
 			set(camera, previous)
 		end)
-		ui.set(camera, "FieldOfView", options.fieldOfView or (if target then ui.number(camera, "FieldOfView") else 50))
+		if target == nil then
+			ui.set(camera, "FieldOfView", 50)
+		end
 		local guides = set(ui.new "Folder", { Name = "Guides", Parent = world })
 		for step = -32, 32, 4 do
 			local major = step == 0
@@ -179,16 +173,28 @@ return function(ui: UI.UI)
 			)
 		end
 		ui.set(viewport, "Parent", parent)
-		local nodes: { [string]: Compose.Node } = {}
 		local runtime = ui.runtime
+		local renderer = StageRender(ui, shared, "PVInstance", function(input: string): unknown
+			return runtime.constructors.Part {
+				Name = `SlotPlaceholder_{input}`,
+				Anchored = true,
+				CanCollide = false,
+				Size = vec3(4, 4, 4),
+				Color = accent,
+				Transparency = 0.6,
+			}
+		end)
+		local nodes = renderer.nodes
 		local stopDesign: (() -> ())? = nil
-		local players: { [string]: Design.Player } = {}
 		local yaw, pitch, distance, focus = math.rad(35), math.rad(-28), 28, { X = 0, Y = 1, Z = 0 }
 		local zoom = Compose.cell(1)
 		local preset = Compose.cell "fit"
 		local function dimensions(): (UI.Point, UI.Point)
 			return if target then ui.xy(camera, "ViewportSize") else ui.xy(viewport, "AbsoluteSize"),
 				if target then { X = 0, Y = 0 } else ui.xy(viewport, "AbsolutePosition")
+		end
+		local function halfTangent(): number
+			return math.tan(math.rad(ui.number(camera, "FieldOfView")) / 2)
 		end
 		local function aim()
 			local frame = Math.multiply(
@@ -199,15 +205,12 @@ return function(ui: UI.UI)
 				local size = dimensions()
 				local center =
 					Math.add(ui.xy(viewport, "AbsolutePosition"), Math.scale(ui.xy(viewport, "AbsoluteSize"), 0.5))
-				local tangent = math.tan(math.rad(ui.number(camera, "FieldOfView")) / 2)
+				local tangent, tall = halfTangent(), math.max(size.Y, 1)
 				frame = Math.multiply(
 					frame,
 					Math.frame {
-						X = (1 - center.X * 2 / math.max(size.X, 1)) * distance * tangent * size.X / math.max(
-							size.Y,
-							1
-						),
-						Y = (center.Y * 2 / math.max(size.Y, 1) - 1) * distance * tangent,
+						X = (1 - center.X * 2 / math.max(size.X, 1)) * distance * tangent * size.X / tall,
+						Y = (center.Y * 2 / tall - 1) * distance * tangent,
 						Z = 0,
 					}
 				)
@@ -220,7 +223,7 @@ return function(ui: UI.UI)
 			local size, origin = dimensions()
 			local local2 = Math.sub(point, origin)
 			local ndc = { X = local2.X / math.max(size.X, 1) * 2 - 1, Y = 1 - local2.Y / math.max(size.Y, 1) * 2 }
-			local tanY = math.tan(math.rad(ui.number(camera, "FieldOfView")) / 2)
+			local tanY = halfTangent()
 			local tanX = tanY * size.X / math.max(size.Y, 1)
 			local camFrame = ui.get(camera, "CFrame")
 			return ui.xyz(camFrame, "Position"),
@@ -245,13 +248,12 @@ return function(ui: UI.UI)
 		end
 		local function projectedBounds(instance: Compose.Node): Bounds?
 			local size, at = dimensions()
-			local tanY = math.tan(math.rad(ui.number(camera, "FieldOfView")) / 2)
+			local tanY = halfTangent()
 			local tanX = tanY * size.X / math.max(size.Y, 1)
 			local camFrame = ui.get(camera, "CFrame")
 			local bounds: Bounds = { left = math.huge, top = math.huge, right = -math.huge, bottom = -math.huge }
 			eachCorner(instance, function(corner: UI.Vector)
-				local localPoint =
-					ui.vector(ui.call(camFrame, "PointToObjectSpace", vec3(corner.X, corner.Y, corner.Z)))
+				local localPoint = ui.vector(ui.call(camFrame, "PointToObjectSpace", vector3(corner)))
 				if localPoint.Z < -0.01 then
 					local px = at.X + (localPoint.X / -localPoint.Z / tanX + 1) * size.X / 2
 					local py = at.Y + (1 - localPoint.Y / -localPoint.Z / tanY) * size.Y / 2
@@ -264,7 +266,7 @@ return function(ui: UI.UI)
 		local function nodeOf(instance: Compose.Node?): string?
 			local current = instance
 			while current and current ~= world do
-				local id = ui.call(current, "GetAttribute", ATTRIBUTE)
+				local id = ui.call(current, "GetAttribute", renderer.attribute)
 				if type(id) == "string" then
 					return id
 				end
@@ -273,19 +275,15 @@ return function(ui: UI.UI)
 			return nil
 		end
 		local gizmo = set(ui.new "Folder", { Name = "Gizmo", Parent = world })
-		local selectedBox = helper("Selected", { X = 1, Y = 1, Z = 1 }, accent, 0.9, gizmo)
-		local hoverBox = helper("Hovered", { X = 1, Y = 1, Z = 1 }, accent, 0.95, gizmo)
+		local selectedBox = helper("Selected", UNIT, accent, 0.9, gizmo)
+		local hoverBox = helper("Hovered", UNIT, accent, 0.95, gizmo)
 		local handles: { [Compose.Node]: UI.Vector } = {}
 		for _, axis in AXES do
-			local shaft = set(
-				helper("Axis" .. axis.name, { X = 0.12, Y = 0.12, Z = 2.4 }, axis.color, 0),
-				{ CanQuery = true, Parent = gizmo }
-			)
-			local tip = set(
-				helper("Tip" .. axis.name, { X = 0.4, Y = 0.4, Z = 0.6 }, axis.color, 0),
-				{ CanQuery = true, Parent = gizmo }
-			)
-			handles[shaft], handles[tip] = axis.direction, axis.direction
+			for _, piece in GIZMO do
+				local part = helper(piece.name .. axis.name, piece.size, axis.color, 0, gizmo)
+				ui.set(part, "CanQuery", true)
+				handles[part] = axis.direction
+			end
 		end
 		local function show(box: Compose.Node, id: string?)
 			local instance = if id then nodes[id] else nil
@@ -300,23 +298,20 @@ return function(ui: UI.UI)
 				Transparency = if box == selectedBox then 0.9 else 0.95,
 			})
 		end
+		local function positioned(node: Design.Node): boolean
+			local position = node.props.position
+			return session.library.kinds[node.kind].fields.position ~= nil
+				and (position == nil or position.literal ~= nil)
+		end
 		local function placeGizmo(id: string?)
 			local instance = if id then nodes[id] else nil
 			local node = if id then Design.document.find(session.document:peek().root, id) else nil
-			local position = if node then node.props.position else nil
-			local movable = node ~= nil
-				and session.library.kinds[node.kind].fields.position ~= nil
-				and (position == nil or position.literal ~= nil)
+			local movable = node ~= nil and positioned(node) and not blocked(session, node.id)
 			for part, direction in handles do
-				if
-					not movable
-					or instance == nil
-					or ui.get(instance, "Parent") == nil
-					or (id and blocked(session, id))
-				then
+				if not movable or instance == nil or ui.get(instance, "Parent") == nil then
 					set(part, { Transparency = 1, CanQuery = false })
 				else
-					local origin = ui.xyz(ui.call(instance, "GetPivot"), "Position")
+					local origin = pivotOf(instance)
 					local _, extent = boundsOf(instance)
 					local reach = math.abs(Math.dot(extent, direction)) / 2 + 0.6
 					local length = if string.sub(ui.text(part, "Name"), 1, 3) == "Tip" then reach + 2.7 else reach + 1.2
@@ -333,6 +328,22 @@ return function(ui: UI.UI)
 				end
 			end
 		end
+		local function cast(
+			origin: UI.Vector,
+			direction: UI.Vector,
+			reach: number,
+			include: boolean,
+			list: { unknown }
+		): Compose.Node?
+			local hit = ui.call(
+				if target then target.world else world,
+				"Raycast",
+				vector3(origin),
+				vector3(Math.vscale(direction, reach)),
+				ui.values.raycastParams(include, list)
+			)
+			return if hit then ui.optionalNode(ui.get(hit, "Instance")) else nil
+		end
 		local function pick(point: UI.Point): string?
 			local origin, direction = ray(point)
 			local list: { unknown } = if target then {} else { guides, gizmo }
@@ -345,27 +356,10 @@ return function(ui: UI.UI)
 					list[#list + 1] = instance
 				end
 			end
-			local hit = ui.call(
-				if target then target.world else world,
-				"Raycast",
-				vec3(origin.X, origin.Y, origin.Z),
-				vec3(direction.X * 15000, direction.Y * 15000, direction.Z * 15000),
-				ui.values.raycastParams(target ~= nil, list)
-			)
-			return if hit then nodeOf(ui.optionalNode(ui.get(hit, "Instance"))) else nil
+			return nodeOf(cast(origin, direction, 15000, target ~= nil, list))
 		end
 		local refreshSelection: () -> () = function() end
-		local function slotPlaceholder(input: string): unknown
-			return runtime.constructors.Part {
-				Name = `SlotPlaceholder_{input}`,
-				Anchored = true,
-				CanCollide = false,
-				Size = vec3(4, 4, 4),
-				Color = Theme.color.accent,
-				Transparency = 0.6,
-			}
-		end
-		local root = Compose.createRootOwner(function()
+		local release = Chrome.watching(function()
 			Compose.watch(function(use: Compose.Use)
 				local value = use(session.document)
 				if stopDesign then
@@ -373,34 +367,7 @@ return function(ui: UI.UI)
 				end
 				table.clear(nodes)
 				stopDesign = runtime.mount(function(): Compose.Node
-					local preview, bindings = value, options.bindings
-					if options.renderPreview then
-						preview, bindings = options.renderPreview(value, library, use)
-					end
-					local inputs, slots =
-						RenderPreview.placeholders(preview, bindings, options.inputs, options.slots, slotPlaceholder)
-					return ui.node(Design.render(preview, library, {
-						use = use,
-						exclude = function(node: Design.Node): boolean
-							return node.hidden == true
-						end,
-						inputs = inputs,
-						bindings = RenderPreview.bindings(preview, bindings, use),
-						outputs = options.outputs,
-						slots = slots,
-						players = function(made: { [string]: Design.Player })
-							players = made
-						end,
-						token = options.token,
-						resolveToken = options.resolveToken,
-						decorate = function(node: Design.Node, subject: unknown)
-							local built = ui.node(subject)
-							if ui.isA(built, "PVInstance") then
-								runtime.decorate(built, { Attributes = { [ATTRIBUTE] = node.id } })
-								nodes[node.id] = built
-							end
-						end,
-					}))
+					return ui.node(renderer.render(value, use))
 				end, world)
 			end)
 			local selectionBoxes: { [string]: Compose.Node } = {}
@@ -414,8 +381,7 @@ return function(ui: UI.UI)
 				if #ids > 1 then
 					for _, selected in ids do
 						if nodes[selected] then
-							selectionBoxes[selected] =
-								helper(`Selected_{selected}`, { X = 1, Y = 1, Z = 1 }, accent, 0.95, gizmo)
+							selectionBoxes[selected] = helper(`Selected_{selected}`, UNIT, accent, 0.95, gizmo)
 						end
 					end
 				end
@@ -429,16 +395,9 @@ return function(ui: UI.UI)
 							if instance then
 								show(selectionBoxes[selected], selected)
 								eachCorner(instance, function(point: UI.Vector)
-									low = {
-										X = math.min(low.X, point.X),
-										Y = math.min(low.Y, point.Y),
-										Z = math.min(low.Z, point.Z),
-									}
-									high = {
-										X = math.max(high.X, point.X),
-										Y = math.max(high.Y, point.Y),
-										Z = math.max(high.Z, point.Z),
-									}
+									low.X, high.X = math.min(low.X, point.X), math.max(high.X, point.X)
+									low.Y, high.Y = math.min(low.Y, point.Y), math.max(high.Y, point.Y)
+									low.Z, high.Z = math.min(low.Z, point.Z), math.max(high.Z, point.Z)
 								end)
 							end
 						end
@@ -447,7 +406,7 @@ return function(ui: UI.UI)
 							local size = Math.vadd(Math.vsub(high, low), { X = 0.15, Y = 0.15, Z = 0.15 })
 							set(selectedBox, {
 								CFrame = cframe(Math.frame(center)),
-								Size = vec3(size.X, size.Y, size.Z),
+								Size = vector3(size),
 								Transparency = 0.9,
 							})
 						end
@@ -461,8 +420,7 @@ return function(ui: UI.UI)
 				local hovered = use(session.hovered)
 				show(hoverBox, if hovered and table.find(use(session.selection), hovered) then nil else hovered)
 			end)
-		end, runtime.reactor)
-		local release = Compose.owner.own(ui.owner, root.dispose)
+		end)
 		local function setCamera(chosen: Preset)
 			assert(
 				asPreset(chosen) ~= nil,
@@ -473,7 +431,7 @@ return function(ui: UI.UI)
 				local frame, size = boundsOf(instance)
 				focus = ui.xyz(frame, "Position")
 				local viewportSize, fullSize = ui.xy(viewport, "AbsoluteSize"), dimensions()
-				local tangent = math.tan(math.rad(ui.number(camera, "FieldOfView")) / 2)
+				local tangent = halfTangent()
 				local vertical = math.atan(tangent * viewportSize.Y / math.max(1, fullSize.Y))
 				local horizontal = math.atan(tangent * viewportSize.X / math.max(1, fullSize.Y))
 				distance =
@@ -511,10 +469,7 @@ return function(ui: UI.UI)
 			finitePair(offset.X, offset.Y, "Pan requires finite pixel offsets")
 			preset:set "custom"
 			local fullSize = dimensions()
-			local scale = distance
-				* 2
-				* math.tan(math.rad(ui.number(camera, "FieldOfView")) / 2)
-				/ math.max(fullSize.Y, 1)
+			local scale = distance * 2 * halfTangent() / math.max(fullSize.Y, 1)
 			local frame = ui.get(camera, "CFrame")
 			focus = Math.vadd(
 				focus,
@@ -525,7 +480,6 @@ return function(ui: UI.UI)
 			)
 			aim()
 		end
-		local UserInputService = ui.service "UserInputService"
 		type Drag = {
 			kind: "orbit" | "pan" | "move" | "marquee",
 			from: UI.Point,
@@ -538,15 +492,9 @@ return function(ui: UI.UI)
 		}
 		local drag: Drag? = nil
 		local moved: UI.Vector? = nil
-		local marquee = set(Theme.frame("DesignMarquee", accent), {
-			BackgroundTransparency = 0.85,
-			Visible = false,
-			ZIndex = 10,
-			Parent = viewport,
-		})
-		Theme.stroke(marquee, accent, 1)
+		local marquee = Chrome.marquee(viewport, 10)
 		local function translate(instance: Compose.Node, destination: UI.Vector)
-			local delta = Math.vsub(destination, ui.xyz(ui.call(instance, "GetPivot"), "Position"))
+			local delta = Math.vsub(destination, pivotOf(instance))
 			local targets: { Compose.Node } = if ui.isA(instance, "BasePart")
 				then { instance }
 				else ui.descendants(instance)
@@ -577,200 +525,171 @@ return function(ui: UI.UI)
 				math.clamp(distance * (if ui.xyz(input, "Position").Z > 0 then 0.87 else 1 / 0.87), 2, MAX_DISTANCE)
 			aim()
 		end
-		local mouse1, mouse2, mouse3 =
-			enum("UserInputType", "MouseButton1"),
-			enum("UserInputType", "MouseButton2"),
-			enum("UserInputType", "MouseButton3")
-		local mouseMove, mouseWheel = enum("UserInputType", "MouseMovement"), enum("UserInputType", "MouseWheel")
-		local connections: { UI.Connection } = {
-			ui.connect(viewport, "InputBegan", function(input: Compose.Node)
-				if options.readOnly then
-					return
+		local mouse1, mouse2, mouse3 = Chrome.mouse1, Chrome.mouse2, Chrome.mouse3
+		local mouseMove, mouseWheel = Chrome.mouseMove, Chrome.mouseWheel
+		local connections, UserInputService = Chrome.connections(), ui.service "UserInputService"
+		local function startMove(point: UI.Point, axis: UI.Vector, origin: UI.Vector, direction: UI.Vector)
+			local origins: { [string]: UI.Vector } = {}
+			local ids: { string } = {}
+			local docRoot = session.document:peek().root
+			for _, id in session.selection:peek() do
+				local node = Design.document.find(docRoot, id)
+				local covered = false
+				for _, ancestor in ids do
+					local holder = Design.document.find(docRoot, ancestor)
+					covered = covered or (holder ~= nil and Design.document.find(holder, id) ~= nil)
 				end
-				local point, kind = Theme.point(input), ui.get(input, "UserInputType")
-				if kind == mouse2 then
-					drag = { kind = "orbit", from = point }
-				elseif
-					kind == mouse3
-					or (kind == mouse1 and ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "Space")) == true)
-				then
-					drag = { kind = "pan", from = point }
-				elseif kind == mouse1 then
-					local origin, direction = ray(point)
-					local hit = ui.call(
-						if target then target.world else world,
-						"Raycast",
-						vec3(origin.X, origin.Y, origin.Z),
-						vec3(direction.X * 2000, direction.Y * 2000, direction.Z * 2000),
-						ui.values.raycastParams(true, { gizmo })
-					)
-					local axis = if hit and ui.isA(ui.get(hit, "Instance"), "Part")
-						then handles[ui.node(ui.get(hit, "Instance"))]
-						else nil
-					local selected = nodes[session.selected:peek()]
-					if axis and selected and not blocked(session, session.selected:peek()) then
-						local origins: { [string]: UI.Vector } = {}
-						local ids: { string } = {}
-						local docRoot = session.document:peek().root
-						for _, id in session.selection:peek() do
-							local node = Design.document.find(docRoot, id)
-							local covered = false
-							for _, ancestor in ids do
-								local holder = Design.document.find(docRoot, ancestor)
-								covered = covered or (holder ~= nil and Design.document.find(holder, id) ~= nil)
-							end
+				if node and nodes[id] and not blocked(session, id) and not covered and positioned(node) then
+					ids[#ids + 1] = id
+					origins[id] = pivotOf(nodes[id])
+				end
+			end
+			session.selectMany(ids)
+			local selected = nodes[session.selected:peek()]
+			if selected == nil then
+				return
+			end
+			local pivot = pivotOf(selected)
+			drag = {
+				kind = "move",
+				from = point,
+				axis = axis,
+				origin = pivot,
+				start = closestOnAxis(pivot, axis, origin, direction),
+				origins = origins,
+			}
+			moved = nil
+		end
+		connections.on(viewport, "InputBegan", function(input: Compose.Node)
+			if shared.readOnly then
+				return
+			end
+			local point, kind = Theme.point(input), ui.get(input, "UserInputType")
+			if kind == mouse2 then
+				drag = { kind = "orbit", from = point }
+			elseif kind == mouse3 or (kind == mouse1 and ui.keyDown { "Space" }) then
+				drag = { kind = "pan", from = point }
+			elseif kind == mouse1 then
+				local origin, direction = ray(point)
+				local hit = cast(origin, direction, 2000, true, { gizmo })
+				local axis = if hit then handles[hit] else nil
+				local selected = session.selected:peek()
+				if axis and nodes[selected] and not blocked(session, selected) then
+					startMove(point, axis, origin, direction)
+				else
+					local id = pick(point)
+					local modified = ui.keyDown(MODIFIERS)
+					if id then
+						session.select(id, if modified then "toggle" else "replace")
+					else
+						local base = if modified then table.clone(session.selection:peek()) else {}
+						drag = { kind = "marquee", from = point, base = base }
+						session.selectMany(base)
+					end
+				end
+			elseif kind == mouseWheel then
+				wheelZoom(input)
+			end
+		end)
+		connections.on(viewport, "InputChanged", function(input: Compose.Node)
+			local kind = ui.get(input, "UserInputType")
+			if kind == mouseWheel then
+				wheelZoom(input)
+			elseif kind == mouseMove and drag == nil then
+				session.hovered:set(pick(Theme.point(input)))
+			end
+		end)
+		connections.on(UserInputService, "InputChanged", function(input: Compose.Node)
+			local active = drag
+			if active == nil or ui.get(input, "UserInputType") ~= mouseMove then
+				return
+			end
+			local point = Theme.point(input)
+			local delta = Math.sub(point, active.from)
+			if active.kind == "orbit" then
+				preset:set "orbit"
+				yaw -= delta.X * 0.008
+				pitch = math.clamp(pitch - delta.Y * 0.008, math.rad(-88), math.rad(88))
+				active.from = point
+				aim()
+			elseif active.kind == "marquee" then
+				active.to = point
+				local at = ui.xy(viewport, "AbsolutePosition")
+				local left, top = Chrome.span(active.from, point)
+				set(marquee, {
+					Position = udim2(0, left - at.X, 0, top - at.Y),
+					Size = udim2(0, math.abs(delta.X), 0, math.abs(delta.Y)),
+					Visible = true,
+				})
+			elseif active.kind == "pan" then
+				pan(delta)
+				active.from = point
+			else
+				local axis, origin, start = active.axis, active.origin, active.start
+				if axis and origin and start and nodes[session.selected:peek()] then
+					local rayOrigin, rayDirection = ray(point)
+					local along = closestOnAxis(origin, axis, rayOrigin, rayDirection) - start
+					if not ui.keyDown { "LeftControl" } then
+						along = math.round(along)
+					end
+					local shift = Math.vscale(axis, along)
+					for id, from in active.origins or {} do
+						translate(nodes[id], Math.vadd(from, shift))
+					end
+					moved = Math.vadd(origin, shift)
+					refreshSelection()
+				end
+			end
+		end)
+		connections.on(UserInputService, "InputEnded", function(input: Compose.Node)
+			local active, kind = drag, ui.get(input, "UserInputType")
+			if active == nil or (kind ~= mouse1 and kind ~= mouse2 and kind ~= mouse3) then
+				return
+			end
+			drag = nil
+			if active.kind == "marquee" then
+				ui.set(marquee, "Visible", false)
+				local ids = table.clone(active.base or {})
+				local point = active.to
+				if point and Math.length(Math.sub(point, active.from)) >= 4 then
+					local left, top, right, bottom = Chrome.span(active.from, point)
+					for id, instance in nodes do
+						if id ~= session.document:peek().root.id and not blocked(session, id) then
+							local bounds = projectedBounds(instance)
 							if
-								node
-								and nodes[id]
-								and not blocked(session, id)
-								and not covered
-								and session.library.kinds[node.kind].fields.position
-								and (node.props.position == nil or node.props.position.literal ~= nil)
+								bounds
+								and bounds.left <= right
+								and bounds.right >= left
+								and bounds.top <= bottom
+								and bounds.bottom >= top
 							then
 								ids[#ids + 1] = id
-								origins[id] = ui.xyz(ui.call(nodes[id], "GetPivot"), "Position")
-							end
-						end
-						session.selectMany(ids)
-						selected = nodes[session.selected:peek()]
-						if selected == nil then
-							return
-						end
-						local pivot = ui.xyz(ui.call(selected, "GetPivot"), "Position")
-						drag = {
-							kind = "move",
-							from = point,
-							axis = axis,
-							origin = pivot,
-							start = closestOnAxis(pivot, axis, origin, direction),
-							origins = origins,
-						}
-						moved = nil
-					else
-						local id = pick(point)
-						local modified = ui.keyDown(MODIFIERS)
-						if id then
-							session.select(id, if modified then "toggle" else "replace")
-						else
-							local base = if modified then table.clone(session.selection:peek()) else {}
-							drag = { kind = "marquee", from = point, base = base }
-							session.selectMany(base)
-						end
-					end
-				elseif kind == mouseWheel then
-					wheelZoom(input)
-				end
-			end),
-			ui.connect(viewport, "InputChanged", function(input: Compose.Node)
-				local kind = ui.get(input, "UserInputType")
-				if kind == mouseWheel then
-					wheelZoom(input)
-				elseif kind == mouseMove and drag == nil then
-					session.hovered:set(pick(Theme.point(input)))
-				end
-			end),
-			ui.connect(UserInputService, "InputChanged", function(input: Compose.Node)
-				local active = drag
-				if active == nil or ui.get(input, "UserInputType") ~= mouseMove then
-					return
-				end
-				local point = Theme.point(input)
-				local delta = Math.sub(point, active.from)
-				if active.kind == "orbit" then
-					preset:set "orbit"
-					yaw -= delta.X * 0.008
-					pitch = math.clamp(pitch - delta.Y * 0.008, math.rad(-88), math.rad(88))
-					active.from = point
-					aim()
-				elseif active.kind == "marquee" then
-					active.to = point
-					local at = ui.xy(viewport, "AbsolutePosition")
-					set(marquee, {
-						Position = udim2(
-							0,
-							math.min(active.from.X, point.X) - at.X,
-							0,
-							math.min(active.from.Y, point.Y) - at.Y
-						),
-						Size = udim2(0, math.abs(delta.X), 0, math.abs(delta.Y)),
-						Visible = true,
-					})
-				elseif active.kind == "pan" then
-					pan(delta)
-					active.from = point
-				else
-					local axis, origin, start = active.axis, active.origin, active.start
-					if axis and origin and start and nodes[session.selected:peek()] then
-						local rayOrigin, rayDirection = ray(point)
-						local along = closestOnAxis(origin, axis, rayOrigin, rayDirection) - start
-						if ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "LeftControl")) ~= true then
-							along = math.round(along)
-						end
-						local destination = Math.vadd(origin, Math.vscale(axis, along))
-						for id, from in active.origins or {} do
-							translate(nodes[id], Math.vadd(from, Math.vscale(axis, along)))
-						end
-						moved = destination
-						refreshSelection()
-					end
-				end
-			end),
-			ui.connect(UserInputService, "InputEnded", function(input: Compose.Node)
-				local active, kind = drag, ui.get(input, "UserInputType")
-				if active == nil or (kind ~= mouse1 and kind ~= mouse2 and kind ~= mouse3) then
-					return
-				end
-				drag = nil
-				if active.kind == "marquee" then
-					ui.set(marquee, "Visible", false)
-					local ids = table.clone(active.base or {})
-					local point = active.to
-					if point and Math.length(Math.sub(point, active.from)) >= 4 then
-						local left, right = math.min(point.X, active.from.X), math.max(point.X, active.from.X)
-						local top, bottom = math.min(point.Y, active.from.Y), math.max(point.Y, active.from.Y)
-						for id, instance in nodes do
-							if id ~= session.document:peek().root.id and not blocked(session, id) then
-								local bounds = projectedBounds(instance)
-								if
-									bounds
-									and bounds.left <= right
-									and bounds.right >= left
-									and bounds.top <= bottom
-									and bounds.bottom >= top
-								then
-									ids[#ids + 1] = id
-								end
 							end
 						end
 					end
-					session.selectMany(ids)
-					return
 				end
-				local destination = moved
-				moved = nil
-				if active.kind == "move" and destination and active.origin then
-					local node = Design.document.find(session.document:peek().root, session.selected:peek())
-					if node and session.library.kinds[node.kind].fields.position then
-						local delta = Math.vsub(destination, active.origin)
-						session.change("position", function(current: Design.Node): Design.Value
-							local property = current.props.position
-							local literal = if property then property.literal else nil
-							local x, y, z =
-								if type(literal) == "table" then literal[1] else nil,
-								if type(literal) == "table" then literal[2] else nil,
-								if type(literal) == "table" then literal[3] else nil
-							return {
-								literal = {
-									(if type(x) == "number" then x else 0) + delta.X,
-									(if type(y) == "number" then y else 0) + delta.Y,
-									(if type(z) == "number" then z else 0) + delta.Z,
-								},
-							}
-						end)
-					end
+				session.selectMany(ids)
+				return
+			end
+			local destination = moved
+			moved = nil
+			if active.kind == "move" and destination and active.origin then
+				local node = Design.document.find(session.document:peek().root, session.selected:peek())
+				if node and session.library.kinds[node.kind].fields.position then
+					local delta = Math.vsub(destination, active.origin)
+					session.change("position", function(current: Design.Node): Design.Value
+						local property = current.props.position
+						local literal = if property then property.literal else nil
+						local shifted: { [string | number]: Design.Literal } = { delta.X, delta.Y, delta.Z }
+						for index, axis in { delta.X, delta.Y, delta.Z } do
+							local component = if type(literal) == "table" then literal[index] else nil
+							shifted[index] = axis + (if type(component) == "number" then component else 0)
+						end
+						return { literal = shifted }
+					end)
 				end
-			end),
-		}
+			end
+		end)
 		return {
 			viewport = viewport,
 			world = world,
@@ -784,9 +703,7 @@ return function(ui: UI.UI)
 			setCamera = setCamera,
 			orbit = orbit,
 			pan = pan,
-			play = function(sequence: string)
-				assert(players[sequence], "Unknown Design sequence").play()
-			end,
+			play = renderer.play,
 			guides = function(enabled: boolean)
 				ui.set(guides, "Parent", if enabled then world else nil)
 				ui.set(gizmo, "Parent", if enabled then world else nil)
@@ -811,9 +728,7 @@ return function(ui: UI.UI)
 				}
 			end,
 			dispose = function()
-				for _, connection in connections do
-					connection:Disconnect()
-				end
+				connections.clear()
 				if stopDesign then
 					stopDesign()
 				end

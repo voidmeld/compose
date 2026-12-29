@@ -11,8 +11,6 @@ local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 local keyed = require "./keyed"
 
-export type Status = CoreTypes.MountBudgetStatus
-
 export type Options<V, K> = CoreTypes.MountBudgetOptions<V, K>
 
 local KNOWN_FIELDS: { [string]: true } = {
@@ -31,10 +29,8 @@ local function mountBudget<V, K>(options: Options<V, K>): Children.Directive
 	Support.noUnknownFields(settings, "MountBudget", KNOWN_FIELDS)
 	local source: Types.Body<{ V }> = Support.sourceOf(settings.from, "MountBudget", "from")
 	local render = Support.builderOf(settings.render, "MountBudget", "render")
-	local keyOf: (value: V, index: number) -> K = if settings.key == nil
-		then identity
-		else Support.builderOf(settings.key, "MountBudget", "key")
-	local priority: ((value: V, index: number) -> number)? = if settings.priority == nil
+	local keyOf = if settings.key == nil then identity else Support.builderOf(settings.key, "MountBudget", "key")
+	local priority = if settings.priority == nil
 		then nil
 		else Support.builderOf(settings.priority, "MountBudget", "priority")
 	local rawLimit = settings.mountsPerFrame

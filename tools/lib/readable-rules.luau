@@ -1,14 +1,6 @@
 --!strict
 
-local function requireNumber(value: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
-local function requireString(value: unknown): string
-	assert(type(value) == "string")
-	return value
-end
+local Syntax = require "./consumer-syntax"
 
 export type Rule = {
 	code: string,
@@ -17,30 +9,24 @@ export type Rule = {
 	fix: string,
 	bodyNames: boolean?,
 }
+export type Occurrence = { offset: number, capture: string? }
 
-local BODY_NAMES: { [string]: true } = {
-	["function"] = true,
-	["body"] = true,
-	["source"] = true,
-	["render"] = true,
-	["window"] = true,
-	["compute"] = true,
-	["builder"] = true,
-	["condition"] = true,
-	["from"] = true,
-	["when"] = true,
-	["produce"] = true,
-	["read"] = true,
-	["effect"] = true,
-	["fn"] = true,
+local BODY_NAMES = {
+	"function",
+	"body",
+	"source",
+	"render",
+	"window",
+	"compute",
+	"builder",
+	"condition",
+	"from",
+	"when",
+	"produce",
+	"read",
+	"effect",
+	"fn",
 }
-
-local function isBodyName(name: string): boolean
-	if BODY_NAMES[name] then
-		return true
-	end
-	return string.sub(name, -4) == "Body" and #name > 4
-end
 
 local RULES: { Rule } = {
 	{
@@ -52,34 +38,22 @@ local RULES: { Rule } = {
 	},
 	{
 		code = "CMP016",
-
 		pattern = "local%s+[%w_]+%s*,%s*[%w_]+%s*=%s*[%w_.]*cell%s*%([^,()\n]*%)%s*\n",
 		why = "a cell is one object, not a value and a setter",
 		fix = "write `local value = Compose.cell(x)` and use value:set(...) and value:peek()",
 	},
 }
 
-local function occurrences(contents: string, rule: Rule): { { offset: number, capture: string? } }
-	local found: { { offset: number, capture: string? } } = {}
-	local from = 1
-	while true do
-		local start, stop, name = string.find(contents, rule.pattern, from)
-		if start == nil then
-			break
+local function occurrences(contents: string, rule: Rule): { Occurrence }
+	local found: { Occurrence } = {}
+	for start, _, name in Syntax.spans(contents, rule.pattern) do
+		if not rule.bodyNames then
+			table.insert(found, { offset = start })
+		elseif table.find(BODY_NAMES, name) == nil and string.match(name, "^.+Body$") == nil then
+			table.insert(found, { offset = start, capture = name })
 		end
-		from = (requireNumber(stop)) + 1
-		if rule.bodyNames and isBodyName(requireString(name)) then
-			continue
-		end
-		table.insert(
-			found,
-			{ offset = requireNumber(start), capture = if rule.bodyNames then requireString(name) else nil }
-		)
 	end
 	return found
 end
 
-return {
-	rules = RULES,
-	occurrences = occurrences,
-}
+return { rules = RULES, occurrences = occurrences }

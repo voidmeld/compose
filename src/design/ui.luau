@@ -131,6 +131,17 @@ local function create(runtime: Compose.Runtime, environment: Environment.Environ
 			end,
 		}
 	end
+	local function keyDown(keys: { string }): boolean
+		for _, key in keys do
+			if call(environment.service "UserInputService", "IsKeyDown", values.enum("KeyCode", key)) == true then
+				return true
+			end
+		end
+		return false
+	end
+	local function rgb(r: number, g: number, b: number): unknown
+		return values.color(r / 255, g / 255, b / 255)
+	end
 	if library then
 		Compose.owner.dispose(owner)
 	end
@@ -138,14 +149,12 @@ local function create(runtime: Compose.Runtime, environment: Environment.Environ
 		runtime = runtime,
 		owner = owner,
 		values = values,
-		rgb = function(r: number, g: number, b: number): unknown
-			return values.color(r / 255, g / 255, b / 255)
-		end,
+		rgb = rgb,
 		hex = function(hex: string): unknown
-			local r = tonumber(string.sub(hex, 2, 3), 16) or 0
-			local g = tonumber(string.sub(hex, 4, 5), 16) or 0
-			local b = tonumber(string.sub(hex, 6, 7), 16) or 0
-			return values.color(r / 255, g / 255, b / 255)
+			local function channel(at: number): number
+				return tonumber(string.sub(hex, at, at + 1), 16) or 0
+			end
+			return rgb(channel(2), channel(4), channel(6))
 		end,
 		node = node,
 		optionalNode = optionalNode,
@@ -158,28 +167,13 @@ local function create(runtime: Compose.Runtime, environment: Environment.Environ
 					if call(input, "IsModifierKeyDown", values.enum("ModifierKey", kind)) == true then
 						return true
 					end
-				else
-					local keys: { string } = MODIFIER_KEYS[kind] or {}
-					for _, key in keys do
-						if
-							call(environment.service "UserInputService", "IsKeyDown", values.enum("KeyCode", key))
-							== true
-						then
-							return true
-						end
-					end
-				end
-			end
-			return false
-		end,
-		keyDown = function(keys: { string }): boolean
-			for _, key in keys do
-				if call(environment.service "UserInputService", "IsKeyDown", values.enum("KeyCode", key)) == true then
+				elseif keyDown(MODIFIER_KEYS[kind] or {}) then
 					return true
 				end
 			end
 			return false
 		end,
+		keyDown = keyDown,
 		descendants = function(subject: unknown): { Compose.Node }
 			local result: { Compose.Node } = {}
 			for _, child in environment.descendants(node(subject)) do

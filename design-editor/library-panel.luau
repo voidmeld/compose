@@ -7,13 +7,14 @@ local Design = require "../src/design"
 export type LibraryPanel = { root: Compose.Node, filter: (text: string) -> (), dispose: () -> () }
 
 return function(ui: UI.UI)
-	local Theme = require "./theme"(ui)
+	local Chrome = require "./chrome"(ui)
+	local Theme = Chrome.theme
 	local set, color, size = Theme.set, Theme.color, Theme.size
 	local udim2, enum = ui.values.udim2, ui.values.enum
 
 	return function(session: Design.Session, parent: Compose.Node): LibraryPanel
 		local library = session.library
-		local connections: { UI.Connection } = {}
+		local connections = Chrome.connections()
 		local root = Theme.frame "DesignLibrary"
 		Theme.place(root, parent, udim2(1, 0, 1, 0))
 		local search = set(Theme.field "", {
@@ -71,29 +72,10 @@ return function(ui: UI.UI)
 			headers[category] = header
 			for _, name in members do
 				layout += 1
-				local button = set(Theme.button(name, ""), {
-					Size = udim2(1, 0, 0, size.row),
-					BackgroundColor3 = color.hover,
-					LayoutOrder = layout,
-					Parent = scroller,
-				})
-				Theme.corner(button, 4)
-				set(Theme.label(Theme.glyph[name] or "◇", color.tertiary, size.small, Theme.font.bold), {
-					Name = "Glyph",
-					Size = udim2(0, 16, 1, 0),
-					TextXAlignment = enum("TextXAlignment", "Center"),
-					Parent = button,
-				})
-				set(Theme.label(name, color.secondary, size.text), {
-					Name = "Title",
-					Size = udim2(1, -22, 1, 0),
-					Position = udim2(0, 22, 0, 0),
-					Parent = button,
-				})
-				for _, connection in Theme.hover(button, color.panel, color.hover, 1) do
-					connections[#connections + 1] = connection
-				end
-				connections[#connections + 1] = ui.connect(button, "Activated", function()
+				local button = Chrome.row(name, Theme.glyph[name] or "◇", name, 22).button
+				set(button, { LayoutOrder = layout, Parent = scroller })
+				connections.hover(button, color.panel, color.hover, 1)
+				connections.on(button, "Activated", function()
 					session.insert(name)
 				end)
 				entries[#entries + 1] = { name = name, button = button, header = header }
@@ -115,7 +97,7 @@ return function(ui: UI.UI)
 			end
 		end
 
-		connections[#connections + 1] = ui.changed(search, "Text", function()
+		connections.changed(search, "Text", function()
 			filter(ui.text(search, "Text"))
 		end)
 
@@ -123,10 +105,7 @@ return function(ui: UI.UI)
 			root = root,
 			filter = filter,
 			dispose = function()
-				for _, connection in connections do
-					connection:Disconnect()
-				end
-				table.clear(connections)
+				connections.clear()
 				ui.destroy(root)
 			end,
 		}

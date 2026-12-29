@@ -5,7 +5,7 @@ local UI = require "./ui"
 local Math = require "./math"
 local Compose = require "../src/core"
 local Design = require "../src/design"
-local RenderPreview = require "./render-preview"
+local StageRender = require "./stage-render"
 
 export type Stage = {
 	surface: Compose.Node,
@@ -20,43 +20,47 @@ export type Stage = {
 }
 
 export type Options = {
-	renderPreview: RenderPreview.RenderPreview?,
 	size: UI.Point,
-	library: Design.Library?,
-	compact: boolean?,
-	readOnly: boolean?,
-	accent: unknown?,
-	token: ((name: string) -> Design.Literal)?,
-	resolveToken: ((name: string) -> Design.Resolved)?,
-	inputs: { [string]: Design.Literal }?,
-	bindings: { [string]: Design.Resolved }?,
-	outputs: { [string]: (args: { Design.Literal }) -> () }?,
-	slots: { [string]: () -> unknown }?,
+	compact: boolean,
 	backdrop: (() -> unknown)?,
 }
 
 return function(ui: UI.UI)
-	local Theme = require "./theme"(ui)
-	local set = Theme.set
+	local Chrome = require "./chrome"(ui)
+	local Theme = Chrome.theme
+	local set, accent = Theme.set, Theme.color.accent
 	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
-	local ATTRIBUTE = "ComposeDesignNode"
 
-	local function contains(instance: Compose.Node, point: UI.Point, root: Compose.Node): boolean
+	local function guiPath(instance: Compose.Node, root: Compose.Node): { Compose.Node }
+		local path: { Compose.Node } = {}
 		local current: Compose.Node? = instance
 		while current and ui.isA(current, "GuiObject") do
+			path[#path + 1] = current
+			current = if current == root then nil else ui.optionalNode(ui.get(current, "Parent"))
+		end
+		return path
+	end
+
+	local function ancestry(instance: Compose.Node, root: Compose.Node): ({ Compose.Node }, boolean)
+		local path: { Compose.Node } = {}
+		local current: Compose.Node? = instance
+		while current and current ~= root do
+			if ui.isA(current, "GuiObject") then
+				path[#path + 1] = current
+			end
+			current = ui.optionalNode(ui.get(current, "Parent"))
+		end
+		return path, current == root
+	end
+
+	local function contains(instance: Compose.Node, point: UI.Point, root: Compose.Node): boolean
+		for _, current in guiPath(instance, root) do
 			if not ui.get(current, "Visible") then
 				return false
 			end
-			if current == instance or ui.get(current, "ClipsDescendants") then
-				local at, size = ui.xy(current, "AbsolutePosition"), ui.xy(current, "AbsoluteSize")
-				if point.X < at.X or point.Y < at.Y or point.X > at.X + size.X or point.Y > at.Y + size.Y then
-					return false
-				end
+			if (current == instance or ui.get(current, "ClipsDescendants")) and not Chrome.within(point, current) then
+				return false
 			end
-			if current == root then
-				break
-			end
-			current = ui.optionalNode(ui.get(current, "Parent"))
 		end
 		return true
 	end
@@ -82,9 +86,8 @@ return function(ui: UI.UI)
 		return factor
 	end
 
-	return function(session: Design.Session, parent: Compose.Node, options: Options): Stage
-		local library = options.library or session.library
-		local accent = options.accent or Theme.color.accent
+	return function(session: Design.Session, parent: Compose.Node, shared: StageRender.Options, options: Options): Stage
+		local library = shared.library
 		local width, height = options.size.X, options.size.Y
 		local holder = set(Theme.frame "DesignStage", {
 			Size = udim2(1, 0, 1, 0),
@@ -94,13 +97,13 @@ return function(ui: UI.UI)
 		local camera = set(ui.new "UIScale", { Parent = holder })
 		local zoom = Compose.cell(1)
 		local pan: UI.Point = { X = 0, Y = 0 }
-		local function centered(name: string, grow: number, extra: { [string]: unknown }?): Compose.Node
+		local function centered(name: string, grow: number, extra: { [string]: unknown }): Compose.Node
 			local created = set(Theme.frame(name), {
 				AnchorPoint = vec2(0.5, 0.5),
 				Position = udim2(0.5, 0, 0.5, 0),
 				Size = udim2(0, width + grow, 0, height + grow),
 			})
-			return if extra then set(created, extra) else created
+			return set(created, extra)
 		end
 		for depth, spread in { 24, 12, 4 } do
 			local shadow = centered("Shadow", spread, {
@@ -135,8 +138,31 @@ return function(ui: UI.UI)
 		})
 		local overlay = centered("DesignOverlay", 0, { ZIndex = 2, Active = true, Parent = holder })
 		ui.set(holder, "Parent", parent)
-		local nodes: { [string]: Compose.Node } = {}
-		local UserInputService = ui.service "UserInputService"
+		local runtime = ui.runtime
+		local function slotPlaceholder(input: string): unknown
+			local create = runtime.constructors
+			return create.Frame {
+				Name = `SlotPlaceholder_{input}`,
+				Size = udim2(1, 0, 1, 0),
+				BackgroundColor3 = accent,
+				BackgroundTransparency = 0.85,
+				BorderSizePixel = 0,
+				create.UISizeConstraint { MinSize = vec2(120, 40) },
+				create.UIStroke { Color = accent, Thickness = 1 },
+				create.TextLabel {
+					Name = "SlotName",
+					Size = udim2(1, 0, 1, 0),
+					BackgroundTransparency = 1,
+					FontFace = Theme.font.medium,
+					Text = input,
+					TextColor3 = accent,
+					TextSize = Theme.size.text,
+					TextWrapped = true,
+				},
+			}
+		end
+		local renderer = StageRender(ui, shared, "GuiObject", slotPlaceholder)
+		local nodes = renderer.nodes
 		type Resize = { corner: UI.Point, from: UI.Point, size: UI.Point, instance: Compose.Node, result: UI.Point? }
 		type Grip = { frame: Compose.Node, corner: UI.Point }
 		type Drop = { destination: string, before: number, edge: UI.Point, along: UI.Point }
@@ -178,21 +204,10 @@ return function(ui: UI.UI)
 			local native = kind.fields.Size
 			return if native ~= nil and native.type == "datatype" and native.datatype == "UDim2" then "size" else nil
 		end
-		local marqueeBox = set(Theme.frame("DesignMarquee", accent), {
-			BackgroundTransparency = 0.85,
-			Visible = false,
-			ZIndex = 2005,
-			Parent = overlay,
-		})
-		Theme.stroke(marqueeBox, accent, 1)
-		local function updateMarquee(point: UI.Point)
-			local active = marquee
-			if active == nil then
-				return
-			end
+		local marqueeBox = Chrome.marquee(overlay, 2005)
+		local function updateMarquee(active: Marquee, point: UI.Point)
 			active.to = point
-			local left, top = math.min(active.from.X, point.X), math.min(active.from.Y, point.Y)
-			local right, bottom = math.max(active.from.X, point.X), math.max(active.from.Y, point.Y)
+			local left, top, right, bottom = Chrome.span(active.from, point)
 			local origin, factor = ui.xy(overlay, "AbsolutePosition"), scaleOf(overlay)
 			set(marqueeBox, {
 				Position = udim2(0, (left - origin.X) / factor, 0, (top - origin.Y) / factor),
@@ -200,50 +215,57 @@ return function(ui: UI.UI)
 				Visible = true,
 			})
 		end
-		local function finishMarquee()
-			local active = marquee
+		local function visibleWithin(instance: Compose.Node, from: UI.Point, to: UI.Point): boolean
+			local left: number, top: number, right: number, bottom: number = Chrome.span(from, to)
+			for _, current in guiPath(instance, surface) do
+				if ui.get(current, "Visible") == false then
+					return false
+				end
+				if current == instance or ui.get(current, "ClipsDescendants") then
+					local at, extent = ui.xy(current, "AbsolutePosition"), ui.xy(current, "AbsoluteSize")
+					left = math.max(left, at.X)
+					top = math.max(top, at.Y)
+					right = math.min(right, at.X + extent.X)
+					bottom = math.min(bottom, at.Y + extent.Y)
+				end
+			end
+			return left <= right and top <= bottom
+		end
+		local function finishMarquee(active: Marquee)
 			marquee = nil
 			ui.set(marqueeBox, "Visible", false)
-			if active == nil then
-				return
-			end
 			local ids = table.clone(active.base)
 			if Math.length(Math.sub(active.to, active.from)) >= 4 then
-				local left, top = math.min(active.from.X, active.to.X), math.min(active.from.Y, active.to.Y)
-				local right, bottom = math.max(active.from.X, active.to.X), math.max(active.from.Y, active.to.Y)
 				for id, instance in nodes do
 					if
 						id ~= session.document:peek().root.id
 						and not blocked(session, id)
 						and ui.get(instance, "Parent")
+						and visibleWithin(instance, active.from, active.to)
 					then
-						local at, extent = ui.xy(instance, "AbsolutePosition"), ui.xy(instance, "AbsoluteSize")
-						local x1: number, y1: number = math.max(at.X, left), math.max(at.Y, top)
-						local x2: number, y2: number =
-							math.min(at.X + extent.X, right), math.min(at.Y + extent.Y, bottom)
-						local current: Compose.Node? = instance
-						local visible = true
-						while current and ui.isA(current, "GuiObject") do
-							visible = visible and ui.get(current, "Visible") ~= false
-							if ui.get(current, "ClipsDescendants") then
-								local origin, size = ui.xy(current, "AbsolutePosition"), ui.xy(current, "AbsoluteSize")
-								x1 = math.max(x1, origin.X)
-								y1 = math.max(y1, origin.Y)
-								x2 = math.min(x2, origin.X + size.X)
-								y2 = math.min(y2, origin.Y + size.Y)
-							end
-							if current == surface then
-								break
-							end
-							current = ui.optionalNode(ui.get(current, "Parent"))
-						end
-						if visible and x1 <= x2 and y1 <= y2 then
-							ids[#ids + 1] = id
-						end
+						ids[#ids + 1] = id
 					end
 				end
 			end
 			session.selectMany(ids)
+		end
+		local function deepestAt(point: UI.Point, accepts: ((id: string) -> boolean)?): string?
+			local chosen: string? = nil
+			local deepest = -1
+			for id, instance in nodes do
+				if
+					not blocked(session, id)
+					and (accepts == nil or accepts(id))
+					and ui.get(instance, "Parent")
+					and contains(instance, point, surface)
+				then
+					local depth = depthOf(instance, surface)
+					if depth > deepest then
+						chosen, deepest = id, depth
+					end
+				end
+			end
+			return chosen
 		end
 		local marker =
 			set(Theme.frame("DesignDropMarker", accent), { ZIndex = 2004, Visible = false, Parent = overlay })
@@ -257,29 +279,16 @@ return function(ui: UI.UI)
 			if movingNode == nil then
 				return nil
 			end
-			local host: Design.Node? = nil
-			local deepest = -1
-			for id, instance in nodes do
+			local host = deepestAt(point, function(id: string): boolean
 				local node = Design.document.find(value.root, id)
 				local kind = if node then session.library.kinds[node.kind] else nil
-				if
-					node
-					and kind
+				return kind ~= nil
 					and kind.children == "list"
 					and kind.leaf ~= true
-					and not blocked(session, id)
 					and not table.find(session.selection:peek(), id)
 					and Design.document.find(movingNode, id) == nil
-					and ui.get(instance, "Parent")
-					and contains(instance, point, surface)
-				then
-					local depth = depthOf(instance, surface)
-					if depth > deepest then
-						host, deepest = node, depth
-					end
-				end
-			end
-			local container = host
+			end)
+			local container = if host then Design.document.find(value.root, host) else nil
 			if container == nil then
 				return nil
 			end
@@ -312,9 +321,8 @@ return function(ui: UI.UI)
 				along = if across then { X = 2, Y = extent.Y } else { X = extent.X, Y = 2 },
 			}
 		end
-		local function carry(point: UI.Point)
-			local active = carrying
-			if active == nil or (not active.active and Math.length(Math.sub(point, active.start)) < 4) then
+		local function carry(active: Carry, point: UI.Point)
+			if not active.active and Math.length(Math.sub(point, active.start)) < 4 then
 				return
 			end
 			active.active = true
@@ -328,14 +336,13 @@ return function(ui: UI.UI)
 				})
 			end
 		end
-		local function finishCarry()
-			local active = carrying
+		local function finishCarry(active: Carry)
 			carrying = nil
 			ui.set(marker, "Visible", false)
-			local drop = if active and active.active then active.drop else nil
-			if active and drop then
+			local drop = active.drop
+			if drop then
 				session.move(active.id, drop.destination, drop.before)
-			elseif active and not active.active then
+			elseif not active.active then
 				session.select(active.id)
 			end
 		end
@@ -356,16 +363,12 @@ return function(ui: UI.UI)
 				result = nil,
 			}
 		end
-		local function updateResize(at: UI.Point)
-			local active = resizing
-			if active == nil then
-				return
-			end
+		local function updateResize(active: Resize, at: UI.Point)
 			local delta = Math.scale(Math.sub(at, active.from), 1 / scaleOf(active.instance))
 			local signed = { X = delta.X * (active.corner.X * 2 - 1), Y = delta.Y * (active.corner.Y * 2 - 1) }
 			local w, h =
 				math.max(1, math.round(active.size.X + signed.X)), math.max(1, math.round(active.size.Y + signed.Y))
-			if ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "LeftShift")) == true and active.size.Y > 0 then
+			if ui.keyDown { "LeftShift" } and active.size.Y > 0 then
 				local ratio = active.size.X / active.size.Y
 				if math.abs(signed.X) > math.abs(signed.Y) then
 					h = math.max(1, math.round(w / ratio))
@@ -376,10 +379,9 @@ return function(ui: UI.UI)
 			active.result = { X = w, Y = h }
 			set(active.instance, { AutomaticSize = enum("AutomaticSize", "None"), Size = udim2(0, w, 0, h) })
 		end
-		local function finishResize()
-			local active = resizing
+		local function finishResize(active: Resize)
 			resizing = nil
-			local result = if active then active.result else nil
+			local result = active.result
 			local id = session.selected:peek()
 			local node = if result then Design.document.find(session.document:peek().root, id) else nil
 			if result == nil or node == nil then
@@ -392,29 +394,14 @@ return function(ui: UI.UI)
 			local fields = session.library.kinds[node.kind].fields
 			local changes: { [string]: Design.Value } =
 				{ width = { literal = result.X }, height = { literal = result.Y } }
-			if fields.fillWidth then
-				changes.fillWidth = { literal = false }
-			end
-			if fields.fillHeight then
-				changes.fillHeight = { literal = false }
+			for _, key in { "fillWidth", "fillHeight" } do
+				if fields[key] then
+					changes[key] = { literal = false }
+				end
 			end
 			session.changeMany(changes)
 		end
-		local runtime = ui.runtime
 		local stopDesign: (() -> ())? = nil
-		local function pick(point: UI.Point): string?
-			local chosen: string? = nil
-			local deepest = -1
-			for id, instance in nodes do
-				if not blocked(session, id) and ui.get(instance, "Parent") and contains(instance, point, surface) then
-					local depth = depthOf(instance, surface)
-					if depth > deepest then
-						chosen, deepest = id, depth
-					end
-				end
-			end
-			return chosen
-		end
 		local function outline(
 			name: string,
 			thickness: number,
@@ -424,9 +411,8 @@ return function(ui: UI.UI)
 			local box =
 				set(Theme.frame(name), { Visible = false, Interactable = false, ZIndex = 2001, Parent = overlay })
 			local ring = Theme.stroke(box, accent, thickness)
-			local badge: Compose.Node? = nil
 			local grips: { Compose.Node } = {}
-			local badgeScale = if handles then ui.new "UIScale" else nil
+			local badge: { label: Compose.Node, scale: Compose.Node }? = nil
 			if handles then
 				for _, corner in { { X = 0, Y = 0 }, { X = 1, Y = 0 }, { X = 0, Y = 1 }, { X = 1, Y = 1 } } do
 					local handle = set(Theme.frame("Handle", Theme.color.white), {
@@ -455,50 +441,37 @@ return function(ui: UI.UI)
 				})
 				Theme.corner(badgeLabel, 4)
 				Theme.pad(badgeLabel, 6)
-				ui.set(badgeScale, "Parent", badgeLabel)
-				badge = badgeLabel
+				badge = { label = badgeLabel, scale = set(ui.new "UIScale", { Parent = badgeLabel }) }
 			end
-			local connections: { UI.Connection } = {}
-			local function release()
-				for _, connection in connections do
-					connection:Disconnect()
-				end
-				table.clear(connections)
-			end
+			local connections = Chrome.connections()
 			local shown: { Compose.Node } = {}
 			local function visible(instance: Compose.Node): boolean
-				local current: Compose.Node? = instance
-				while current and current ~= surface do
-					if ui.isA(current, "GuiObject") and ui.get(current, "Visible") == false then
+				local path, attached = ancestry(instance, surface)
+				for _, current in path do
+					if ui.get(current, "Visible") == false then
 						return false
 					end
-					current = ui.optionalNode(ui.get(current, "Parent"))
 				end
-				return current == surface
+				return attached
 			end
 			local function place()
-				local displayed: { Compose.Node } = {}
-				for _, instance in shown do
-					if visible(instance) then
-						displayed[#displayed + 1] = instance
-					end
-				end
-				local first = displayed[1]
-				if first == nil then
-					ui.set(box, "Visible", false)
-					return
-				end
 				local factor = scaleOf(overlay)
 				local overlayPos = ui.xy(overlay, "AbsolutePosition")
 				local left: number, top: number, right: number, bottom: number =
 					math.huge, math.huge, -math.huge, -math.huge
-				for _, other in displayed do
-					local point = Math.scale(Math.sub(ui.xy(other, "AbsolutePosition"), overlayPos), 1 / factor)
-					local otherSize = Math.scale(ui.xy(other, "AbsoluteSize"), 1 / factor)
-					left = math.min(left, point.X)
-					top = math.min(top, point.Y)
-					right = math.max(right, point.X + otherSize.X)
-					bottom = math.max(bottom, point.Y + otherSize.Y)
+				for _, instance in shown do
+					if visible(instance) then
+						local point = Math.scale(Math.sub(ui.xy(instance, "AbsolutePosition"), overlayPos), 1 / factor)
+						local extent = Math.scale(ui.xy(instance, "AbsoluteSize"), 1 / factor)
+						left = math.min(left, point.X)
+						top = math.min(top, point.Y)
+						right = math.max(right, point.X + extent.X)
+						bottom = math.max(bottom, point.Y + extent.Y)
+					end
+				end
+				if left == math.huge then
+					ui.set(box, "Visible", false)
+					return
 				end
 				local size = { X = right - left, Y = bottom - top }
 				set(box, { Position = udim2(0, left, 0, top), Size = udim2(0, size.X, 0, size.Y), Visible = true })
@@ -506,19 +479,17 @@ return function(ui: UI.UI)
 				for _, grip in grips do
 					ui.set(grip, "Size", udim2(0, 7 / factor, 0, 7 / factor))
 				end
-				if badgeScale then
-					ui.set(badgeScale, "Scale", 1 / factor)
-				end
 				if badge then
+					ui.set(badge.scale, "Scale", 1 / factor)
 					local ratio = factor / ui.number(camera, "Scale")
-					set(badge, {
+					set(badge.label, {
 						Position = udim2(0.5, 0, 1, 8 / factor),
 						Text = `{math.round(size.X * ratio)} × {math.round(size.Y * ratio)}`,
 					})
 				end
 			end
 			Compose.watch(function(use: Compose.Use)
-				release()
+				connections.clear()
 				local ids = target(use)
 				table.clear(shown)
 				for _, id in ids do
@@ -538,49 +509,22 @@ return function(ui: UI.UI)
 					ui.set(grip, "Visible", canResize)
 				end
 				for _, instance in shown do
-					connections[#connections + 1] = ui.changed(instance, "AbsolutePosition", place)
-					connections[#connections + 1] = ui.changed(instance, "AbsoluteSize", place)
-					connections[#connections + 1] = ui.connect(instance, "AncestryChanged", place)
-					local current: Compose.Node? = instance
-					while current and current ~= surface do
-						if ui.isA(current, "GuiObject") then
-							connections[#connections + 1] = ui.changed(current, "Visible", place)
-						end
-						current = ui.optionalNode(ui.get(current, "Parent"))
+					connections.on(instance, "AncestryChanged", place)
+					for _, current in ancestry(instance, surface) do
+						connections.changed(current, "Visible", place)
 					end
-					connections[#connections + 1] = ui.changed(overlay, "AbsolutePosition", place)
-					connections[#connections + 1] = ui.changed(overlay, "AbsoluteSize", place)
+					for _, subject in { instance, overlay } do
+						connections.changed(subject, "AbsolutePosition", place)
+						connections.changed(subject, "AbsoluteSize", place)
+					end
 				end
 				place()
 			end)
-			Compose.cleanup(release)
+			Compose.cleanup(connections.clear)
 			return box
 		end
-		local function slotPlaceholder(input: string): unknown
-			local create = runtime.constructors
-			return create.Frame {
-				Name = `SlotPlaceholder_{input}`,
-				Size = udim2(1, 0, 1, 0),
-				BackgroundColor3 = Theme.color.accent,
-				BackgroundTransparency = 0.85,
-				BorderSizePixel = 0,
-				create.UISizeConstraint { MinSize = vec2(120, 40) },
-				create.UIStroke { Color = Theme.color.accent, Thickness = 1 },
-				create.TextLabel {
-					Name = "SlotName",
-					Size = udim2(1, 0, 1, 0),
-					BackgroundTransparency = 1,
-					FontFace = Theme.font.medium,
-					Text = input,
-					TextColor3 = Theme.color.accent,
-					TextSize = Theme.size.text,
-					TextWrapped = true,
-				},
-			}
-		end
 		local started = false
-		local players: { [string]: Design.Player } = {}
-		local root = Compose.createRootOwner(function()
+		local release = Chrome.watching(function()
 			local backdrop = options.backdrop
 			if backdrop then
 				runtime.mount(function(): Compose.Node
@@ -595,41 +539,7 @@ return function(ui: UI.UI)
 				end
 				table.clear(nodes)
 				stopDesign = runtime.mountFragment(function(): { Compose.Child }
-					local rendered, content = pcall(function(): unknown
-						local preview, bindings = value, options.bindings
-						if options.renderPreview then
-							preview, bindings = options.renderPreview(value, library, use)
-						end
-						local inputs, slots = RenderPreview.placeholders(
-							preview,
-							bindings,
-							options.inputs,
-							options.slots,
-							slotPlaceholder
-						)
-						return Design.render(preview, library, {
-							use = use,
-							exclude = function(node: Design.Node): boolean
-								return node.hidden == true
-							end,
-							inputs = inputs,
-							bindings = RenderPreview.bindings(preview, bindings, use),
-							outputs = options.outputs,
-							slots = slots,
-							token = options.token,
-							resolveToken = options.resolveToken,
-							players = function(made: { [string]: Design.Player })
-								players = made
-							end,
-							decorate = function(node: Design.Node, subject: unknown)
-								local built = ui.node(subject)
-								if ui.isA(built, "GuiObject") then
-									runtime.decorate(built, { Attributes = { [ATTRIBUTE] = node.id } })
-									nodes[node.id] = built
-								end
-							end,
-						})
-					end)
+					local rendered, content = pcall(renderer.render, value, use)
 					if not rendered then
 						if not started then
 							error(content, 0)
@@ -660,21 +570,16 @@ return function(ui: UI.UI)
 				table.clear(perNode)
 				if #ids > 1 then
 					for _, id in ids do
-						perNode[#perNode + 1] = outline(
-							`DesignSelected_{id}`,
-							1,
-							false,
-							function(read: Compose.Use): { string }
-								read(session.document)
-								return { id }
-							end
-						)
+						local function only(read: Compose.Use): { string }
+							read(session.document)
+							return { id }
+						end
+						perNode[#perNode + 1] = outline(`DesignSelected_{id}`, 1, false, only)
 					end
 				end
 			end)
-		end, runtime.reactor)
+		end)
 		started = true
-		local release = Compose.owner.own(ui.owner, root.dispose)
 		local function apply()
 			local scale = zoom:peek()
 			ui.set(camera, "Scale", scale)
@@ -714,35 +619,28 @@ return function(ui: UI.UI)
 		end
 		local panning: UI.Point? = nil
 		local function beginMarquee(point: UI.Point, input: Compose.Node)
-			local picked = pick(point)
+			local picked = deepestAt(point)
 			if picked == nil or picked == session.document:peek().root.id then
 				local additive = ui.modified(input, { "Shift", "Ctrl", "Meta" })
 				marquee =
 					{ from = point, to = point, base = if additive then table.clone(session.selection:peek()) else {} }
 			end
 		end
-		local surfaceInput: { UI.Connection } = {}
-		local mouseMove = enum("UserInputType", "MouseMovement")
-		local mouse1, mouse3 = enum("UserInputType", "MouseButton1"), enum("UserInputType", "MouseButton3")
-		local mouseWheel, touch = enum("UserInputType", "MouseWheel"), enum("UserInputType", "Touch")
+		local connections = Chrome.connections()
+		local mouse1, mouse3 = Chrome.mouse1, Chrome.mouse3
 		if ui.isA(parent, "GuiObject") then
-			surfaceInput[#surfaceInput + 1] = ui.connect(parent, "InputChanged", function(input: Compose.Node)
-				if ui.get(input, "UserInputType") == mouseWheel then
-					zoomTo(
-						zoom:peek() * (if ui.xyz(input, "Position").Z > 0 then 1.15 else 1 / 1.15),
-						Theme.point(input)
-					)
+			connections.on(parent, "InputChanged", function(input: Compose.Node)
+				if ui.get(input, "UserInputType") == Chrome.mouseWheel then
+					local step = if ui.xyz(input, "Position").Z > 0 then 1.15 else 1 / 1.15
+					zoomTo(zoom:peek() * step, Theme.point(input))
 				end
 			end)
-			surfaceInput[#surfaceInput + 1] = ui.connect(parent, "InputBegan", function(input: Compose.Node)
-				if options.readOnly then
+			connections.on(parent, "InputBegan", function(input: Compose.Node)
+				if shared.readOnly then
 					return
 				end
 				local kind = ui.get(input, "UserInputType")
-				if
-					kind == mouse3
-					or (kind == mouse1 and ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "Space")) == true)
-				then
+				if kind == mouse3 or (kind == mouse1 and ui.keyDown { "Space" }) then
 					panning = Theme.point(input)
 				elseif kind == mouse1 then
 					beginMarquee(Theme.point(input), input)
@@ -750,16 +648,16 @@ return function(ui: UI.UI)
 			end)
 		end
 		local function onPointerChanged(input: Compose.Node)
-			if ui.get(input, "UserInputType") ~= mouseMove then
+			if ui.get(input, "UserInputType") ~= Chrome.mouseMove then
 				return
 			end
 			local point = Theme.point(input)
 			if marquee then
-				updateMarquee(point)
+				updateMarquee(marquee, point)
 			elseif resizing then
-				updateResize(point)
+				updateResize(resizing, point)
 			elseif carrying then
-				carry(point)
+				carry(carrying, point)
 			elseif panning then
 				pan = Math.add(pan, Math.sub(point, panning))
 				panning = point
@@ -773,63 +671,60 @@ return function(ui: UI.UI)
 			end
 			if kind == mouse1 then
 				if marquee then
-					finishMarquee()
+					finishMarquee(marquee)
 				end
 				if resizing then
-					finishResize()
+					finishResize(resizing)
 				end
 				if carrying then
-					finishCarry()
+					finishCarry(carrying)
 				end
 			end
 		end
-		for _, source in { UserInputService, parent } do
-			if source == UserInputService or ui.isA(source, "GuiObject") then
-				surfaceInput[#surfaceInput + 1] = ui.connect(source, "InputChanged", onPointerChanged)
-				surfaceInput[#surfaceInput + 1] = ui.connect(source, "InputEnded", onPointerEnded)
+		for _, source in { ui.service "UserInputService", parent } do
+			if source ~= parent or ui.isA(source, "GuiObject") then
+				connections.on(source, "InputChanged", onPointerChanged)
+				connections.on(source, "InputEnded", onPointerEnded)
 			end
 		end
-		surfaceInput[#surfaceInput + 1] = ui.connect(overlay, "InputBegan", function(input: Compose.Node)
-			if options.readOnly then
+		connections.on(overlay, "InputBegan", function(input: Compose.Node)
+			local kind = ui.get(input, "UserInputType")
+			if shared.readOnly or (kind ~= mouse1 and kind ~= Chrome.touch) then
 				return
 			end
-			local kind = ui.get(input, "UserInputType")
-			if kind == mouse1 or kind == touch then
-				local point = Theme.point(input)
-				local grip = gripAt(point)
-				if grip then
-					startResize(grip.corner, point)
-				elseif ui.call(UserInputService, "IsKeyDown", enum("KeyCode", "Space")) ~= true then
-					local picked = pick(point)
-					if picked == nil or picked == session.document:peek().root.id then
-						beginMarquee(point, input)
-						return
-					end
-					local modified = ui.modified(input, { "Shift", "Ctrl", "Meta" })
-					if modified then
-						session.select(picked, "toggle")
-					else
-						if not table.find(session.selection:peek(), picked) then
-							session.select(picked)
-						end
-						local movable: { string } = {}
-						for _, id in session.selection:peek() do
-							if not blocked(session, id) then
-								movable[#movable + 1] = id
-							end
-						end
-						session.selectMany(movable)
-						carrying = { id = picked, start = point, active = false, drop = nil }
+			local point = Theme.point(input)
+			local grip = gripAt(point)
+			if grip then
+				startResize(grip.corner, point)
+				return
+			elseif ui.keyDown { "Space" } then
+				return
+			end
+			local picked = deepestAt(point)
+			if picked == nil or picked == session.document:peek().root.id then
+				beginMarquee(point, input)
+			elseif ui.modified(input, { "Shift", "Ctrl", "Meta" }) then
+				session.select(picked, "toggle")
+			else
+				if not table.find(session.selection:peek(), picked) then
+					session.select(picked)
+				end
+				local movable: { string } = {}
+				for _, id in session.selection:peek() do
+					if not blocked(session, id) then
+						movable[#movable + 1] = id
 					end
 				end
+				session.selectMany(movable)
+				carrying = { id = picked, start = point, active = false, drop = nil }
 			end
 		end)
-		surfaceInput[#surfaceInput + 1] = ui.connect(overlay, "InputChanged", function(input: Compose.Node)
-			if ui.get(input, "UserInputType") == mouseMove then
-				session.hovered:set(pick(Theme.point(input)))
+		connections.on(overlay, "InputChanged", function(input: Compose.Node)
+			if ui.get(input, "UserInputType") == Chrome.mouseMove then
+				session.hovered:set(deepestAt(Theme.point(input)))
 			end
 		end)
-		surfaceInput[#surfaceInput + 1] = ui.connect(overlay, "MouseLeave", function()
+		connections.on(overlay, "MouseLeave", function()
 			session.hovered:set(nil)
 		end)
 		return {
@@ -840,23 +735,13 @@ return function(ui: UI.UI)
 			fit = fit,
 			zoomTo = zoomTo,
 			pan = function(offset: UI.Point)
-				assert(
-					offset.X == offset.X
-						and offset.Y == offset.Y
-						and math.abs(offset.X) < math.huge
-						and math.abs(offset.Y) < math.huge,
-					"Pan requires finite pixel offsets"
-				)
+				Chrome.finitePair(offset.X, offset.Y, "Pan requires finite pixel offsets")
 				pan = Math.add(pan, offset)
 				apply()
 			end,
-			play = function(sequence: string)
-				assert(players[sequence], "Unknown Design sequence").play()
-			end,
+			play = renderer.play,
 			dispose = function()
-				for _, connection in surfaceInput do
-					connection:Disconnect()
-				end
+				connections.clear()
 				if stopDesign then
 					stopDesign()
 				end

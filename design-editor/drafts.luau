@@ -10,7 +10,8 @@ export type Render = (string, Devices.Profile, Compose.Node) -> () -> ()
 
 return function(ui: UI.UI, parent: Compose.Node, device: Devices.Profile, draft: Draft, render: Render, close: () -> ())
 	assert(#draft.variants == 2 or #draft.variants == 3, "Compare two or three Design drafts")
-	local Theme = require "./theme"(ui)
+	local Chrome = require "./chrome"(ui)
+	local Theme = Chrome.theme
 	local set, udim2 = Theme.set, ui.values.udim2
 	local root = Theme.frame("DesignDrafts", Theme.color.canvas)
 	Theme.place(root, parent, udim2(1, 0, 1, -140))
@@ -25,7 +26,7 @@ return function(ui: UI.UI, parent: Compose.Node, device: Devices.Profile, draft:
 	Theme.place(body, root, udim2(1, 0, 1, -40), udim2(0, 0, 0, 40))
 	Theme.list(body, ui.values.enum("FillDirection", "Horizontal"), 12)
 	local releases: { () -> () } = {}
-	local connections: { UI.Connection } = {}
+	local connections = Chrome.connections()
 	local disposed, busy = false, false
 	local function choose(index: number)
 		assert(not disposed and not busy, "Drafts are unavailable")
@@ -48,7 +49,7 @@ return function(ui: UI.UI, parent: Compose.Node, device: Devices.Profile, draft:
 			end
 		end)
 	end
-	connections[#connections + 1] = ui.connect(discard, "Activated", function()
+	connections.on(discard, "Activated", function()
 		if not busy then
 			close()
 		end
@@ -64,9 +65,7 @@ return function(ui: UI.UI, parent: Compose.Node, device: Devices.Profile, draft:
 				pcall(onDiscard)
 			end)
 		end
-		for _, connection in connections do
-			connection:Disconnect()
-		end
+		connections.clear()
 		for _, release in releases do
 			release()
 		end
@@ -95,7 +94,7 @@ return function(ui: UI.UI, parent: Compose.Node, device: Devices.Profile, draft:
 				Position = udim2(0, 8, 1, -36),
 				Parent = card,
 			})
-			connections[#connections + 1] = ui.connect(pick, "Activated", function()
+			connections.on(pick, "Activated", function()
 				if not busy then
 					choose(index)
 				end

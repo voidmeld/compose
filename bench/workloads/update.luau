@@ -1,27 +1,38 @@
 --!strict
 
-local PlainSupport = require "./plain-support"
-local Types = require "./types"
+local Compose = require "../../src/core"
+local Helpers = require "../helpers"
 
-local Core = require "../../src/core"
-local Environment = require "../cost-model"
-type ComposeContext = Types.ComposeContext
-type PlainContext = Types.PlainContext
-type LeafState = { text: Core.Value<string>, dispose: () -> (), next: number, runtime: Core.Runtime }
-type LeafPlain = { made: { Environment.Instance }, live: Environment.Instance, next: number }
-type FanoutState = { tint: Core.Value<string>, dispose: () -> (), next: number, runtime: Core.Runtime }
-type RowsPlain = { made: { Environment.Instance }, rows: { Environment.Instance }, next: number }
-type CellsState = { cells: { Core.Value<string> }, dispose: () -> (), next: number, runtime: Core.Runtime }
-type RepeatState = { value: Core.Value<number>, dispose: () -> (), base: number, runtime: Core.Runtime }
-type RepeatPlain = { made: { Environment.Instance }, label: Environment.Instance, base: number }
-type Workload = Types.Workload
+type ComposeContext = Helpers.ComposeContext
+type Context = Helpers.Context
+type State = Helpers.WorkloadState
 
 local LEAF_TREE = 500
 local FANOUT = 300
 local SOURCES = 300
 local REPEATS = 500
 
-local updateLeaf: Workload = {
+local function plainRows(context: Context, count: number, initial: string, nextText: (tick: number) -> string): State
+	local frame, made = Helpers.buildList(context, count, function(): string
+		return initial
+	end)
+	local rows = context.env.children(frame)
+	local tick = 0
+	return {
+		run = function()
+			tick += 1
+			local text = nextText(tick)
+			for _, row in rows do
+				row.Text = text
+			end
+		end,
+		release = function()
+			Helpers.destroyList(made)
+		end,
+	}
+end
+
+local updateLeaf: Helpers.Workload = {
 	id = "update-leaf",
 	title = "Single leaf property update",
 	what = ("Changes the text of one label in a tree of %d. The interesting number is how many property "):format(
@@ -30,60 +41,45 @@ local updateLeaf: Workload = {
 	samples = 30,
 	iterations = 50,
 	warmup = 5,
+	keys = { "Text" },
 	cases = {
-		compose = Types.compose {
-			prepare = function(context: ComposeContext): LeafState
-				local Host = context.extras.runtime.constructors
-				local text = context.library.cell "value 0"
-				local dispose = context.extras.runtime.mount(function()
-					local createChildren: (number, Core.Node?) -> { Core.Node } = table.create
-					local children: { Core.Node } = createChildren(LEAF_TREE)
-					for index = 1, LEAF_TREE do
-						if index == 1 then
-							children[index] = Host.TextLabel { Text = text }
-						else
-							children[index] = Host.TextLabel { Text = "static " .. tostring(index) }
-						end
-					end
-					return Host.Frame(children)
-				end, context.container)
-				return { text = text, dispose = dispose, next = 0, runtime = context.extras.runtime }
-			end,
-			run = function(state: LeafState, _context: ComposeContext)
-				state.next += 1
-				state.text:set("value " .. tostring(state.next))
-				state.runtime:settle()
-			end,
-			snapshot = function(_state: LeafState, context: ComposeContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: LeafState, _context: ComposeContext)
-				state.dispose()
-			end,
-		},
-		plain = Types.plain {
-			prepare = function(context: PlainContext): LeafPlain
-				local frame, made = PlainSupport.buildList(context, LEAF_TREE, function(index: number): string
-					return if index == 1 then "value 0" else "static " .. tostring(index)
-				end)
-				return { made = made, live = context.env.children(frame)[1], next = 0 }
-			end,
-			run = function(state: LeafPlain, _context: PlainContext)
-				state.next += 1
-				state.live.Text = "value " .. tostring(state.next)
-			end,
-			snapshot = function(_state: LeafPlain, context: PlainContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: LeafPlain, _context: PlainContext)
-				PlainSupport.destroyAll(state.made)
-			end,
-		},
+		compose = Helpers.compose(function(context: ComposeContext): State
+			local runtime = context.runtime
+			local text = Compose.cell "value 0"
+			local tick = 0
+			return {
+				release = Helpers.mountList(context, LEAF_TREE, function(index: number): Compose.Node
+					return runtime.constructors.TextLabel {
+						Text = if index == 1 then text else "static " .. tostring(index),
+					}
+				end),
+				run = function()
+					tick += 1
+					text:set("value " .. tostring(tick))
+					runtime:settle()
+				end,
+			}
+		end),
+		plain = function(context: Context): State
+			local frame, made = Helpers.buildList(context, LEAF_TREE, function(index: number): string
+				return if index == 1 then "value 0" else "static " .. tostring(index)
+			end)
+			local live = context.env.children(frame)[1]
+			local tick = 0
+			return {
+				run = function()
+					tick += 1
+					live.Text = "value " .. tostring(tick)
+				end,
+				release = function()
+					Helpers.destroyList(made)
+				end,
+			}
+		end,
 	},
-	unsupported = {},
 }
 
-local updateFanout: Workload = {
+local updateFanout: Helpers.Workload = {
 	id = "update-fanout",
 	title = "One source driving a large fan-out",
 	what = ("One value feeds a property on %d nodes at once. Measures how a framework dispatches to many "):format(
@@ -92,59 +88,32 @@ local updateFanout: Workload = {
 	samples = 25,
 	iterations = 20,
 	warmup = 5,
+	keys = { "Text" },
 	cases = {
-		compose = Types.compose {
-			prepare = function(context: ComposeContext): FanoutState
-				local Host = context.extras.runtime.constructors
-				local tint = context.library.cell "tint 0"
-				local dispose = context.extras.runtime.mount(function()
-					local createChildren: (number, Core.Node?) -> { Core.Node } = table.create
-					local children: { Core.Node } = createChildren(FANOUT)
-					for index = 1, FANOUT do
-						children[index] = Host.TextLabel { Text = tint }
-					end
-					return Host.Frame(children)
-				end, context.container)
-				return { tint = tint, dispose = dispose, next = 0, runtime = context.extras.runtime }
-			end,
-			run = function(state: FanoutState, _context: ComposeContext)
-				state.next += 1
-				state.tint:set("tint " .. tostring(state.next))
-				state.runtime:settle()
-			end,
-			snapshot = function(_state: FanoutState, context: ComposeContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: FanoutState, _context: ComposeContext)
-				state.dispose()
-			end,
-		},
-		plain = Types.plain {
-			prepare = function(context: PlainContext): RowsPlain
-				local frame, made = PlainSupport.buildList(context, FANOUT, function(): string
-					return "tint 0"
-				end)
-				return { made = made, rows = context.env.children(frame), next = 0 }
-			end,
-			run = function(state: RowsPlain, _context: PlainContext)
-				state.next += 1
-				local text = "tint " .. tostring(state.next)
-				for _, row in state.rows do
-					row.Text = text
-				end
-			end,
-			snapshot = function(_state: RowsPlain, context: PlainContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: RowsPlain, _context: PlainContext)
-				PlainSupport.destroyAll(state.made)
-			end,
-		},
+		compose = Helpers.compose(function(context: ComposeContext): State
+			local runtime = context.runtime
+			local tint = Compose.cell "tint 0"
+			local tick = 0
+			return {
+				release = Helpers.mountList(context, FANOUT, function(): Compose.Node
+					return runtime.constructors.TextLabel { Text = tint }
+				end),
+				run = function()
+					tick += 1
+					tint:set("tint " .. tostring(tick))
+					runtime:settle()
+				end,
+			}
+		end),
+		plain = function(context: Context): State
+			return plainRows(context, FANOUT, "tint 0", function(tick: number): string
+				return "tint " .. tostring(tick)
+			end)
+		end,
 	},
-	unsupported = {},
 }
 
-local updateBatched: Workload = {
+local updateBatched: Helpers.Workload = {
 	id = "update-batched",
 	title = "Many independent updates in one batch",
 	what = ("%d independent sources, each driving its own node, all updated before anything is allowed to "):format(
@@ -153,66 +122,35 @@ local updateBatched: Workload = {
 	samples = 25,
 	iterations = 20,
 	warmup = 5,
+	keys = { "Text" },
 	cases = {
-		compose = Types.compose {
-			prepare = function(context: ComposeContext): CellsState
-				local Host = context.extras.runtime.constructors
-				local createSetters: (number, Core.Value<string>?) -> { Core.Value<string> } = table.create
-				local setters: { Core.Value<string> } = createSetters(SOURCES)
-				local dispose = context.extras.runtime.mount(function()
-					local createChildren: (number, Core.Node?) -> { Core.Node } = table.create
-					local children: { Core.Node } = createChildren(SOURCES)
-					for index = 1, SOURCES do
-						local value = context.library.cell "0"
-						setters[index] = value
-						children[index] = Host.TextLabel { Text = value }
-					end
-					return Host.Frame(children)
-				end, context.container)
-				return { cells = setters, dispose = dispose, next = 0, runtime = context.extras.runtime }
-			end,
-			run = function(state: CellsState, _context: ComposeContext)
-				state.next += 1
-				local next = tostring(state.next)
-				state.runtime:batch(function()
-					for _, cell in state.cells do
-						cell:set(next)
-					end
-				end)
-			end,
-			snapshot = function(_state: CellsState, context: ComposeContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: CellsState, _context: ComposeContext)
-				state.dispose()
-			end,
-		},
-		plain = Types.plain {
-			prepare = function(context: PlainContext): RowsPlain
-				local frame, made = PlainSupport.buildList(context, SOURCES, function(): string
-					return "0"
-				end)
-				return { made = made, rows = context.env.children(frame), next = 0 }
-			end,
-			run = function(state: RowsPlain, _context: PlainContext)
-				state.next += 1
-				local text = tostring(state.next)
-				for _, row in state.rows do
-					row.Text = text
-				end
-			end,
-			snapshot = function(_state: RowsPlain, context: PlainContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: RowsPlain, _context: PlainContext)
-				PlainSupport.destroyAll(state.made)
-			end,
-		},
+		compose = Helpers.compose(function(context: ComposeContext): State
+			local runtime = context.runtime
+			local cells = table.create<<Helpers.Cell<string>>>(SOURCES)
+			local tick = 0
+			return {
+				release = Helpers.mountList(context, SOURCES, function(index: number): Compose.Node
+					cells[index] = Compose.cell "0"
+					return runtime.constructors.TextLabel { Text = cells[index] }
+				end),
+				run = function()
+					tick += 1
+					local text = tostring(tick)
+					runtime:batch(function()
+						for _, cell in cells do
+							cell:set(text)
+						end
+					end)
+				end,
+			}
+		end),
+		plain = function(context: Context): State
+			return plainRows(context, SOURCES, "0", tostring)
+		end,
 	},
-	unsupported = {},
 }
 
-local updateRepeated: Workload = {
+local updateRepeated: Helpers.Workload = {
 	id = "update-repeated",
 	title = "Repeated writes to one source",
 	what = ("Writes one source %d times inside a single batch. Only the last value should ever reach the "):format(
@@ -221,66 +159,51 @@ local updateRepeated: Workload = {
 	samples = 25,
 	iterations = 10,
 	warmup = 5,
+	keys = { "Text" },
 	cases = {
-		compose = Types.compose {
-			prepare = function(context: ComposeContext): RepeatState
-				local Host = context.extras.runtime.constructors
-				local value = context.library.cell(0)
-				local dispose = context.extras.runtime.mount(function()
-					return Host.Frame {
-						Host.TextLabel {
-							Text = function(use: Core.Use)
-								return tostring(use(value))
-							end,
-						},
+		compose = Helpers.compose(function(context: ComposeContext): State
+			local runtime = context.runtime
+			local value = Compose.cell(0)
+			local base = 0
+			return {
+				release = Helpers.mountList(context, 1, function(): Compose.Node
+					return runtime.constructors.TextLabel {
+						Text = function(use)
+							return tostring(use(value))
+						end,
 					}
-				end, context.container)
-				return { value = value, dispose = dispose, base = 0, runtime = context.extras.runtime }
-			end,
-			run = function(state: RepeatState, _context: ComposeContext)
-				state.runtime:batch(function()
+				end),
+				run = function()
+					runtime:batch(function()
+						for step = 1, REPEATS do
+							value:set(base + step)
+						end
+					end)
+					base += REPEATS
+				end,
+			}
+		end),
+		plain = function(context: Context): State
+			local frame, made = Helpers.buildList(context, 1, function(): string
+				return "0"
+			end)
+			local label = context.env.children(frame)[1]
+			local base = 0
+			return {
+				run = function()
+					local final = base
 					for step = 1, REPEATS do
-						state.value:set(state.base + step)
+						final = base + step
 					end
-				end)
-				state.base += REPEATS
-			end,
-			snapshot = function(_state: RepeatState, context: ComposeContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: RepeatState, _context: ComposeContext)
-				state.dispose()
-			end,
-		},
-		plain = Types.plain {
-			prepare = function(context: PlainContext): RepeatPlain
-				local frame, made = PlainSupport.buildList(context, 1, function(): string
-					return "0"
-				end)
-				return { made = made, label = context.env.children(frame)[1], base = 0 }
-			end,
-			run = function(state: RepeatPlain, _context: PlainContext)
-				local final = state.base
-				for step = 1, REPEATS do
-					final = state.base + step
-				end
-				state.label.Text = tostring(final)
-				state.base += REPEATS
-			end,
-			snapshot = function(_state: RepeatPlain, context: PlainContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: RepeatPlain, _context: PlainContext)
-				PlainSupport.destroyAll(state.made)
-			end,
-		},
+					label.Text = tostring(final)
+					base += REPEATS
+				end,
+				release = function()
+					Helpers.destroyList(made)
+				end,
+			}
+		end,
 	},
-	unsupported = {},
 }
 
-return {
-	updateLeaf,
-	updateFanout,
-	updateBatched,
-	updateRepeated,
-}
+return { updateLeaf, updateFanout, updateBatched, updateRepeated }

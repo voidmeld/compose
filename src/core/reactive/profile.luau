@@ -1,9 +1,6 @@
 --!strict
 local Weak = require "../weak"
 
-local createNodes: (number, NodeData?) -> { NodeData } = table.create
-local createDrains: (number, DrainData?) -> { DrainData } = table.create
-
 local Types = require "./types"
 local Nodes = require "./node"
 local stats = require("./evaluation").stats
@@ -186,17 +183,12 @@ local function schedule(watch: unknown, coalesced: boolean)
 end
 
 local function enterRun(watch: unknown)
-	local held = state
-	if held == nil or held.broken then
-		return
-	end
-	guarded(function()
+	guarded(function(held)
 		local row = rowFor(watch, "watch")
-		if row == nil then
-			return
+		if row ~= nil then
+			row.runs += 1
+			held.running = row
 		end
-		row.runs += 1
-		held.running = row
 	end)
 end
 
@@ -343,95 +335,83 @@ local function weight(row: NodeRow): number
 	return row.writes + row.recomputations + row.runs + row.hostWrites
 end
 
+local function wakeTargets(row: NodeRow): { number }
+	local targets: { number } = {}
+	for id in row.wakes do
+		table.insert(targets, id)
+	end
+	table.sort(targets)
+	return targets
+end
+
+local function amount(count: number, noun: string): string
+	return ("%d %s%s"):format(count, noun, if count == 1 then "" else "s")
+end
+
+local function workOf(row: NodeRow): string
+	local parts: { string } = {}
+	local function part(count: number, text: string)
+		if count > 0 then
+			table.insert(parts, text)
+		end
+	end
+	local published = row.recomputations - row.recomputationsSuppressed
+	part(row.writes, amount(row.writes, "write"))
+	part(row.writesSuppressed, ("%d suppressed"):format(row.writesSuppressed))
+	part(row.recomputations, ("%s (%d published)"):format(amount(row.recomputations, "recompute"), published))
+	part(row.runs, amount(row.runs, "run"))
+	part(row.schedulesCoalesced, ("%d coalesced"):format(row.schedulesCoalesced))
+	part(row.hostWrites, amount(row.hostWrites, "host write"))
+	part(row.peakFanOut, ("fan-out %d"):format(row.peakFanOut))
+	return if #parts == 0 then "no recorded work" else table.concat(parts, ", ")
+end
+
 local function format(report: Report, limit: number?): string
+	if not report.active then
+		return "compose profile: not running\n"
+	end
 	local out: { string } = {}
 	local function line(text: string)
 		table.insert(out, text)
 	end
-
-	if not report.active then
-		return "compose profile: not running\n"
-	end
+	local totals = report.totals
 
 	line(("compose profile: %.3f s, %d node(s) tracked"):format(report.seconds, #report.nodes))
 	if report.droppedRecords > 0 then
 		line(("  capture dropped %d time(s) at the node cap; counts are incomplete"):format(report.droppedRecords))
 	end
-	if (report.totals.broken or 0) > 0 then
+	if (totals.broken or 0) > 0 then
 		line "  the recorder failed part-way and stopped; counts below are incomplete"
 	end
 	line ""
 	line(
 		("  writes %d (%d suppressed) | recomputations %d (%d published) | watch runs %d | host writes %d"):format(
-			report.totals.writes,
-			report.totals.writesSuppressed,
-			report.totals.recomputations,
-			report.totals.recomputations - report.totals.recomputationsSuppressed,
-			report.totals.runs,
-			report.totals.hostWrites
+			totals.writes,
+			totals.writesSuppressed,
+			totals.recomputations,
+			totals.recomputations - totals.recomputationsSuppressed,
+			totals.runs,
+			totals.hostWrites
 		)
 	)
-	line(("  schedules %d (%d coalesced)"):format(report.totals.schedules, report.totals.schedulesCoalesced))
+	line(("  schedules %d (%d coalesced)"):format(totals.schedules, totals.schedulesCoalesced))
 	line ""
 
 	local ranked = table.clone(report.nodes)
 	table.sort(ranked, function(left: NodeRow, right: NodeRow): boolean
 		local a, b = weight(left), weight(right)
-		if a == b then
-			return left.id < right.id
-		end
-		return a > b
+		return if a == b then left.id < right.id else a > b
 	end)
-
 	local byId: { [number]: NodeRow } = {}
 	for _, row in report.nodes do
 		byId[row.id] = row
 	end
 
 	line "hottest:"
-	local shown = limit or 12
-	for index = 1, math.min(shown, #ranked) do
+	for index = 1, math.min(limit or 12, #ranked) do
 		local row = ranked[index]
-		local parts: { string } = {}
-		if row.writes > 0 then
-			table.insert(parts, ("%d write%s"):format(row.writes, if row.writes == 1 then "" else "s"))
-		end
-		if row.writesSuppressed > 0 then
-			table.insert(parts, ("%d suppressed"):format(row.writesSuppressed))
-		end
-		if row.recomputations > 0 then
-			table.insert(
-				parts,
-				("%d recompute%s (%d published)"):format(
-					row.recomputations,
-					if row.recomputations == 1 then "" else "s",
-					row.recomputations - row.recomputationsSuppressed
-				)
-			)
-		end
-		if row.runs > 0 then
-			table.insert(parts, ("%d run%s"):format(row.runs, if row.runs == 1 then "" else "s"))
-		end
-		if row.schedulesCoalesced > 0 then
-			table.insert(parts, ("%d coalesced"):format(row.schedulesCoalesced))
-		end
-		if row.hostWrites > 0 then
-			table.insert(parts, ("%d host write%s"):format(row.hostWrites, if row.hostWrites == 1 then "" else "s"))
-		end
-		if row.peakFanOut > 0 then
-			table.insert(parts, ("fan-out %d"):format(row.peakFanOut))
-		end
-		if #parts == 0 then
-			table.insert(parts, "no recorded work")
-		end
-		line(("  %-34s %s"):format(nameOf(row), table.concat(parts, ", ")))
-
-		local targets: { number } = {}
-		for id in row.wakes do
-			table.insert(targets, id)
-		end
-		table.sort(targets)
-		for _, id in targets do
+		line(("  %-34s %s"):format(nameOf(row), workOf(row)))
+		for _, id in wakeTargets(row) do
 			local target = byId[id]
 			if target ~= nil then
 				line(("      -> %-30s x%d"):format(nameOf(target), row.wakes[id]))
@@ -448,14 +428,8 @@ local function format(report: Report, limit: number?): string
 		line(("longest drains (of %d recorded):"):format(#report.drains))
 		for index = 1, math.min(5, #sorted) do
 			local row = sorted[index]
-			line(
-				("  %8.3f ms  %d run%s  %s"):format(
-					row.seconds * 1000,
-					row.runs,
-					if row.runs == 1 then "" else "s",
-					row.cause or "cause not recorded"
-				)
-			)
+			local cause = row.cause or "cause not recorded"
+			line(("  %8.3f ms  %s  %s"):format(row.seconds * 1000, amount(row.runs, "run"), cause))
 		end
 	end
 
@@ -463,15 +437,10 @@ local function format(report: Report, limit: number?): string
 end
 
 local function data(report: Report): Data
-	local nodes: { NodeData } = createNodes(#report.nodes)
+	local nodes: { NodeData } = {}
 	for index, row in report.nodes do
 		local wakes: { WakeData } = {}
-		local targets: { number } = {}
-		for id in row.wakes do
-			table.insert(targets, id)
-		end
-		table.sort(targets)
-		for _, id in targets do
+		for _, id in wakeTargets(row) do
 			table.insert(wakes, { to = id, count = row.wakes[id] })
 		end
 		nodes[index] = {
@@ -491,7 +460,7 @@ local function data(report: Report): Data
 			wakes = wakes,
 		}
 	end
-	local drains: { DrainData } = createDrains(#report.drains)
+	local drains: { DrainData } = {}
 	for index, row in report.drains do
 		drains[index] = { runs = row.runs, seconds = row.seconds, cause = row.cause }
 	end

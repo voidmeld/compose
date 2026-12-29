@@ -6,15 +6,13 @@ local Compose = require "../src/core"
 local Benchmark = require "@verify/src/benchmark"
 local Lute = require "@verify/src/lute"
 local measureRetained = require "./retained"
-local Environment = require "./cost-model"
 local Entities = require "./entities"
+local Environment = require "./cost-model"
 local Frameworks = require "./harness/frameworks"
+local Helpers = require "./helpers"
 local Parity = require "./parity"
 local Scenarios = require "./scenarios"
-local Types = require "./scenarios/types"
 local Workloads = require "./workloads"
-local Projections = require "./workloads/projections"
-local WorkloadTypes = require "./workloads/types"
 
 export type Suite = "workloads" | "screens" | "entities" | "all"
 
@@ -30,17 +28,13 @@ export type Filter = {
 	filter: string?,
 	scale: string?,
 	paired: boolean?,
-	offset: number?,
 }
 
-local pairedRun = false
+type Framework = Frameworks.Framework
 
-type Counters = Environment.Counters
-type ScenarioState = Types.State?
-
-type Sample<S = ScenarioState> = {
-	environment: Environment.Environment,
-	context: Types.Context,
+type Sample<S> = {
+	env: Environment.Environment,
+	context: Helpers.Context,
 	state: S,
 	baselineInstances: number,
 	baselineConnections: number,
@@ -51,15 +45,7 @@ local MICROSECONDS = 1e6
 local LARGE = "large"
 
 local clock = os.clock
-
-local function composeFramework(): Frameworks.Framework
-	for _, framework in Frameworks.available() do
-		if framework.name == "compose" then
-			return framework
-		end
-	end
-	error "the Compose benchmark adapter is missing"
-end
+local pairedRun = false
 
 local function identity(): string
 	local cpus = system.cpus()
@@ -97,31 +83,33 @@ local function rotated<T>(values: { T }, by: number): { T }
 	return out
 end
 
-local function makeContext(framework: Frameworks.Framework): (Environment.Environment, Types.Context)
-	local opened = Frameworks.open(framework)
-	local environment = opened.environment
-	local loaded = opened.loaded
-	return environment,
-		{
-			env = environment,
-			library = loaded.library,
-			extras = loaded.extras,
-			container = environment.container(),
-		}
+local function openSample<S>(framework: Framework, prepare: (Helpers.Context) -> S): Sample<S>
+	local context = Frameworks.open(framework)
+	local env = context.env
+	local baselineInstances, baselineConnections = env.liveInstances(), env.liveConnections()
+	return {
+		env = env,
+		context = context,
+		state = prepare(context),
+		baselineInstances = baselineInstances,
+		baselineConnections = baselineConnections,
+		liveAfterBuild = 0,
+	}
 end
 
-local function environmentCounts(counters: Environment.Counters): { [string]: number }
-	return {
-		instancesCreated = counters.instancesCreated,
-		instancesDestroyed = counters.instancesDestroyed,
-		propertyWrites = counters.propertyWrites,
-		propertyReads = counters.propertyReads,
-		parentChanges = counters.parentChanges,
-		connectionsMade = counters.connectionsMade,
-		connectionsBroken = counters.connectionsBroken,
-		eventsFired = counters.eventsFired,
-		tasksDeferred = counters.tasksDeferred,
-	}
+local function sampleTable<S>(): { [unknown]: Sample<S> }
+	local samples: { [unknown]: Sample<S> } = {}
+	setmetatable(samples, { __mode = "kv" })
+	return samples
+end
+
+local function recordEnvironment<S>(sampler: Benchmark.Sampler, sample: Sample<S>, counters: Environment.Counters)
+	for name, value in counters do
+		sampler.series("counter." .. name, { value })
+	end
+	sampler.series("leakedInstances", { sample.env.liveInstances() - sample.baselineInstances })
+	sampler.series("leakedConnections", { sample.env.liveConnections() - sample.baselineConnections })
+	sampler.series("diagnostics", { #sample.env.diagnostics() })
 end
 
 local function reactiveCounts(counters: Compose.WorkCounters): { [string]: number }
@@ -139,31 +127,9 @@ local function reactiveCounts(counters: Compose.WorkCounters): { [string]: numbe
 	}
 end
 
-local function recordEnvironment(
-	sampler: Benchmark.Sampler,
-	sample: {
-		environment: Environment.Environment,
-		baselineInstances: number,
-		baselineConnections: number,
-	},
-	counters: Counters
-)
-	for name, value in environmentCounts(counters) do
-		sampler.series("counter." .. name, { value })
-	end
-	sampler.series("leakedInstances", { sample.environment.liveInstances() - sample.baselineInstances })
-	sampler.series("leakedConnections", { sample.environment.liveConnections() - sample.baselineConnections })
-	sampler.series("diagnostics", { #sample.environment.diagnostics() })
-end
-
-local function workloadMember(
-	workload: Workloads.Workload,
-	framework: Frameworks.Framework,
-	observed: string
-): Benchmark.Spec
-	local case = workload.cases[framework.name]
-	local samples: { [unknown]: Sample<WorkloadTypes.State> } = {}
-	setmetatable(samples, { __mode = "kv" })
+local function workloadMember(workload: Helpers.Workload, framework: Framework, observed: string): Benchmark.Spec
+	local prepare = workload.cases[framework.name]
+	local samples = sampleTable<<Helpers.WorkloadState>>()
 	return {
 		name = ("%s/%s"):format(workload.id, framework.name),
 		unit = "microseconds",
@@ -173,44 +139,37 @@ local function workloadMember(
 		samples = workload.samples,
 		percentiles = { 75, 90 },
 		environment = { observed = observed },
-		beforeSample = function(): Sample<WorkloadTypes.State>
-			local environment, context = makeContext(framework)
-			local baselineInstances = environment.liveInstances()
-			local baselineConnections = environment.liveConnections()
-			local sample: Sample<WorkloadTypes.State> = {
-				environment = environment,
-				context = context,
-				state = case.prepare(context),
-				baselineInstances = baselineInstances,
-				baselineConnections = baselineConnections,
-				liveAfterBuild = 0,
-			}
-			environment.drain()
-			environment.resetCounters()
+		beforeSample = function(): unknown
+			local sample = openSample(framework, prepare)
+			sample.env.drain()
+			sample.env.resetCounters()
 			samples[sample] = sample
 			return sample
 		end,
-		workload = function(state: unknown)
-			local sample = samples[state]
+		workload = function(key: unknown)
+			local run = samples[key].state.run
 			for _ = 1, workload.iterations do
-				case.run(sample.state, sample.context)
+				run()
 			end
 		end,
-		finalize = function(state: unknown)
-			samples[state].environment.drain()
+		finalize = function(key: unknown)
+			samples[key].env.drain()
 		end,
-		afterSample = function(state: unknown, sampler: Benchmark.Sampler)
-			local sample = samples[state]
-			local counters = sample.environment.counters()
-			case.release(sample.state, sample.context)
-			sample.environment.drain()
+		afterSample = function(key: unknown, sampler: Benchmark.Sampler)
+			local sample = samples[key]
+			local counters = sample.env.counters()
+			local release = sample.state.release
+			if release then
+				release()
+			end
+			sample.env.drain()
 			recordEnvironment(sampler, sample, counters)
 		end,
 	}
 end
 
-local function workloadEntry(workload: Workloads.Workload, position: number, observed: string): Entry
-	local order = rotated(Frameworks.available(), position - 1)
+local function workloadEntry(workload: Helpers.Workload, position: number, observed: string): Entry
+	local order = rotated(Frameworks.all, position - 1)
 	local members: { Benchmark.Spec } = {}
 	for _, framework in order do
 		if workload.cases[framework.name] ~= nil then
@@ -224,24 +183,26 @@ local function workloadEntry(workload: Workloads.Workload, position: number, obs
 		end,
 		collection = { name = workload.id, yardstick = yardstick(pairedRun), benchmarks = members, clock = clock },
 		memory = function(plantedBytes: number?, released: boolean?): Lute.MemoryResult
-			local framework = composeFramework()
-			local case = assert(workload.cases.compose)
-			local environment, context = makeContext(framework)
+			local prepare = assert(workload.cases.compose)
+			local context = Frameworks.open(Frameworks.compose)
+			local drain = context.env.drain
 			return measureRetained({
-				setup = function()
-					local state = case.prepare(context)
-					environment.drain()
-					return { environment = environment, context = context, state = state }
+				setup = function(): Helpers.WorkloadState
+					local state = prepare(context)
+					drain()
+					return state
 				end,
-				run = function(sample)
+				run = function(state: Helpers.WorkloadState)
 					for _ = 1, workload.iterations do
-						case.run(sample.state, sample.context)
+						state.run()
 					end
-					sample.environment.drain()
+					drain()
 				end,
-				teardown = function(sample)
-					case.release(sample.state, sample.context)
-					sample.environment.drain()
+				teardown = function(state: Helpers.WorkloadState)
+					if state.release then
+						state.release()
+					end
+					drain()
 				end,
 				warmup = workload.warmup,
 				iterations = 1,
@@ -251,18 +212,28 @@ local function workloadEntry(workload: Workloads.Workload, position: number, obs
 	}
 end
 
-type WorkCounters = typeof(Compose)
+local function unbuilt(_context: Helpers.Context): Helpers.ScenarioState?
+	return nil
+end
+
+local function timedRounds(count: number, run: (number) -> ()): { number }
+	local durations = table.create<<number>>(count)
+	for index = 1, count do
+		local at = clock()
+		run(index)
+		durations[index] = (clock() - at) * MICROSECONDS
+	end
+	return durations
+end
 
 local function scenarioMember(
-	scenario: Types.Scenario,
-	scale: Types.Scale,
-	framework: Frameworks.Framework,
+	scenario: Helpers.Scenario,
+	scale: Helpers.Scale,
+	framework: Framework,
 	observed: string
 ): Benchmark.Spec
-	local case = scenario.cases[framework.name]
-	local samples: { [unknown]: Sample } = {}
-	setmetatable(samples, { __mode = "kv" })
-	local label = ("%s.%s/%s"):format(scenario.id, scale.name, framework.name)
+	local build = scenario.cases[framework.name]
+	local samples = sampleTable<<Helpers.ScenarioState?>>()
 	local steadyBudget: Benchmark.Budget? = if scale.name == LARGE
 		then { p50 = scenario.steadyBudgetSeconds * scenario.steadyFrames * MICROSECONDS }
 		else nil
@@ -270,59 +241,42 @@ local function scenarioMember(
 	local phases: { Benchmark.Phase } = {
 		{
 			name = "cold",
-			run = function(state: unknown)
-				local sample = samples[state]
-				sample.state = case.build(sample.context, scale)
-				sample.environment.drain()
-				sample.liveAfterBuild = sample.environment.liveInstances()
+			run = function(key: unknown)
+				local sample = samples[key]
+				sample.state = build(sample.context, scale)
+				sample.env.drain()
+				sample.liveAfterBuild = sample.env.liveInstances()
 			end,
 		},
 		{
 			name = "steady",
-			run = function(state: unknown, sampler: Benchmark.Sampler)
-				local sample = samples[state]
-				local createFrames: (number, number?) -> { number } = table.create
-				local frames: { number } = createFrames(scenario.steadyFrames)
-				for tick = 1, scenario.steadyFrames do
-					local at = clock()
-					case.steady(assert(sample.state), sample.context, tick)
-					frames[tick] = (clock() - at) * MICROSECONDS
-				end
-				sampler.series("frame", frames)
+			run = function(key: unknown, sampler: Benchmark.Sampler)
+				sampler.series("frame", timedRounds(scenario.steadyFrames, assert(samples[key].state).steady))
 			end,
 			budget = steadyBudget,
 		},
 		{
 			name = "burst",
-			run = function(state: unknown, sampler: Benchmark.Sampler)
-				local sample = samples[state]
-				local createRounds: (number, number?) -> { number } = table.create
-				local rounds: { number } = createRounds(scenario.burstRounds)
-				for round = 1, scenario.burstRounds do
-					local at = clock()
-					case.burst(assert(sample.state), sample.context, round)
-					rounds[round] = (clock() - at) * MICROSECONDS
-				end
-				sampler.series("round", rounds)
+			run = function(key: unknown, sampler: Benchmark.Sampler)
+				sampler.series("round", timedRounds(scenario.burstRounds, assert(samples[key].state).burst))
 			end,
 		},
 		{
 			name = "settle",
-			run = function(state: unknown)
-				samples[state].environment.drain()
+			run = function(key: unknown)
+				samples[key].env.drain()
 			end,
 		},
 		{
 			name = "teardown",
-			run = function(state: unknown)
-				local sample = samples[state]
-				case.teardown(assert(sample.state), sample.context)
+			run = function(key: unknown)
+				assert(samples[key].state).teardown()
 			end,
 		},
 	}
 
 	return {
-		name = label,
+		name = ("%s.%s/%s"):format(scenario.id, scale.name, framework.name),
 		unit = "microseconds",
 		clock = clock,
 		warmup = scenario.warmup,
@@ -331,44 +285,29 @@ local function scenarioMember(
 		percentiles = { 75, 90 },
 		tags = { scenario.lane },
 		environment = { observed = observed },
-		beforeSample = function(): Sample
-			local environment, context = makeContext(framework)
-			local sample: Sample = {
-				environment = environment,
-				context = context,
-				state = nil,
-				baselineInstances = environment.liveInstances(),
-				baselineConnections = environment.liveConnections(),
-				liveAfterBuild = 0,
-			}
+		beforeSample = function(): unknown
+			local sample = openSample(framework, unbuilt)
 			samples[sample] = sample
 			return sample
 		end,
 		phases = phases,
-		afterSample = function(state: unknown, sampler: Benchmark.Sampler)
-			local sample = samples[state]
-			sample.environment.drain()
-			recordEnvironment(sampler, sample, sample.environment.counters())
+		afterSample = function(key: unknown, sampler: Benchmark.Sampler)
+			local sample = samples[key]
+			sample.env.drain()
+			recordEnvironment(sampler, sample, sample.env.counters())
 			sampler.series("liveInstancesAfterBuild", { sample.liveAfterBuild })
 		end,
 	}
 end
 
 local function countsMember(
-	scenario: Types.Scenario,
-	scale: Types.Scale,
-	framework: Frameworks.Framework,
+	scenario: Helpers.Scenario,
+	scale: Helpers.Scale,
+	framework: Framework,
 	observed: string
 ): Benchmark.Spec
-	local case = scenario.cases[framework.name]
-	local samples: { [unknown]: Sample } = {}
-	setmetatable(samples, { __mode = "kv" })
-	local function reactive(_sample: Sample): WorkCounters?
-		if framework.workCounters then
-			return Compose
-		end
-		return nil
-	end
+	local build = scenario.cases[framework.name]
+	local samples = sampleTable<<Helpers.ScenarioState?>>()
 	return {
 		name = ("%s.%s/%s/counts"):format(scenario.id, scale.name, framework.name),
 		unit = "microseconds",
@@ -376,67 +315,52 @@ local function countsMember(
 		warmup = 0,
 		samples = 1,
 		environment = { observed = observed },
-		beforeSample = function(): Sample
-			local environment, context = makeContext(framework)
-			local sample: Sample = {
-				environment = environment,
-				context = context,
-				state = nil,
-				baselineInstances = environment.liveInstances(),
-				baselineConnections = environment.liveConnections(),
-				liveAfterBuild = 0,
-			}
-			local counters = reactive(sample)
-			if counters ~= nil then
-				counters.setWorkCounters(true)
-				counters.resetWorkCounters()
-			end
+		beforeSample = function(): unknown
+			local sample = openSample(framework, unbuilt)
+			Compose.setWorkCounters(true)
+			Compose.resetWorkCounters()
 			samples[sample] = sample
 			return sample
 		end,
-		workload = function(state: unknown, sampler: Benchmark.Sampler)
-			local sample = samples[state]
-			local built = case.build(sample.context, scale)
+		workload = function(key: unknown, sampler: Benchmark.Sampler)
+			local sample = samples[key]
+			local state = build(sample.context, scale)
 			for tick = 1, scenario.steadyFrames do
-				case.steady(built, sample.context, tick)
+				state.steady(tick)
 			end
 			for round = 1, scenario.burstRounds do
-				case.burst(built, sample.context, round)
+				state.burst(round)
 			end
-			sample.environment.drain()
-			if case.probe ~= nil then
-				for name, value in case.probe(built, sample.context) do
+			sample.env.drain()
+			if state.probe then
+				for name, value in state.probe() do
 					sampler.series("probe." .. name, { value })
 				end
 			end
-			case.teardown(built, sample.context)
-			sample.environment.drain()
+			state.teardown()
+			sample.env.drain()
 		end,
-		afterSample = function(state: unknown, sampler: Benchmark.Sampler)
-			local sample = samples[state]
-			recordEnvironment(sampler, sample, sample.environment.counters())
-			local counters = reactive(sample)
-			if counters ~= nil then
-				for name, value in reactiveCounts(counters.readWorkCounters()) do
-					sampler.series("reactive." .. name, { value })
-				end
-				counters.setWorkCounters(false)
+		afterSample = function(key: unknown, sampler: Benchmark.Sampler)
+			local sample = samples[key]
+			recordEnvironment(sampler, sample, sample.env.counters())
+			for name, value in reactiveCounts(Compose.readWorkCounters()) do
+				sampler.series("reactive." .. name, { value })
 			end
+			Compose.setWorkCounters(false)
 		end,
 	}
 end
 
-local function scenarioEntry(scenario: Types.Scenario, scale: Types.Scale, position: number, observed: string): Entry
-	local order = rotated(Frameworks.available(), position - 1)
+local function scenarioEntry(
+	scenario: Helpers.Scenario,
+	scale: Helpers.Scale,
+	position: number,
+	observed: string
+): Entry
+	local order = rotated(Frameworks.all, position - 1)
 	local members: { Benchmark.Spec } = {}
 	for _, framework in order do
-		local case = scenario.cases[framework.name]
-		local samples: { [unknown]: Sample } = {}
-		setmetatable(samples, { __mode = "kv" })
-		if case == nil then
-			continue
-		end
-		if framework.workCounters or case.probe ~= nil then
+		if framework.workCounters then
 			table.insert(members, countsMember(scenario, scale, framework, observed))
 		end
 		table.insert(members, scenarioMember(scenario, scale, framework, observed))
@@ -449,33 +373,27 @@ local function scenarioEntry(scenario: Types.Scenario, scale: Types.Scale, posit
 		end,
 		collection = { name = id, yardstick = yardstick(pairedRun), benchmarks = members, clock = clock },
 		memory = function(plantedBytes: number?, released: boolean?): Lute.MemoryResult
-			local framework = composeFramework()
-			local case = assert(scenario.cases.compose)
-			local environment, context = makeContext(framework)
+			local build = assert(scenario.cases.compose)
+			local context = Frameworks.open(Frameworks.compose)
+			local drain = context.env.drain
 			return measureRetained({
-				setup = function(): { environment: Environment.Environment, context: Types.Context, state: Types.State }
-					local state = case.build(context, scale)
-					environment.drain()
-					return { environment = environment, context = context, state = state }
+				setup = function(): Helpers.ScenarioState
+					local state = build(context, scale)
+					drain()
+					return state
 				end,
-				run = function(
-					sample: { environment: Environment.Environment, context: Types.Context, state: Types.State }
-				)
+				run = function(state: Helpers.ScenarioState)
 					for tick = 1, scenario.steadyFrames do
-						case.steady(sample.state, sample.context, tick)
+						state.steady(tick)
 					end
 					for round = 1, scenario.burstRounds do
-						case.burst(sample.state, sample.context, round)
+						state.burst(round)
 					end
-					sample.environment.drain()
+					drain()
 				end,
-				teardown = function(sample: {
-					environment: Environment.Environment,
-					context: Types.Context,
-					state: Types.State,
-				})
-					case.teardown(sample.state, sample.context)
-					sample.environment.drain()
+				teardown = function(state: Helpers.ScenarioState)
+					state.teardown()
+					drain()
 				end,
 				iterations = 1,
 				rehearsals = 1,
@@ -504,37 +422,32 @@ local function entries(settings: Filter): { Entry }
 	pairedRun = settings.paired == true
 	local observed = identity()
 	local found: { Entry } = {}
-	if settings.suite == "workloads" or settings.suite == "all" then
-		local position = settings.offset or 0
-		local workloads = table.clone(Workloads.all)
-		for _, workload in Projections do
-			table.insert(workloads, workload)
-		end
-		for _, workload in workloads do
+	local all = settings.suite == "all"
+	local position = 0
+	if all or settings.suite == "workloads" then
+		for _, workload in Workloads do
 			if selected(workload.id, settings.filter) then
 				position += 1
 				table.insert(found, workloadEntry(workload, position, observed))
 			end
 		end
 	end
-	local pools: { { Types.Scenario } } = {}
-	if settings.suite == "screens" or settings.suite == "all" then
-		table.insert(pools, Scenarios.all)
+	local scenarios: { Helpers.Scenario } = {}
+	if all or settings.suite == "screens" then
+		table.move(Scenarios, 1, #Scenarios, 1, scenarios)
 	end
-	if settings.suite == "entities" or settings.suite == "all" then
-		table.insert(pools, Entities.all)
+	if all or settings.suite == "entities" then
+		table.move(Entities, 1, #Entities, #scenarios + 1, scenarios)
 	end
-	local position = 0
-	for _, pool in pools do
-		for _, scenario in pool do
-			if not selected(scenario.id, settings.filter) then
-				continue
-			end
-			for _, scale in scenario.scales do
-				if settings.scale == nil or scale.name == settings.scale then
-					position += 1
-					table.insert(found, scenarioEntry(scenario, scale, position, observed))
-				end
+	position = 0
+	for _, scenario in scenarios do
+		if not selected(scenario.id, settings.filter) then
+			continue
+		end
+		for _, scale in scenario.scales do
+			if settings.scale == nil or scale.name == settings.scale then
+				position += 1
+				table.insert(found, scenarioEntry(scenario, scale, position, observed))
 			end
 		end
 	end

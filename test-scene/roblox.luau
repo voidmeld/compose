@@ -3,6 +3,7 @@
 local Compose = require "../src/core"
 local ComposeRoblox = require "../src/roblox"
 local Dynamic = require "../src/core/dynamic"
+local Failures = require "./failures"
 
 export type Operation =
 	"createNode"
@@ -163,22 +164,14 @@ local function create<I, E>(
 	source: Engine
 ): Emulator<I, E>
 	local engine = complete(source)
-	local failures: { [string]: number } = {}
+	local failures = Failures.create "RobloxEmulator"
+	local checkFailure = failures.check
 	local log: { LogEntry } = {}
 
 	local function classNameOf(node: Compose.Node): string
 		local name = Dynamic.read(node, "ClassName")
 		assert(type(name) == "string")
 		return name
-	end
-
-	local function checkFailure(operation: Operation)
-		local remaining = failures[operation]
-		if remaining == nil or remaining <= 0 then
-			return
-		end
-		failures[operation] = remaining - 1
-		error(("RobloxEmulator: injected failure in %s"):format(operation), 0)
 	end
 
 	local function record(
@@ -215,9 +208,7 @@ local function create<I, E>(
 			record("setProperty", node, key, value)
 		end,
 		setAttribute = function(node: Compose.Node, name: string, value: unknown): (boolean, string?)
-			local injected = failures.setAttribute
-			if injected ~= nil and injected > 0 then
-				failures.setAttribute = injected - 1
+			if failures.refuses "setAttribute" then
 				return false, "RobloxEmulator: injected refusal in setAttribute"
 			end
 			local write = adapterRender.setAttribute
@@ -314,12 +305,8 @@ local function create<I, E>(
 			table.clear(log)
 		end,
 
-		failNext = function(operation: Operation, times: number?)
-			failures[operation] = (failures[operation] or 0) + (if times ~= nil then times else 1)
-		end,
-		clearFailures = function()
-			table.clear(failures)
-		end,
+		failNext = failures.next,
+		clearFailures = failures.clear,
 	}
 end
 

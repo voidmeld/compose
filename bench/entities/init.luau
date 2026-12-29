@@ -1,12 +1,12 @@
 --!strict
 
 local Churn = require "@self/churn"
+local Helpers = require "@self/../helpers"
 local Integrated = require "@self/integrated"
 local Relevance = require "@self/relevance"
-local Types = require "@self/../scenarios/types"
 
-local all: { Types.Scenario } = {
-	Integrated.integrated,
+local all: { Helpers.Scenario } = {
+	Integrated,
 	Relevance.sweep,
 	Relevance.saturated,
 	Churn.churnLight,
@@ -14,6 +14,4 @@ local all: { Types.Scenario } = {
 	Churn.churnHeavy,
 }
 
-return {
-	all = all,
-}
+return all

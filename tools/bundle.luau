@@ -2,6 +2,41 @@
 
 local fs = require "@std/fs"
 local process = require "@lute/process"
+local Lex = require "../authoring/checks/lex"
+
+local CALLED_REQUIRE = 'require%s*%(%s*"([^"]+)"%s*%)'
+local BARE_REQUIRE = 'require%s*"([^"]+)"'
+local TOKENS = "[\"'%[%-]"
+
+local HEADER = [=[--!strict
+--[[
+	%s -- generated bundle. Do not edit.
+
+	Built from %s by tools/bundle.luau. Every module is inlined
+	below in dependency order, behind a registry that memoises each one exactly as
+	a module tree would. There is no build step and no dependency: this file is a
+	ModuleScript body.
+
+	%d modules.
+]]
+
+local __compose_modules: { [string]: () -> unknown } = {}
+local __compose_loaded: { [string]: { value: unknown } } = {}
+
+local function __compose_require(name: string): unknown
+	local already = __compose_loaded[name]
+	if already ~= nil then
+		return already.value
+	end
+	local factory = __compose_modules[name]
+	if factory == nil then
+		error(("bundle: no module named %%q"):format(name), 0)
+	end
+	local value = factory()
+	__compose_loaded[name] = { value = value }
+	return value
+end
+]=]
 
 type Options = {
 	entries: { string },
@@ -15,14 +50,12 @@ local function parse(): Options
 	local args = process.args
 	local index = 2
 	while index <= #args do
-		local flag = args[index]
+		local flag, value = args[index], args[index + 1]
 		if flag == "--strip-comments" then
 			options.strip = true
 			index += 1
 			continue
-		end
-		local value = args[index + 1]
-		if flag == "--entry" then
+		elseif flag == "--entry" then
 			table.insert(options.entries, value)
 		elseif flag == "--name" then
 			options.name = value
@@ -39,31 +72,12 @@ local function parse(): Options
 	return options
 end
 
-local function lines(text: string): { string }
-	local out: { string } = {}
-	local position = 1
-	while true do
-		local newline = string.find(text, "\n", position, true)
-		if newline == nil then
-			table.insert(out, string.sub(text, position))
-			break
-		end
-		table.insert(out, string.sub(text, position, newline - 1))
-		position = newline + 1
-	end
-	return out
-end
-
 local function normalise(path: string): string
 	local parts: { string } = {}
 	for piece in string.gmatch(path, "[^/]+") do
-		if piece == "." then
-			continue
-		elseif piece == ".." then
-			if #parts > 0 then
-				parts[#parts] = nil
-			end
-		else
+		if piece == ".." then
+			table.remove(parts)
+		elseif piece ~= "." then
 			table.insert(parts, piece)
 		end
 	end
@@ -71,8 +85,7 @@ local function normalise(path: string): string
 end
 
 local function directoryOf(path: string): string
-	local parent = string.match(path, "^(.*)/[^/]+$")
-	return if parent ~= nil then parent else ""
+	return string.match(path, "^(.*)/[^/]+$") or ""
 end
 
 local function resolve(modulePath: string): string?
@@ -84,49 +97,27 @@ local function resolve(modulePath: string): string?
 	return nil
 end
 
+local function targetOf(modulePath: string, request: string): string?
+	if string.sub(request, 1, 6) == "@self/" then
+		return normalise(modulePath .. "/" .. string.sub(request, 7))
+	elseif string.sub(request, 1, 1) == "." then
+		return normalise(directoryOf(modulePath) .. "/" .. request)
+	end
+	return nil
+end
+
 local function requiresIn(source: string): { string }
+	local code = string.gsub(source, "%-%-%[%[.-%]%]", "")
+	code = string.gsub(code, "%-%-%[%[.*$", "")
+	code = string.gsub(code, "%-%-[^\n]*", "")
 	local found: { string } = {}
-	local inLongComment = false
-
-	for _, sourceLine in lines(source) do
-		local text = sourceLine
-
-		if inLongComment then
-			local close = string.find(text, "]]", 1, true)
-			if close == nil then
-				continue
+	for _, text in string.split(code, "\n") do
+		for _, pattern in { CALLED_REQUIRE, BARE_REQUIRE } do
+			for request in string.gmatch(text, pattern) do
+				table.insert(found, request)
 			end
-			inLongComment = false
-			text = string.sub(text, close + 2)
-		end
-
-		while true do
-			local open = string.find(text, "--[[", 1, true)
-			if open == nil then
-				break
-			end
-			local close = string.find(text, "]]", open + 4, true)
-			if close == nil then
-				inLongComment = true
-				text = string.sub(text, 1, open - 1)
-				break
-			end
-			text = string.sub(text, 1, open - 1) .. string.sub(text, close + 2)
-		end
-
-		local dashes = string.find(text, "--", 1, true)
-		if dashes ~= nil then
-			text = string.sub(text, 1, dashes - 1)
-		end
-
-		for request in string.gmatch(text, 'require%s*%(%s*"([^"]+)"%s*%)') do
-			table.insert(found, request)
-		end
-		for request in string.gmatch(text, 'require%s*"([^"]+)"') do
-			table.insert(found, request)
 		end
 	end
-
 	return found
 end
 
@@ -144,16 +135,9 @@ local function collect(modulePath: string, order: { string }, seen: { [string]: 
 		error(("bundle: no module at %q"):format(modulePath), 0)
 	end
 	local source = fs.readFileToString(file)
-
-	local base = directoryOf(modulePath)
-
 	for _, request in requiresIn(source) do
-		local target: string
-		if string.sub(request, 1, 6) == "@self/" then
-			target = normalise(modulePath .. "/" .. string.sub(request, 7))
-		elseif string.sub(request, 1, 1) == "." then
-			target = normalise(base .. "/" .. request)
-		else
+		local target = targetOf(modulePath, request)
+		if target == nil then
 			error(
 				("bundle: %s requires %q, which is neither relative nor @self. A bundled package "):format(
 					modulePath,
@@ -171,25 +155,11 @@ local function collect(modulePath: string, order: { string }, seen: { [string]: 
 end
 
 local function rewrite(modulePath: string, source: string, known: { [string]: string }): string
-	local base = directoryOf(modulePath)
-
-	source = (
-		string.gsub(source, 'require%s*"([^"]+)"', function(request: string): string
-			return ('require("%s")'):format(request)
-		end)
-	)
-
+	local called = string.gsub(source, BARE_REQUIRE, 'require("%1")')
 	return (
-		string.gsub(source, 'require%s*%(%s*"([^"]+)"%s*%)', function(request: string): string
-			local target: string
-			if string.sub(request, 1, 6) == "@self/" then
-				target = normalise(modulePath .. "/" .. string.sub(request, 7))
-			elseif string.sub(request, 1, 1) == "." then
-				target = normalise(base .. "/" .. request)
-			else
-				return ('require("%s")'):format(request)
-			end
-			if known[target] == nil then
+		string.gsub(called, CALLED_REQUIRE, function(request: string): string
+			local target = targetOf(modulePath, request)
+			if target == nil or known[target] == nil then
 				return ('require("%s")'):format(request)
 			end
 			return ('__compose_require("%s")'):format(target)
@@ -197,53 +167,24 @@ local function rewrite(modulePath: string, source: string, known: { [string]: st
 	)
 end
 
+local function commentStart(text: string): (number?, boolean)
+	local index = string.find(text, TOKENS)
+	while index ~= nil do
+		local pair = string.sub(text, index, index + 1)
+		if pair == "--" or pair == "[[" then
+			return if pair == "--" then index else nil, pair == "[["
+		end
+		local quoted = string.find(text, "^[\"']", index) ~= nil
+		index = string.find(text, TOKENS, if quoted then Lex.skipQuoted(text, index) else index + 1)
+	end
+	return nil, false
+end
+
 local function stripComments(source: string): string
 	local kept: { string } = {}
 	local inLongComment = false
-
-	local function commentStart(text: string): number?
-		local quote: string? = nil
-		local index = 1
-		local length = #text
-
-		while index <= length do
-			local character = string.sub(text, index, index)
-
-			if quote ~= nil then
-				if character == "\\" then
-					index += 2
-					continue
-				end
-				if character == quote then
-					quote = nil
-				end
-				index += 1
-				continue
-			end
-
-			if character == '"' or character == "'" then
-				quote = character
-				index += 1
-				continue
-			end
-
-			if character == "[" and string.sub(text, index + 1, index + 1) == "[" then
-				return -1
-			end
-
-			if character == "-" and string.sub(text, index + 1, index + 1) == "-" then
-				return index
-			end
-
-			index += 1
-		end
-
-		return nil
-	end
-
-	for _, sourceLine in lines(source) do
+	for _, sourceLine in string.split(source, "\n") do
 		local text = sourceLine
-
 		if inLongComment then
 			local close = string.find(text, "]]", 1, true)
 			if close == nil then
@@ -253,119 +194,59 @@ local function stripComments(source: string): string
 			text = string.sub(text, close + 2)
 		end
 
-		if string.match(text, "^%s*%-%-!") ~= nil then
+		local at, longString = commentStart(text)
+		if longString or string.match(text, "^%s*%-%-!") ~= nil then
 			table.insert(kept, text)
 			continue
 		end
-
-		local at = commentStart(text)
-		if at == -1 then
-			table.insert(kept, text)
-			continue
-		end
-
 		if at ~= nil then
+			local close: number? = nil
 			if string.sub(text, at, at + 3) == "--[[" then
-				local close = string.find(text, "]]", at + 4, true)
-				if close == nil then
-					inLongComment = true
-					text = string.sub(text, 1, at - 1)
-				else
-					text = string.sub(text, 1, at - 1) .. string.sub(text, close + 2)
-				end
-			else
-				text = string.sub(text, 1, at - 1)
+				close = string.find(text, "]]", at + 4, true)
+				inLongComment = close == nil
 			end
+			text = string.sub(text, 1, at - 1) .. (if close ~= nil then string.sub(text, close + 2) else "")
 		end
-
 		if string.match(text, "^%s*$") == nil then
 			table.insert(kept, (string.gsub(text, "%s+$", "")))
 		end
 	end
-
 	return table.concat(kept, "\n")
 end
 
-local function main(): number
-	local options = parse()
+local options = parse()
+local order: { string } = {}
+local sources: { [string]: string } = {}
+for _, entry in options.entries do
+	collect(entry, order, sources, {})
+end
 
-	local order: { string } = {}
-	local sources: { [string]: string } = {}
+local out = { HEADER:format(options.name, table.concat(options.entries, ", "), #order) }
+for _, modulePath in order do
+	local body = rewrite(modulePath, sources[modulePath], sources)
+	if options.strip then
+		body = stripComments(body)
+	end
+	table.insert(out, ("-- ==== %s ===="):format(modulePath))
+	table.insert(out, ('__compose_modules["%s"] = function()'):format(modulePath))
+	table.insert(out, "\t" .. string.gsub(body, "\n", "\n\t"))
+	table.insert(out, "end\n")
+end
+
+if #options.entries == 1 then
+	table.insert(out, ('return __compose_require("%s")'):format(options.entries[1]))
+else
+	table.insert(out, "return {")
 	for _, entry in options.entries do
-		collect(entry, order, sources, {})
+		table.insert(out, ('\t["%s"] = __compose_require("%s"),'):format(entry, entry))
 	end
-
-	local out: { string } = {}
-	local function line(text: string?)
-		table.insert(out, if text ~= nil then text else "")
-	end
-
-	line "--!strict"
-	line "--[["
-	line(("\t%s -- generated bundle. Do not edit."):format(options.name))
-	line ""
-	line(("\tBuilt from %s by tools/bundle.luau. Every module is inlined"):format(table.concat(options.entries, ", ")))
-	line "\tbelow in dependency order, behind a registry that memoises each one exactly as"
-	line "\ta module tree would. There is no build step and no dependency: this file is a"
-	line "\tModuleScript body."
-	line ""
-	line(("\t%d modules."):format(#order))
-	line "]]"
-	line ""
-	line "local __compose_modules: { [string]: () -> unknown } = {}"
-	line "local __compose_loaded: { [string]: { value: unknown } } = {}"
-	line ""
-	line "local function __compose_require(name: string): unknown"
-	line "\tlocal already = __compose_loaded[name]"
-	line "\tif already ~= nil then"
-	line "\t\treturn already.value"
-	line "\tend"
-	line "\tlocal factory = __compose_modules[name]"
-	line "\tif factory == nil then"
-	line '\t\terror(("bundle: no module named %q"):format(name), 0)'
-	line "\tend"
-	line "\tlocal value = factory()"
-	line "\t__compose_loaded[name] = { value = value }"
-	line "\treturn value"
-	line "end"
-	line ""
-
-	for _, modulePath in order do
-		line(("-- ==== %s ===="):format(modulePath))
-		line(('__compose_modules["%s"] = function()'):format(modulePath))
-		local body = rewrite(modulePath, sources[modulePath], sources)
-		if options.strip then
-			body = stripComments(body)
-		end
-		for _, piece in lines(body) do
-			line("\t" .. piece)
-		end
-		line "end"
-		line ""
-	end
-
-	if #options.entries == 1 then
-		line(('return __compose_require("%s")'):format(options.entries[1]))
-	else
-		line "return {"
-		for _, entry in options.entries do
-			line(('\t["%s"] = __compose_require("%s"),'):format(entry, entry))
-		end
-		line "}"
-	end
-
-	local directory = directoryOf(options.out)
-	if directory ~= "" and not fs.exists(directory) then
-		process.run { "mkdir", "-p", directory }
-	end
-	fs.writeStringToFile(options.out, table.concat(out, "\n") .. "\n")
-
-	print(("bundle: %s -> %s (%d modules)"):format(table.concat(options.entries, " + "), options.out, #order))
-	return 0
+	table.insert(out, "}")
 end
 
-local code = main()
-if code ~= 0 then
-	process.exit(code)
+local directory = directoryOf(options.out)
+if directory ~= "" and not fs.exists(directory) then
+	process.run { "mkdir", "-p", directory }
 end
+fs.writeStringToFile(options.out, table.concat(out, "\n") .. "\n")
+print(("bundle: %s -> %s (%d modules)"):format(table.concat(options.entries, " + "), options.out, #order))
 return nil

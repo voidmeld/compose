@@ -5,6 +5,7 @@ local Header = require "./source-header"
 local Copies = require "./document-copy"
 local Document = require "./document"
 local Source = require "./source"
+local Tree = require "./tree"
 local Types = require "./types"
 
 type Node = Types.Node
@@ -54,133 +55,60 @@ type Index = {
 
 local function index(root: Node, alternative: Types.RootVariant?): Index
 	local found: Index = { paths = {}, nodes = {}, parents = {}, every = {}, siblings = {} }
-	local function visit(node: Node, path: string, main: boolean)
+	local visit: (node: Node, path: string, main: boolean) -> ()
+	local function enter(children: { Node }, path: string, parent: Node?)
+		local occurrences: { [string]: number } = {}
+		for _, child in children do
+			local childPath = below(path, child, occurrences)
+			found.siblings[childPath] = children
+			found.parents[childPath] = parent
+			visit(child, childPath, parent ~= nil)
+		end
+	end
+	function visit(node: Node, path: string, main: boolean)
 		found.paths[node.id] = path
 		found.every[path] = node
 		if main then
 			found.nodes[path] = node
 		end
-		local occurrences: { [string]: number } = {}
-		for _, child in node.children do
-			local childPath = below(path, child, occurrences)
-			found.siblings[childPath] = node.children
-			if main then
-				found.parents[childPath] = node
-			end
-			visit(child, childPath, main)
-		end
-		local variant = node.rowVariant
-		if variant then
-			for _, case in variant.cases do
-				local casePath = `{path}?{segment(case.value)}`
-				local seen: { [string]: number } = {}
-				for _, child in case.children do
-					local childPath = below(casePath, child, seen)
-					found.siblings[childPath] = case.children
-					visit(child, childPath, false)
-				end
+		enter(node.children, path, if main then node else nil)
+		if node.rowVariant then
+			for _, case in node.rowVariant.cases do
+				enter(case.children, `{path}?{segment(case.value)}`, nil)
 			end
 		end
 	end
 	visit(root, "/", true)
 	if alternative and alternative.children then
-		local seen: { [string]: number } = {}
-		for _, child in alternative.children do
-			local childPath = below("?", child, seen)
-			found.siblings[childPath] = alternative.children
-			visit(child, childPath, false)
-		end
+		enter(alternative.children, "?", nil)
 	end
 	return found
 end
 
-type Rewrite = (id: string) -> string
-
-local function rewriteLiteral(value: Literal, rewrite: Rewrite): Literal
-	if type(value) ~= "table" then
-		return value
-	end
-	local copied: Record = {}
-	for key, item in value do
-		copied[key] = if key == "$template" and type(item) == "string"
-			then rewrite(item)
-			else rewriteLiteral(item, rewrite)
-	end
-	return copied
-end
+type Rewrite = Tree.Identify
 
 local function rewriteValue(value: Value, rewrite: Rewrite): Value
 	local copied = Copies.value(value)
-	if copied.literal ~= nil then
-		copied.literal = rewriteLiteral(copied.literal, rewrite)
-	end
-	if copied.node ~= nil then
-		copied.node = rewrite(copied.node)
-	end
-	local candidates = copied.nodes
-	if candidates then
-		for at, candidate in candidates do
-			candidates[at] = rewrite(candidate)
-		end
-	end
+	Tree.rewriteValue(copied, rewrite)
 	return copied
 end
 
-local function rewriteProps(props: { [string]: Value }, rewrite: Rewrite): { [string]: Value }
-	local copied: { [string]: Value } = {}
-	for key, value in props do
-		copied[key] = rewriteValue(value, rewrite)
-	end
-	return copied
-end
-
-local rewriteNode: (node: Node, rewrite: Rewrite, identify: Rewrite?) -> Node
-
-local function rewriteChildren(children: { Node }, rewrite: Rewrite, identify: Rewrite?): { Node }
-	local copied: { Node } = {}
-	for at, child in children do
-		copied[at] = rewriteNode(child, rewrite, identify)
-	end
+local function rewriteNode(node: Node, rewrite: Rewrite, identify: Rewrite?): Node
+	local copied = Copies.node(node)
+	Tree.rewriteIds(copied, rewrite, identify)
 	return copied
 end
 
 local function rewriteRowVariant(variant: Types.RowVariant, rewrite: Rewrite, identify: Rewrite?): Types.RowVariant
-	local cases: { Types.VariantCase } = {}
-	for at, case in variant.cases do
-		cases[at] = {
-			value = case.value,
-			kind = case.kind,
-			props = rewriteProps(case.props, rewrite),
-			children = rewriteChildren(case.children, rewrite, identify),
-		}
-	end
-	return { item = variant.item, cases = cases }
-end
-
-rewriteNode = function(node: Node, rewrite: Rewrite, identify: Rewrite?): Node
-	local copied = Copies.node(node)
-	copied.id = if identify then identify(node.id) else node.id
-	copied.props = rewriteProps(node.props, rewrite)
-	copied.children = rewriteChildren(node.children, rewrite, identify)
-	local bind = copied.bind
-	if bind and bind.row then
-		bind.row = rewrite(bind.row)
-	end
-	if node.rowVariant then
-		copied.rowVariant = rewriteRowVariant(node.rowVariant, rewrite, identify)
-	end
+	local copied = Copies.rowVariant(variant)
+	Tree.rewriteCases(copied, rewrite, identify)
 	return copied
 end
 
 local function rewriteRootVariant(variant: Types.RootVariant, rewrite: Rewrite, identify: Rewrite?): Types.RootVariant
-	local children = variant.children
-	return {
-		input = variant.input,
-		value = variant.value,
-		kind = variant.kind,
-		props = rewriteProps(variant.props, rewrite),
-		children = if children then rewriteChildren(children, rewrite, identify) else nil,
-	}
+	local copied = Copies.rootVariant(variant)
+	Tree.rewriteContent(copied.props, copied.children or {}, rewrite, identify)
+	return copied
 end
 
 local function identity<T>(value: T): T
@@ -195,62 +123,30 @@ setmetatable(erasure, {
 local erase = erasure.value
 local checked = erase<<(data: Record) -> Variant>>(identity)
 local plain = erase<<(value: unknown) -> Literal?>>(identity)
-
-local function sameLiteral(a: Literal?, b: Literal?): boolean
-	if type(a) ~= "table" or type(b) ~= "table" then
-		return a == b
-	end
-	for key, value in a do
-		if not sameLiteral(value, b[key]) then
-			return false
-		end
-	end
-	for key in b do
-		if a[key] == nil then
-			return false
-		end
-	end
-	return true
-end
+local open = erase<<(value: unknown) -> { [string]: unknown }>>(identity)
 
 local function same(a: unknown, b: unknown): boolean
-	return sameLiteral(plain(a), plain(b))
+	return Tree.equalLiteral(plain(a), plain(b))
 end
 
 local function setFields(node: Node, fields: VariantFields, rewrite: Rewrite, identify: Rewrite?)
-	if fields.when ~= nil then
-		node.when = fields.when
-	end
-	if fields.whenIs ~= nil then
-		node.whenIs = table.clone(fields.whenIs)
-	end
-	if fields.tags ~= nil then
-		node.tags = table.clone(fields.tags)
+	local target, source = open(node), open(fields)
+	for _, field in NODE_KEYS do
+		if source[field] ~= nil then
+			target[field] = source[field]
+		end
 	end
 	local bind = fields.bind
+	node.whenIs = if fields.whenIs then table.clone(fields.whenIs) else node.whenIs
+	node.tags = if fields.tags then table.clone(fields.tags) else node.tags
 	if bind ~= nil then
 		node.bind = { from = bind.from, key = bind.key, row = if bind.row then rewrite(bind.row) else nil }
-	end
-	if fields.nameField ~= nil then
-		node.nameField = fields.nameField
-	end
-	if fields.nameInput ~= nil then
-		node.nameInput = fields.nameInput
-	end
-	if fields.hidden ~= nil then
-		node.hidden = fields.hidden
-	end
-	if fields.locked ~= nil then
-		node.locked = fields.locked
 	end
 	if fields.tagBinding ~= nil then
 		node.tagBinding = rewriteValue(fields.tagBinding, rewrite)
 	end
 	if fields.rowVariant ~= nil then
 		node.rowVariant = rewriteRowVariant(fields.rowVariant, rewrite, identify)
-	end
-	if fields.slot ~= nil then
-		node.slot = fields.slot
 	end
 end
 
@@ -340,11 +236,8 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 			node.props[key] = nil
 		end
 		for _, field in change.clear or {} do
-			local index = table.find(NODE_KEYS, field)
-			if index == nil then
-				error(`Unknown node field {field}`, 0)
-			end
-			node[NODE_KEYS[index]] = nil
+			assert(table.find(NODE_KEYS, field) ~= nil, `Unknown node field {field}`)
+			open(node)[field] = nil
 		end
 		local fields = change.node
 		if fields ~= nil then
@@ -358,22 +251,21 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 		end
 		if fields ~= nil or props ~= nil then
 			table.insert(pending, function(resolve: Rewrite)
-				if props ~= nil then
-					for key in props do
-						node.props[key] = rewriteValue(node.props[key], resolve)
-					end
+				for key in props or {} do
+					Tree.rewriteValue(node.props[key], resolve)
 				end
-				if fields ~= nil then
-					local bind, tagBinding, rowVariant = node.bind, node.tagBinding, node.rowVariant
-					if fields.bind ~= nil and bind ~= nil and bind.row ~= nil then
-						bind.row = resolve(bind.row)
-					end
-					if fields.tagBinding ~= nil and tagBinding ~= nil then
-						node.tagBinding = rewriteValue(tagBinding, resolve)
-					end
-					if fields.rowVariant ~= nil and rowVariant ~= nil then
-						node.rowVariant = rewriteRowVariant(rowVariant, resolve, nil)
-					end
+				if fields == nil then
+					return
+				end
+				local bind, tagBinding, rowVariant = node.bind, node.tagBinding, node.rowVariant
+				if fields.bind ~= nil and bind ~= nil and bind.row ~= nil then
+					bind.row = resolve(bind.row)
+				end
+				if fields.tagBinding ~= nil and tagBinding ~= nil then
+					Tree.rewriteValue(tagBinding, resolve)
+				end
+				if fields.rowVariant ~= nil and rowVariant ~= nil then
+					Tree.rewriteCases(rowVariant, resolve)
 				end
 			end)
 		end
@@ -402,9 +294,7 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 		end
 		table.insert(parent.children, at, node)
 		table.insert(pending, function(resolve: Rewrite)
-			local resolved = rewriteNode(node, resolve, nil)
-			node.props, node.children, node.bind, node.rowVariant =
-				resolved.props, resolved.children, resolved.bind, resolved.rowVariant
+			Tree.rewriteIds(node, resolve)
 		end)
 	end
 
@@ -435,22 +325,13 @@ local function apply(base: Types.Document, variant: Variant, library: Library): 
 	end
 	for _, field in variant.clear or {} do
 		assert(table.find(DOCUMENT_FIELDS, field) ~= nil, `A variant cannot clear {field}`)
-		if field == "state" then
-			result.state = nil
-		elseif field == "targets" then
-			result.targets = nil
-		elseif field == "sequences" then
-			result.sequences = nil
-		elseif field == "typeImports" then
-			result.typeImports = nil
-		else
-			result.rootVariant = nil
-		end
+		open(result)[field] = nil
 	end
 	if variant.rootVariant ~= nil then
-		result.rootVariant = rewriteRootVariant(variant.rootVariant, keep, fresh)
+		local alternative = rewriteRootVariant(variant.rootVariant, keep, fresh)
+		result.rootVariant = alternative
 		table.insert(pending, function(resolve: Rewrite)
-			result.rootVariant = rewriteRootVariant(assert(result.rootVariant), resolve, nil)
+			Tree.rewriteContent(alternative.props, alternative.children or {}, resolve)
 		end)
 	end
 
@@ -528,32 +409,29 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	local counterpart: { [string]: string } = {}
 	local matches: { { before: Node, after: Node } } = {}
 	local removed: { string } = {}
-	local inserted: { { into: string, after: string?, node: Node } } = {}
+	local inserted: { Types.VariantInsert } = {}
 	local touched: { [string]: true } = {}
 	local function match(before: Node, after: Node)
 		counterpart[from.paths[before.id]] = to.paths[after.id]
 		table.insert(matches, { before = before, after = after })
 		local paired = common(before.children, after.children)
-		local taken: { [number]: true } = {}
+		local unpaired: { [number]: number } = {}
 		for row, child in before.children do
 			local column = paired[row]
 			if column == nil then
 				table.insert(removed, from.paths[child.id])
 				touched[from.paths[child.id]] = true
 			else
-				taken[column] = true
+				unpaired[column] = row
 			end
-		end
-		local unpaired: { [number]: number } = {}
-		for row, column in paired do
-			unpaired[column] = row
 		end
 		local occurrences: { [string]: number } = {}
 		local previous: string? = nil
 		local previousRow: number? = nil
 		for column, child in after.children do
-			if not taken[column] then
-				table.insert(inserted, { into = from.paths[before.id], after = previous, node = child })
+			if unpaired[column] == nil then
+				local first = if previous == nil then true else nil
+				table.insert(inserted, { into = from.paths[before.id], after = previous, first = first, node = child })
 				touched[from.paths[before.id]] = true
 				if previousRow ~= nil then
 					touched[from.paths[before.children[previousRow].id]] = true
@@ -571,12 +449,15 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	end
 	match(base.root, edited.root)
 
+	local function split(path: string): (string?, string?)
+		return string.match(path, "^([^?]*)(%?.*)$")
+	end
 	local function fromBase(id: string): string
 		local path = from.paths[id]
 		if path == nil then
 			return id
 		end
-		local owner, suffix = string.match(path, "^([^?]*)(%?.*)$")
+		local owner, suffix = split(path)
 		if owner == "" then
 			return path
 		end
@@ -598,21 +479,14 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 		if path == nil then
 			return id
 		end
-		local owner, suffix = string.match(path, "^([^?]*)(%?.*)$")
-		if owner == nil then
-			local source = origin[path]
-			if source ~= nil then
+		local owner, suffix = split(path)
+		local source = if owner == "" then "" else origin[owner or path]
+		if source ~= nil then
+			local inside = source .. (suffix or "")
+			if from.every[inside] ~= nil then
+				touched[inside] = true
+			elseif source ~= "" then
 				touched[source] = true
-			end
-		elseif owner == "" then
-			if from.every[path] ~= nil then
-				touched[path] = true
-			end
-		else
-			local source = origin[owner]
-			if source ~= nil then
-				local inside = source .. assert(suffix)
-				touched[if from.every[inside] ~= nil then inside else source] = true
 			end
 		end
 		return path
@@ -622,16 +496,10 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 	local changes: { [string]: VariantChange } = {}
 	for _, pair in matches do
 		local before, after = pair.before, pair.after
-		local change: VariantChange = {}
-		local changed = false
-		if before.name ~= after.name then
-			change.name = after.name
-			changed = true
-		end
-		if before.kind ~= after.kind then
-			change.kind = after.kind
-			changed = true
-		end
+		local change: VariantChange = {
+			name = if before.name ~= after.name then after.name else nil,
+			kind = if before.kind ~= after.kind then after.kind else nil,
+		}
 		local props: { [string]: Value } = {}
 		local unset: { string } = {}
 		for key, value in after.props do
@@ -649,27 +517,25 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 		table.sort(unset)
 		if next(props) ~= nil then
 			change.props = props
-			changed = true
 		end
 		if #unset > 0 then
 			change.unset = unset
-			changed = true
 		end
 		local earlier = rewriteNode(before, fromBase, fromBase)
 		local later = rewriteNode(after, fromEdited, fromEdited)
 		local fields: VariantFields = {}
 		local cleared: { string } = {}
 		local replaced = false
-		local function differs(field: keyof<VariantFields>): boolean
+		for _, field in NODE_KEYS do
 			if same(earlier[field], later[field]) then
-				return false
+				continue
 			end
-			changed = true
 			if later[field] == nil then
 				table.insert(cleared, field)
-				return false
+				continue
 			end
 			replaced = true
+			open(fields)[field] = later[field]
 			local bind, tagBinding, rowVariant = after.bind, after.tagBinding, after.rowVariant
 			if field == "bind" and bind ~= nil and bind.row ~= nil then
 				noting(bind.row)
@@ -678,26 +544,14 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 			elseif field == "rowVariant" and rowVariant ~= nil then
 				rewriteRowVariant(rowVariant, noting, nil)
 			end
-			return true
 		end
-		fields.when = if differs "when" then later.when else nil
-		fields.whenIs = if differs "whenIs" then later.whenIs else nil
-		fields.tags = if differs "tags" then later.tags else nil
-		fields.bind = if differs "bind" then later.bind else nil
-		fields.nameField = if differs "nameField" then later.nameField else nil
-		fields.nameInput = if differs "nameInput" then later.nameInput else nil
-		fields.hidden = if differs "hidden" then later.hidden else nil
-		fields.locked = if differs "locked" then later.locked else nil
-		fields.tagBinding = if differs "tagBinding" then later.tagBinding else nil
-		fields.rowVariant = if differs "rowVariant" then later.rowVariant else nil
-		fields.slot = if differs "slot" then later.slot else nil
 		if replaced then
 			change.node = fields
 		end
 		if #cleared > 0 then
 			change.clear = cleared
 		end
-		if changed then
+		if next(open(change)) ~= nil then
 			touched[from.paths[before.id]] = true
 			changes[from.paths[before.id]] = change
 		end
@@ -709,16 +563,10 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 		variant.remove = removed
 	end
 	if #inserted > 0 then
-		local insertions: { Types.VariantInsert } = {}
-		for _, entry in inserted do
-			table.insert(insertions, {
-				into = entry.into,
-				after = entry.after,
-				first = if entry.after == nil then true else nil,
-				node = rewriteNode(entry.node, noting, fromEdited),
-			})
+		for _, insertion in inserted do
+			insertion.node = rewriteNode(insertion.node, noting, fromEdited)
 		end
-		variant.insert = insertions
+		variant.insert = inserted
 	end
 
 	if base.name ~= edited.name then
@@ -750,40 +598,33 @@ local function diff(base: Types.Document, edited: Types.Document): Variant
 		end
 	end
 	local cleared: { string } = {}
-	if not same(base.state, edited.state) then
+	local function replaces(field: string, before: unknown, after: unknown): boolean
+		if same(before, after) then
+			return false
+		elseif after == nil then
+			table.insert(cleared, field)
+		end
+		return after ~= nil
+	end
+	if replaces("state", base.state, edited.state) then
 		variant.state = Copies.state(edited.state)
-		if edited.state == nil then
-			table.insert(cleared, "state")
-		end
 	end
-	if not same(base.targets, edited.targets) then
+	if replaces("targets", base.targets, edited.targets) then
 		variant.targets = Copies.targets(edited.targets)
-		if edited.targets == nil then
-			table.insert(cleared, "targets")
-		end
 	end
-	if not same(base.sequences, edited.sequences) then
+	if replaces("sequences", base.sequences, edited.sequences) then
 		variant.sequences = Copies.sequences(edited.sequences)
-		if edited.sequences == nil then
-			table.insert(cleared, "sequences")
-		end
 	end
-	if not same(base.typeImports, edited.typeImports) then
-		variant.typeImports = if edited.typeImports then table.clone(edited.typeImports) else nil
-		if edited.typeImports == nil then
-			table.insert(cleared, "typeImports")
-		end
+	local typeImports = edited.typeImports
+	if replaces("typeImports", base.typeImports, typeImports) and typeImports then
+		variant.typeImports = table.clone(typeImports)
 	end
 	local earlier = if base.rootVariant then rewriteRootVariant(base.rootVariant, fromBase, fromBase) else nil
 	local later = if edited.rootVariant then rewriteRootVariant(edited.rootVariant, fromEdited, fromEdited) else nil
-	if not same(earlier, later) then
+	local replacement = edited.rootVariant
+	if replaces("rootVariant", earlier, later) and replacement then
 		variant.rootVariant = later
-		local replacement = edited.rootVariant
-		if replacement == nil then
-			table.insert(cleared, "rootVariant")
-		else
-			rewriteRootVariant(replacement, noting, nil)
-		end
+		rewriteRootVariant(replacement, noting, nil)
 	end
 	if #cleared > 0 then
 		variant.clear = cleared

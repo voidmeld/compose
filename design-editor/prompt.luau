@@ -43,29 +43,22 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	assert(visit(document.root), "Select a Design node first")
 	local props = assert(target).props
 	local tokens: { string } = {}
-	local function token(name: string)
-		if not table.find(tokens, name) then
+	local function token(name: Design.Literal?)
+		if type(name) == "string" and not table.find(tokens, name) then
 			tokens[#tokens + 1] = name
 		end
 	end
-	local function literal(value: Design.Literal)
-		if type(value) ~= "table" then
-			return
-		end
-		if type(value.token) == "string" then
+	local function literal(value: Design.Literal?)
+		if type(value) == "table" then
 			token(value.token)
-		end
-		for _, child in value do
-			literal(child)
+			for _, child in value do
+				literal(child)
+			end
 		end
 	end
 	for _, value in props do
-		if value.token then
-			token(value.token)
-		end
-		if value.literal ~= nil then
-			literal(value.literal)
-		end
+		token(value.token)
+		literal(value.literal)
 	end
 	table.sort(tokens)
 	local counted = string.gsub(string.gsub(string.lower(text), "%f[%a]two%f[%A]", "2"), "%f[%a]three%f[%A]", "3")
@@ -81,6 +74,14 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	}
 end
 
+export type Prompt = {
+	submit: (text: string, requestedCount: number?, theme: boolean?) -> (),
+	choose: (index: number) -> (),
+	discard: () -> (),
+	read: () -> { busy: boolean, drafts: boolean, status: string },
+	dispose: () -> (),
+}
+
 local function create(
 	ui: UI.UI,
 	session: Design.Session,
@@ -88,8 +89,9 @@ local function create(
 	parent: Compose.Node,
 	options: Options,
 	render: Drafts.Render
-)
-	local Theme = require "./theme"(ui)
+): Prompt
+	local Chrome = require "./chrome"(ui)
+	local Theme = Chrome.theme
 	local set = Theme.set
 	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
 	local panel = set(Theme.frame("DesignPrompt", Theme.color.panel), {
@@ -143,18 +145,17 @@ local function create(
 		Size = udim2(0, 96, 0, 32),
 		Parent = panel,
 	})
-	local connections: { UI.Connection } = {
-		ui.connect(variants, "Activated", function()
-			if not busy then
-				count = count % 3 + 1
-				ui.set(variants, "Text", if count == 1 then "1 variant" else `{count} variants`)
-			end
-		end),
-	}
+	local connections = Chrome.connections()
+	connections.on(variants, "Activated", function()
+		if not busy then
+			count = count % 3 + 1
+			ui.set(variants, "Text", if count == 1 then "1 variant" else `{count} variants`)
+		end
+	end)
 	if options.theme then
 		local scope = Theme.button("PromptScope", "Design")
 		Theme.place(scope, panel, udim2(0, 96, 0, 32), udim2(1, -256, 0, 100))
-		connections[#connections + 1] = ui.connect(scope, "Activated", function()
+		connections.on(scope, "Activated", function()
 			if not busy then
 				theming = not theming
 				ui.set(scope, "Text", if theming then "Theme" else "Design")
@@ -167,10 +168,7 @@ local function create(
 	local function submit(text: string, requestedCount: number?, theme: boolean?)
 		assert(not disposed and not busy, "Prompt is busy or closed")
 		assert(string.find(text, "%S") and #text <= 8000, "Enter a request of up to 8000 characters")
-		assert(
-			requestedCount == nil or requestedCount == 1 or requestedCount == 2 or requestedCount == 3,
-			"Choose one, two or three variants"
-		)
+		assert(requestedCount == nil or table.find({ 1, 2, 3 }, requestedCount), "Choose one, two or three variants")
 		local request = snapshot(session, canvas.current().device, options.designPath, text)
 		local themeRequest = if theme == nil then theming else theme
 		local sendRequest: (Request) -> Result = if themeRequest
@@ -207,7 +205,7 @@ local function create(
 			end
 		end)
 	end
-	connections[#connections + 1] = ui.connect(send, "Activated", function()
+	connections.on(send, "Activated", function()
 		if busy then
 			return
 		end
@@ -216,17 +214,13 @@ local function create(
 			ui.set(status, "Text", tostring(failure))
 		end
 	end)
-	local owner = Compose.createRootOwner(function()
+	local release = Chrome.watching(function()
 		Compose.watch(function(use: Compose.Use)
 			local node = Design.document.find(use(session.document).root, use(session.selected))
-			ui.set(
-				caption,
-				"Text",
-				if node then `Selected: {node.name} · {node.kind}` else "Select a node on the canvas"
-			)
+			local target = if node then `Selected: {node.name} · {node.kind}` else "Select a node on the canvas"
+			ui.set(caption, "Text", target)
 		end)
-	end, ui.runtime.reactor)
-	local release = Compose.owner.own(ui.owner, owner.dispose)
+	end)
 	return {
 		submit = submit,
 		choose = function(index: number)
@@ -239,9 +233,7 @@ local function create(
 		dispose = function()
 			disposed = true
 			clear()
-			for _, connection in connections do
-				connection:Disconnect()
-			end
+			connections.clear()
 			release()
 			ui.destroy(panel)
 		end,

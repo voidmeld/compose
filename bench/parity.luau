@@ -1,178 +1,127 @@
 --!strict
 
-local Environment = require "./cost-model"
 local Frameworks = require "./harness/frameworks"
-local Types = require "./scenarios/types"
-local Workloads = require "./workloads"
+local Helpers = require "./helpers"
+
+local function lines(text: string): { string }
+	local found: { string } = {}
+	for line in string.gmatch(text, "[^\n]*") do
+		table.insert(found, line)
+	end
+	return found
+end
 
 local function firstDifference(expected: string, actual: string): string
-	local expectedLines: { string } = {}
-	local actualLines: { string } = {}
-	for line in string.gmatch(expected, "[^\n]*") do
-		table.insert(expectedLines, line)
-	end
-	for line in string.gmatch(actual, "[^\n]*") do
-		table.insert(actualLines, line)
-	end
+	local expectedLines, actualLines = lines(expected), lines(actual)
 	for index = 1, math.max(#expectedLines, #actualLines) do
-		if expectedLines[index] ~= actualLines[index] then
-			return ("line %d: expected %s, produced %s"):format(
-				index,
-				tostring(expectedLines[index]),
-				tostring(actualLines[index])
-			)
+		local wanted, produced = expectedLines[index], actualLines[index]
+		if wanted ~= produced then
+			return ("line %d: expected %s, produced %s"):format(index, tostring(wanted), tostring(produced))
 		end
 	end
 	return "trees differ in length"
 end
 
-local function mismatch(order: { Frameworks.Framework }, snapshots: { [string]: string }): string?
-	local reference: string? = nil
-	local referenceName = ""
+local function compare<C>(
+	order: { Frameworks.Framework },
+	cases: { [string]: C },
+	unsupported: { [string]: string }?,
+	build: (Helpers.Context, C) -> string
+): string?
+	local snapshots: { { name: string, tree: string } } = {}
+	local problems: { string } = {}
 	for _, framework in order do
-		local snapshot = snapshots[framework.name]
-		if snapshot == nil then
+		local name = framework.name
+		local case = cases[name]
+		if case == nil then
+			if unsupported == nil or unsupported[name] == nil then
+				table.insert(
+					problems,
+					("%s has neither an implementation nor a recorded reason for not having one"):format(name)
+				)
+			end
 			continue
 		end
-		if reference == nil then
-			reference = snapshot
-			referenceName = framework.name
-		elseif snapshot ~= reference then
+		local stage = "could not load"
+		local ok, result: unknown = pcall(function(): string
+			local context = Frameworks.open(framework)
+			stage = "raised"
+			return build(context, case)
+		end)
+		if ok then
+			table.insert(snapshots, { name = name, tree = tostring(result) })
+		else
+			table.insert(problems, ("%s %s: %s"):format(name, stage, tostring(result)))
+		end
+	end
+	if #problems > 0 then
+		return table.concat(problems, "; ")
+	end
+	local reference = snapshots[1]
+	for _, snapshot in snapshots do
+		if snapshot.tree ~= reference.tree then
 			return ("%s differs from %s (%s)"):format(
-				framework.name,
-				referenceName,
-				firstDifference(reference, snapshot)
+				snapshot.name,
+				reference.name,
+				firstDifference(reference.tree, snapshot.tree)
 			)
 		end
 	end
 	return nil
 end
 
-local function workloadSnapshot(workload: Workloads.Workload, framework: Frameworks.Framework): (string?, string?)
-	local result: Frameworks.Opened? = nil
-	local loaded, problem: unknown = pcall(function()
-		result = Frameworks.open(framework)
-	end)
-	if not loaded then
-		return nil, ("could not load: %s"):format(tostring(problem))
-	end
-	local resolved = assert(result)
-	local environment = resolved.environment
-	local case = workload.cases[framework.name]
-	local observed: { string } = {}
-	local context: Workloads.Context = {
-		env = environment,
-		library = resolved.loaded.library,
-		extras = resolved.loaded.extras,
-		container = environment.container(),
-		observe = function(snapshot: string)
-			table.insert(observed, snapshot)
-		end,
-	}
-	local snapshot: string? = nil
-	local ran, err: unknown = pcall(function()
-		local state = case.prepare(context)
-		for _ = 1, workload.iterations do
-			case.run(state, context)
-		end
-		environment.drain()
-		table.insert(observed, case.snapshot(state, context))
-		snapshot = table.concat(observed, "\n")
-		case.release(state, context)
-		environment.drain()
-	end)
-	if not ran then
-		return nil, ("raised: %s"):format(tostring(err))
-	end
-	return snapshot, nil
-end
-
-local function workload(subject: Workloads.Workload, order: { Frameworks.Framework }): string?
-	local snapshots: { [string]: string } = {}
-	local problems: { string } = {}
-	for _, framework in order do
-		if subject.cases[framework.name] == nil then
-			local unsupported = subject.unsupported
-			if unsupported == nil or unsupported[framework.name] == nil then
-				table.insert(
-					problems,
-					("%s has neither an implementation nor a recorded reason for not having one"):format(framework.name)
-				)
+local function workload(subject: Helpers.Workload, order: { Frameworks.Framework }): string?
+	return compare(
+		order,
+		subject.cases,
+		subject.unsupported,
+		function(context: Helpers.Context, case: Helpers.WorkloadCase): string
+			local env = context.env
+			local observed: { string } = {}
+			local function observe()
+				table.insert(observed, env.snapshot(context.container, subject.keys, subject.sortBy))
 			end
-			continue
+			context.observe = observe
+			local state = case(context)
+			for _ = 1, subject.iterations do
+				state.run()
+			end
+			env.drain()
+			if state.settle then
+				state.settle()
+			end
+			observe()
+			if state.release then
+				state.release()
+			end
+			env.drain()
+			return table.concat(observed, "\n")
 		end
-		local snapshot, err = workloadSnapshot(subject, framework)
-		if err ~= nil then
-			table.insert(problems, ("%s %s"):format(framework.name, err))
-		elseif snapshot ~= nil then
-			snapshots[framework.name] = snapshot
-		end
-	end
-	if #problems > 0 then
-		return table.concat(problems, "; ")
-	end
-	return mismatch(order, snapshots)
+	)
 end
 
-local function scenarioSnapshot(
-	scenario: Types.Scenario,
-	framework: Frameworks.Framework,
-	scale: Types.Scale
-): (string?, string?)
-	local case = scenario.cases[framework.name]
-	local environment = Environment.create()
-	local loaded = framework.load(environment)
-	local context: Types.Context = {
-		env = environment,
-		library = loaded.library,
-		extras = loaded.extras,
-		container = environment.container(),
-	}
-	local ok, result: unknown = pcall(function()
-		local state = case.build(context, scale)
+local function scenario(subject: Helpers.Scenario, scale: Helpers.Scale, order: { Frameworks.Framework }): string?
+	return compare(order, subject.cases, nil, function(context: Helpers.Context, case: Helpers.ScenarioCase): string
+		local env = context.env
+		local state = case(context, scale)
 		for tick = 1, 12 do
-			case.steady(state, context, tick)
+			state.steady(tick)
 		end
-		case.burst(state, context, 1)
-		case.steady(state, context, 13)
-		case.burst(state, context, 2)
+		state.burst(1)
+		state.steady(13)
+		state.burst(2)
 		for tick = 14, 20 do
-			case.steady(state, context, tick)
+			state.steady(tick)
 		end
-		environment.drain()
-		local snapshot = case.snapshot(state, context)
-		case.teardown(state, context)
-		environment.drain()
-		return snapshot
+		env.drain()
+		if state.settle then
+			state.settle()
+		end
+		local tree = env.snapshot(context.container, subject.keys, subject.sortBy)
+		state.teardown()
+		env.drain()
+		return tree
 	end)
-	if not ok then
-		return nil, ("raised: %s"):format(tostring(result))
-	end
-	assert(type(result) == "string")
-	return result, nil
 end
 
-local function scenario(subject: Types.Scenario, scale: Types.Scale, order: { Frameworks.Framework }): string?
-	local snapshots: { [string]: string } = {}
-	local problems: { string } = {}
-	for _, framework in order do
-		if subject.cases[framework.name] == nil then
-			continue
-		end
-		local snapshot, err = scenarioSnapshot(subject, framework, scale)
-		if err ~= nil then
-			table.insert(problems, ("%s %s"):format(framework.name, err))
-		elseif snapshot ~= nil then
-			snapshots[framework.name] = snapshot
-		end
-	end
-	if #problems > 0 then
-		return table.concat(problems, "; ")
-	end
-	return mismatch(order, snapshots)
-end
-
-return {
-	workload = workload,
-	scenario = scenario,
-}
+return { workload = workload, scenario = scenario }

@@ -1,55 +1,19 @@
 --!strict
 
-local PlainSupport = require "./plain-support"
-local Types = require "./types"
+local Compose = require "../../src/core"
+local Helpers = require "../helpers"
 
-local Core = require "../../src/core"
-local Environment = require "../cost-model"
-
-type ComposeContext = Types.ComposeContext
-type PlainContext = Types.PlainContext
-type Workload = Types.Workload
+type ComposeContext = Helpers.ComposeContext
+type Context = Helpers.Context
+type Instance = Helpers.Instance
+type State = Helpers.WorkloadState
+type Row = { id: number }
 
 local ROWS = 300
 
-type Row = { id: number }
-
-type KeyedState = {
-	dispose: () -> (),
-	list: Core.Value<{ Row }>,
-	initial: { Row },
-	changed: { Row },
-	flip: boolean,
-	runtime: Core.Runtime,
-}
-type KeyedPlain = {
-	frame: Environment.Instance,
-	byId: { [number]: Environment.Instance },
-	order: { number },
-	apply: ({ Row }) -> (),
-	initial: { Row },
-	changed: { Row },
-	flip: boolean,
-}
-type BranchState = { open: Core.Value<boolean>, dispose: () -> (), isOpen: boolean, runtime: Core.Runtime }
-type BranchPlain = {
-	frame: Environment.Instance,
-	header: Environment.Instance,
-	footer: Environment.Instance,
-	panel: Environment.Instance?,
-	open: boolean,
-}
-type WindowState = {
-	dispose: () -> (),
-	viewport: Core.Value<Core.OrderedCollectionViewport>,
-	tick: number,
-	runtime: Core.Runtime,
-}
-
 local function rows(count: number, offset: number?): { Row }
-	local start = if offset ~= nil then offset else 0
-	local createList: (number, Row?) -> { Row } = table.create
-	local list: { Row } = createList(count)
+	local start = offset or 0
+	local list = table.create<<Row>>(count)
 	for index = 1, count do
 		list[index] = { id = start + index }
 	end
@@ -67,12 +31,94 @@ local function shuffled(list: { Row }): { Row }
 	return out
 end
 
+local function composeRows(context: ComposeContext, initial: { Row }, changed: { Row }): State
+	local runtime = context.runtime
+	local Host = runtime.constructors
+	local list = Compose.cell(initial)
+	local flip = false
+	local dispose = runtime.mount(function()
+		return Host.Frame {
+			Compose.keyed {
+				from = list,
+				render = function(value: Helpers.Readable<Row>, index)
+					return Host.TextLabel {
+						Text = tostring(value:peek().id),
+						LayoutOrder = function(use)
+							return use(index)
+						end,
+					}
+				end,
+			},
+		}
+	end, context.container)
+	return {
+		run = function()
+			flip = not flip
+			list:set(if flip then changed else initial)
+			runtime:settle()
+		end,
+		release = dispose,
+	}
+end
+
+local function plainRows(context: Context, initial: { Row }, changed: { Row }): State
+	local Instance = context.env.Instance
+	local frame = Instance.new "Frame"
+	frame.Parent = context.container
+
+	local byId: { [number]: Instance } = {}
+	local order: { number } = {}
+	local flip = false
+
+	local function apply(list: { Row })
+		local wanted: { [number]: number } = {}
+		for index, row in list do
+			wanted[row.id] = index
+		end
+		for index = #order, 1, -1 do
+			local id = order[index]
+			if wanted[id] == nil then
+				byId[id]:Destroy()
+				byId[id] = nil
+				table.remove(order, index)
+			end
+		end
+		for index, row in list do
+			local node = byId[row.id]
+			if node == nil then
+				node = Instance.new "TextLabel"
+				node.Text = tostring(row.id)
+				node.LayoutOrder = index
+				node.Parent = frame
+				byId[row.id] = node
+				table.insert(order, row.id)
+			elseif node.LayoutOrder ~= index then
+				node.LayoutOrder = index
+			end
+		end
+	end
+
+	apply(initial)
+	return {
+		run = function()
+			flip = not flip
+			apply(if flip then changed else initial)
+		end,
+		release = function()
+			for _, id in order do
+				byId[id]:Destroy()
+			end
+			frame:Destroy()
+		end,
+	}
+end
+
 local function keyedWorkload(
 	id: string,
 	title: string,
 	what: string,
 	transform: (initial: { Row }) -> { Row }
-): Workload
+): Helpers.Workload
 	return {
 		id = id,
 		title = title,
@@ -80,119 +126,18 @@ local function keyedWorkload(
 		samples = 25,
 		iterations = 10,
 		warmup = 5,
+		keys = { "Text", "LayoutOrder" },
+		sortBy = "LayoutOrder",
 		cases = {
-			compose = Types.compose {
-				prepare = function(context: ComposeContext): KeyedState
-					local Host = context.extras.runtime.constructors
-					local initial = rows(ROWS)
-					local changed = transform(initial)
-					local list = context.library.cell(initial)
-					local dispose = context.extras.runtime.mount(function()
-						return Host.Frame {
-							context.library.keyed {
-								from = list,
-								render = function(value: Core.ReadOnlyValue<Row>, index: Core.ReadOnlyValue<number>)
-									return Host.TextLabel {
-
-										Text = tostring(value:peek().id),
-										LayoutOrder = function(use: Core.Use)
-											return use(index)
-										end,
-									}
-								end,
-							},
-						}
-					end, context.container)
-					return {
-						dispose = dispose,
-						list = list,
-						initial = initial,
-						changed = changed,
-						flip = false,
-						runtime = context.extras.runtime,
-					}
-				end,
-				run = function(state: KeyedState, _context: ComposeContext)
-					state.flip = not state.flip
-					state.list:set(if state.flip then state.changed else state.initial)
-					state.runtime:settle()
-				end,
-				snapshot = function(_state: KeyedState, context: ComposeContext): string
-					return context.env.snapshot(context.container, { "Text", "LayoutOrder" }, "LayoutOrder")
-				end,
-				release = function(state: KeyedState, _context: ComposeContext)
-					state.dispose()
-				end,
-			},
-			plain = Types.plain {
-				prepare = function(context: PlainContext): KeyedPlain
-					local Instance = PlainSupport.instances(context)
-					local initial = rows(ROWS)
-					local changed = transform(initial)
-
-					local frame = Instance.new "Frame"
-					frame.Parent = context.container
-
-					local byId: { [number]: Environment.Instance } = {}
-					local order: { number } = {}
-
-					local function apply(list: { Row })
-						local wanted: { [number]: number } = {}
-						for index, row in list do
-							wanted[row.id] = index
-						end
-
-						for index = #order, 1, -1 do
-							local id = order[index]
-							if wanted[id] == nil then
-								byId[id]:Destroy()
-								byId[id] = nil
-								table.remove(order, index)
-							end
-						end
-
-						for index, row in list do
-							local node = byId[row.id]
-							if node == nil then
-								node = Instance.new "TextLabel"
-								node.Text = tostring(row.id)
-								node.LayoutOrder = index
-								node.Parent = frame
-								byId[row.id] = node
-								table.insert(order, row.id)
-							elseif node.LayoutOrder ~= index then
-								node.LayoutOrder = index
-							end
-						end
-					end
-
-					apply(initial)
-					return {
-						frame = frame,
-						byId = byId,
-						order = order,
-						apply = apply,
-						initial = initial,
-						changed = changed,
-						flip = false,
-					}
-				end,
-				run = function(state: KeyedPlain, _context: PlainContext)
-					state.flip = not state.flip
-					state.apply(if state.flip then state.changed else state.initial)
-				end,
-				snapshot = function(_state: KeyedPlain, context: PlainContext): string
-					return context.env.snapshot(context.container, { "Text", "LayoutOrder" }, "LayoutOrder")
-				end,
-				release = function(state: KeyedPlain, _context: PlainContext)
-					for _, id in state.order do
-						state.byId[id]:Destroy()
-					end
-					state.frame:Destroy()
-				end,
-			},
+			compose = Helpers.compose(function(context: ComposeContext): State
+				local initial = rows(ROWS)
+				return composeRows(context, initial, transform(initial))
+			end),
+			plain = function(context: Context): State
+				local initial = rows(ROWS)
+				return plainRows(context, initial, transform(initial))
+			end,
 		},
-		unsupported = {},
 	}
 end
 
@@ -201,7 +146,7 @@ local keyedAppend = keyedWorkload(
 	"Keyed append",
 	("Adds ten rows to the end of a keyed list of %d and takes them away again. Nothing already in the "):format(ROWS)
 		.. "list should be created, destroyed, or moved.",
-	function(initial: { Row }): { Row }
+	function(initial)
 		local out = table.clone(initial)
 		for _, row in rows(10, ROWS) do
 			table.insert(out, row)
@@ -215,7 +160,7 @@ local keyedPrepend = keyedWorkload(
 	"Keyed prepend",
 	("Adds ten rows to the front of a keyed list of %d. The rows behind them must keep their identity, "):format(ROWS)
 		.. "which is the difference between prepending and rebuilding.",
-	function(initial: { Row }): { Row }
+	function(initial)
 		local out = rows(10, ROWS + 100)
 		for _, row in initial do
 			table.insert(out, row)
@@ -228,7 +173,7 @@ local keyedInsert = keyedWorkload(
 	"keyed-insert",
 	"Keyed insert into the middle",
 	"Inserts ten rows into the middle of the list. Neighbours should not move.",
-	function(initial: { Row }): { Row }
+	function(initial)
 		local out = table.clone(initial)
 		local middle = math.floor(#out / 2)
 		for offset, row in rows(10, ROWS + 200) do
@@ -242,7 +187,7 @@ local keyedRemove = keyedWorkload(
 	"keyed-remove",
 	"Keyed removal from the middle",
 	"Removes ten rows from the middle. Exactly ten nodes should be destroyed and none created.",
-	function(initial: { Row }): { Row }
+	function(initial)
 		local out = table.clone(initial)
 		local middle = math.floor(#out / 2)
 		for _ = 1, 10 do
@@ -257,7 +202,7 @@ local keyedReplace = keyedWorkload(
 	"Keyed full replacement",
 	"Replaces every row with a new one. This is the case where rebuilding really is correct, and it is "
 		.. "here so the other keyed numbers have something to be compared against.",
-	function(_initial: { Row }): { Row }
+	function(): { Row }
 		return rows(ROWS, ROWS + 1000)
 	end
 )
@@ -267,7 +212,7 @@ local keyedReverse = keyedWorkload(
 	"Keyed reversal",
 	"Reverses the list. The worst case for reordering: no run of rows keeps its relative order, so almost "
 		.. "everything has to move. Nothing should be recreated.",
-	function(initial: { Row }): { Row }
+	function(initial)
 		local out = table.clone(initial)
 		local count = #out
 		for index = 1, count // 2 do
@@ -282,7 +227,7 @@ local keyedRotate = keyedWorkload(
 	"Keyed rotation by one",
 	"Moves the last row to the front. Every row is still in relative order except one, so a framework that "
 		.. "reorders well moves one node and one that does not moves nearly all of them.",
-	function(initial: { Row }): { Row }
+	function(initial)
 		local out = table.clone(initial)
 		table.insert(out, 1, assert(table.remove(out)))
 		return out
@@ -293,12 +238,12 @@ local keyedShuffle = keyedWorkload(
 	"keyed-shuffle",
 	"Keyed shuffle",
 	"Applies a fixed pseudorandom permutation. Fixed seed, so every framework sees the same one.",
-	function(initial: { Row }): { Row }
-		return shuffled(initial)
-	end
+	shuffled
 )
 
-local branchSwap: Workload = {
+local PANEL_LABELS = 50
+
+local branchSwap: Helpers.Workload = {
 	id = "branch-swap",
 	title = "Conditional branch swap",
 	what = "Toggles a 50-node subtree in and out. Measures the cost of mounting and unmounting a branch, "
@@ -306,99 +251,76 @@ local branchSwap: Workload = {
 	samples = 25,
 	iterations = 20,
 	warmup = 5,
+	keys = { "Text" },
 	cases = {
-		compose = Types.compose {
-			prepare = function(context: ComposeContext): BranchState
-				local Host = context.extras.runtime.constructors
-				local open = context.library.cell(false)
-				local dispose = context.extras.runtime.mount(function()
-					return Host.Frame {
-						Host.TextLabel { Text = "header" },
-						context.library.show(function(use: Core.Use)
-							return use(open)
-						end, function()
-							local createChildren: (number, Core.Node?) -> { Core.Node } = table.create
-							local children: { Core.Node } = createChildren(50)
-							for index = 1, 50 do
-								children[index] = Host.TextLabel { Text = "panel " .. tostring(index) }
-							end
-							return Host.Frame(children)
-						end),
-						Host.TextLabel { Text = "footer" },
-					}
-				end, context.container)
-				return { open = open, dispose = dispose, isOpen = false, runtime = context.extras.runtime }
-			end,
-			run = function(state: BranchState, _context: ComposeContext)
-				state.isOpen = not state.isOpen
-				state.open:set(state.isOpen)
-				state.runtime:settle()
-			end,
-			snapshot = function(_state: BranchState, context: ComposeContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: BranchState, _context: ComposeContext)
-				state.dispose()
-			end,
-		},
-		plain = Types.plain {
-			prepare = function(context: PlainContext): BranchPlain
-				local Instance = PlainSupport.instances(context)
-				local frame = Instance.new "Frame"
-				local header = Instance.new "TextLabel"
-				header.Text = "header"
-				header.Parent = frame
-				local footer = Instance.new "TextLabel"
-				footer.Text = "footer"
-				footer.Parent = frame
-				frame.Parent = context.container
-				local panelValue: Environment.Instance? = nil
-				return {
-					frame = frame,
-					header = header,
-					footer = footer,
-					panel = panelValue,
-					open = false,
+		compose = Helpers.compose(function(context: ComposeContext): State
+			local runtime = context.runtime
+			local Host = runtime.constructors
+			local open = Compose.cell(false)
+			local isOpen = false
+			local dispose = runtime.mount(function()
+				return Host.Frame {
+					Host.TextLabel { Text = "header" },
+					Compose.show(function(use)
+						return use(open)
+					end, function()
+						local children = table.create<<Compose.Node>>(PANEL_LABELS)
+						for index = 1, PANEL_LABELS do
+							children[index] = Host.TextLabel { Text = "panel " .. tostring(index) }
+						end
+						return Host.Frame(children)
+					end),
+					Host.TextLabel { Text = "footer" },
 				}
-			end,
-			run = function(state: BranchPlain, context: PlainContext)
-				state.open = not state.open
-				if state.open then
-					local Instance = PlainSupport.instances(context)
-					local panel = Instance.new "Frame"
-					for index = 1, 50 do
+			end, context.container)
+			return {
+				run = function()
+					isOpen = not isOpen
+					open:set(isOpen)
+					runtime:settle()
+				end,
+				release = dispose,
+			}
+		end),
+		plain = function(context: Context): State
+			local Instance = context.env.Instance
+			local frame = Instance.new "Frame"
+			for _, text in { "header", "footer" } do
+				local label = Instance.new "TextLabel"
+				label.Text = text
+				label.Parent = frame
+			end
+			frame.Parent = context.container
+			local panel: Instance? = nil
+			return {
+				run = function()
+					if panel ~= nil then
+						panel:Destroy()
+						panel = nil
+						return
+					end
+					local opened = Instance.new "Frame"
+					for index = 1, PANEL_LABELS do
 						local label = Instance.new "TextLabel"
 						label.Text = "panel " .. tostring(index)
-						label.Parent = panel
+						label.Parent = opened
 					end
-					panel.Parent = state.frame
-					state.panel = panel
-				else
-					assert(state.panel):Destroy()
-					state.panel = nil
-				end
-			end,
-			snapshot = function(_state: BranchPlain, context: PlainContext): string
-				return context.env.snapshot(context.container, { "Text" })
-			end,
-			release = function(state: BranchPlain, _context: PlainContext)
-				if state.panel ~= nil then
-					state.panel:Destroy()
-				end
-				state.footer:Destroy()
-				state.header:Destroy()
-				state.frame:Destroy()
-			end,
-		},
+					opened.Parent = frame
+					panel = opened
+				end,
+				release = function()
+					frame:Destroy()
+				end,
+			}
+		end,
 	},
-	unsupported = {},
 }
 
 local WINDOW_ROWS = 10000
 local WINDOW_ITEM = 40
 local WINDOW_SIZE = 800
 
-local windowScroll: Workload = {
+local windowScroll: Helpers.Workload = {
 	id = "ordered-window-scroll",
 	title = "Scrolling a 10 000-row virtual list inside one window",
 	what = "A windowed OrderedCollection over 10 000 static rows. Each timed frame nudges the viewport by a "
@@ -407,65 +329,49 @@ local windowScroll: Workload = {
 	samples = 20,
 	iterations = 50,
 	warmup = 5,
+	keys = { "Text", "LayoutOrder" },
+	sortBy = "LayoutOrder",
 	cases = {
-		compose = Types.compose {
-			prepare = function(context: ComposeContext): WindowState
-				local Compose = context.library
-				local Host = context.extras.runtime.constructors
-				local createList: (number, Row?) -> { Row } = table.create
-				local list: { Row } = createList(WINDOW_ROWS)
-				for index = 1, WINDOW_ROWS do
-					list[index] = { id = index }
-				end
-				local items = Compose.cell(list)
-				local start: Core.OrderedCollectionViewport = { offset = 0, size = WINDOW_SIZE }
-				local viewport = Compose.cell(start)
-				local layout: Core.OrderedCollectionLayout = { itemSize = WINDOW_ITEM }
-				local dispose = context.extras.runtime.mount(function()
-					return Host.Frame {
-						Compose.OrderedCollection {
-							from = items,
-							key = function(row: Row): number
-								return row.id
-							end,
-							mode = "windowed",
-							viewport = viewport,
-							layout = layout,
-							render = function(
-								value: Core.ReadOnlyValue<Row>,
-								placement: Core.ReadOnlyValue<Core.Placement>
-							)
-								return Host.TextLabel {
-									Text = tostring(value:peek().id),
-									LayoutOrder = function(use: Core.Use)
-										return use(placement).offset
-									end,
-								}
-							end,
-						},
-					}
-				end, context.container)
-				viewport:set { offset = 1, size = WINDOW_SIZE }
-				context.extras.runtime:settle()
-				return {
-					dispose = dispose,
-					viewport = viewport,
-					tick = 0,
-					runtime = context.extras.runtime,
+		compose = Helpers.compose(function(context: ComposeContext): State
+			local runtime = context.runtime
+			local Host = runtime.constructors
+			local items = Compose.cell(rows(WINDOW_ROWS))
+			local start: Compose.OrderedCollectionViewport = { offset = 0, size = WINDOW_SIZE }
+			local viewport = Compose.cell(start)
+			local layout: Compose.OrderedCollectionLayout = { itemSize = WINDOW_ITEM }
+			local tick = 0
+			local dispose = runtime.mount(function()
+				return Host.Frame {
+					Compose.OrderedCollection {
+						from = items,
+						key = function(row: Row): number
+							return row.id
+						end,
+						mode = "windowed",
+						viewport = viewport,
+						layout = layout,
+						render = function(value: Helpers.Readable<Row>, placement: Helpers.Readable<Compose.Placement>)
+							return Host.TextLabel {
+								Text = tostring(value:peek().id),
+								LayoutOrder = function(use)
+									return use(placement).offset
+								end,
+							}
+						end,
+					},
 				}
-			end,
-			run = function(state: WindowState, _context: ComposeContext)
-				state.tick = (state.tick % (WINDOW_ITEM - 2)) + 1
-				state.viewport:set { offset = state.tick, size = WINDOW_SIZE }
-				state.runtime:settle()
-			end,
-			snapshot = function(_state: WindowState, context: ComposeContext): string
-				return context.env.snapshot(context.container, { "Text", "LayoutOrder" }, "LayoutOrder")
-			end,
-			release = function(state: WindowState, _context: ComposeContext)
-				state.dispose()
-			end,
-		},
+			end, context.container)
+			viewport:set { offset = 1, size = WINDOW_SIZE }
+			runtime:settle()
+			return {
+				run = function()
+					tick = (tick % (WINDOW_ITEM - 2)) + 1
+					viewport:set { offset = tick, size = WINDOW_SIZE }
+					runtime:settle()
+				end,
+				release = dispose,
+			}
+		end),
 	},
 	unsupported = {
 		plain = "the workload measures a Compose primitive's idle scroll cost; there is no hand-written equivalent to compare",

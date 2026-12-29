@@ -44,7 +44,7 @@ local function attributePlan(entry: Entry, mapping: AttributeMapping): Attribute
 		then
 			return fail("not-attribute-shaped", ("field %q cannot become an attribute"):format(row.field), {
 				key = row.field,
-				actual = Diagnostics.describe(value),
+				actual = desc(value),
 				expected = "a string, finite number, or boolean",
 				contract = "an attribute carries a scalar, never a structure",
 			})
@@ -58,15 +58,12 @@ local function isDataValue(value: unknown): boolean
 	if Diagnostics.isScalar(value) then
 		return true
 	end
-	if type(value) ~= "table" then
+	local source = Diagnostics.fields(value)
+	if source == nil then
 		return false
 	end
-	local total = 0
-	for _ in value do
-		total += 1
-	end
-	local isArray = #value == total
-	for key, item in value do
+	local isArray = Diagnostics.isList(source)
+	for key, item in source do
 		if (not isArray and type(key) ~= "string") or not isDataValue(item) then
 			return false
 		end
@@ -79,16 +76,11 @@ local function renderDataValue(value: unknown, indent: string): string
 		return Diagnostics.renderScalar(value)
 	end
 	local candidate = assert(Diagnostics.fields(value))
-	local total = 0
-	for _ in candidate do
-		total += 1
-	end
 	local childIndent, pieces: { string } = indent .. "\t", {}
-	if #candidate == total then
-		if total == 0 then
-			return "{}"
-		end
-		for index = 1, total do
+	if next(candidate) == nil then
+		return "{}"
+	elseif Diagnostics.isList(candidate) then
+		for index = 1, #candidate do
 			pieces[index] = childIndent .. renderDataValue(candidate[index], childIndent) .. ","
 		end
 	else
@@ -129,17 +121,18 @@ local function dataModule(spec: DataSpec, outPath: string?): string
 			desc(spec)
 		)
 	end
-	if type(spec.name) ~= "string" or spec.name == "" then
-		need("bake/missing-name", "the spec has no name", "a non-empty string", desc(spec.name))
+	local function text(value: unknown, code: string, summary: string, expected: string)
+		if type(value) ~= "string" or value == "" then
+			need(code, summary, expected, desc(value))
+		end
 	end
-	if type(spec.idKey) ~= "string" or spec.idKey == "" then
-		need(
-			"bake/missing-id-key",
-			"the spec has no idKey",
-			"the name of the record field that carries the identity",
-			desc(spec.idKey)
-		)
-	end
+	text(spec.name, "bake/missing-name", "the spec has no name", "a non-empty string")
+	text(
+		spec.idKey,
+		"bake/missing-id-key",
+		"the spec has no idKey",
+		"the name of the record field that carries the identity"
+	)
 	if type(spec.entries) ~= "table" then
 		need(
 			"bake/missing-entries",
@@ -167,7 +160,7 @@ local function dataModule(spec: DataSpec, outPath: string?): string
 			return fail("entry-missing-id", ("entry %d has no %q id field"):format(index, spec.idKey), {
 				index = index,
 				key = spec.idKey,
-				actual = Diagnostics.describe(id),
+				actual = desc(id),
 				expected = "a non-empty string",
 				contract = "a data module dispatches on ids of its own",
 			})
@@ -183,7 +176,7 @@ local function dataModule(spec: DataSpec, outPath: string?): string
 			if type(key) ~= "string" then
 				fail("not-data-shaped", ("entry %q has a non-string field key"):format(id), {
 					entryId = id,
-					actual = Diagnostics.describe(key),
+					actual = desc(key),
 					expected = "a string field name",
 				})
 			end
@@ -191,7 +184,7 @@ local function dataModule(spec: DataSpec, outPath: string?): string
 				fail("not-data-shaped", ("field %q of entry %q cannot become data"):format(key, id), {
 					entryId = id,
 					key = key,
-					actual = Diagnostics.describe(fieldValue),
+					actual = desc(fieldValue),
 					expected = "a string, finite number, boolean, or nested table of them",
 					contract = "a data record carries plain data, never a function or userdata",
 				})

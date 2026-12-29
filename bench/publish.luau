@@ -12,19 +12,10 @@ local CHARTED_UNIT = "microseconds"
 type Row = { name: string, unit: string, median: number, p95: number }
 type Entry = { commit: string, date: string, rows: { Row } }
 
-local function sorted(samples: { number }): { number }
-	local copy = table.clone(samples)
-	table.sort(copy)
-	return copy
-end
-
 local function quantile(samples: { number }, fraction: number): number
-	local ordered = sorted(samples)
-	if #ordered == 0 then
-		return 0
-	end
-	local position = math.clamp(math.ceil(fraction * #ordered), 1, #ordered)
-	return ordered[position]
+	local ordered = table.clone(samples)
+	table.sort(ordered)
+	return ordered[math.clamp(math.ceil(fraction * #ordered), 1, #ordered)]
 end
 
 local function rowsOf(paths: { string }): { Row }

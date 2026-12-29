@@ -13,7 +13,6 @@ local Prompt = require "./prompt"
 local ThemePanel = require "./theme-panel"
 local Stage = require "./stage"
 local Stage3D = require "./stage3d"
-local RenderPreview = require "./render-preview"
 
 export type Command =
 	{ action: "Read" }
@@ -103,22 +102,11 @@ export type Editor = {
 export type Device = Devices.Profile
 export type Preview = { name: string, choices: { string }, initial: string?, select: (choice: string) -> () }
 
-export type SharedOptions = {
-	renderPreview: RenderPreview.RenderPreview?,
+export type SharedOptions = Canvas.Options & {
 	identity: { commit: string, path: string }?,
-	scene: Stage3D.Target?,
 	devices: { Device }?,
-	device: string?,
-	frame: ((Device, Compose.ReadOnlyValue<number>) -> Canvas.Context)?,
-	bindings: { [string]: Design.Resolved }?,
-	outputs: { [string]: (args: { Design.Literal }) -> () }?,
-	backdrop: (() -> unknown)?,
 	previews: { Preview }?,
-	token: ((name: string) -> Design.Literal)?,
-	resolveToken: ((name: string) -> Design.Resolved)?,
 	tokens: { string }?,
-	slots: { [string]: () -> unknown }?,
-	slotSamples: { [string]: Canvas.SlotSample }?,
 	capture: ((name: string, frame: Canvas.Frame) -> { string })?,
 	prompt: Prompt.Options?,
 	theme: ThemePanel.Store?,
@@ -132,6 +120,20 @@ export type Options = SharedOptions & {
 	link: Design.LinkStore?,
 }
 
+local FIXED_CONTROLS = {
+	"OpenDesign",
+	"Device",
+	"AllDevices",
+	"ActualSize",
+	"Camera",
+	"Undo",
+	"Redo",
+	"Duplicate",
+	"Delete",
+	"TextSize",
+	"Close",
+}
+local CAMERA_PRESETS: { Stage3D.Preset } = { "fit", "eye-height", "approach-20", "close-up", "top-down" }
 local CAMERA_NAMES: { [string]: string } = {
 	fit = "Fit",
 	["eye-height"] = "Player eye height",
@@ -143,7 +145,8 @@ local CAMERA_NAMES: { [string]: string } = {
 }
 
 return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node, Options) -> Editor)
-	local Theme = require "./theme"(ui)
+	local Chrome = require "./chrome"(ui)
+	local Theme = Chrome.theme
 	local set, color, size = Theme.set, Theme.color, Theme.size
 	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
 
@@ -177,6 +180,12 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		return frame
 	end
 
+	local SYNC: { [Design.LinkStatus]: { text: string, color: unknown } } = {
+		synchronized = { text = "● Source synced", color = ui.rgb(80, 200, 120) },
+		conflict = { text = "▲ Source changed · Import", color = color.danger },
+		custom = { text = "○ Custom source · Import", color = color.tertiary },
+	}
+
 	return function(library: Design.Library, initial: Design.Document, parent: Compose.Node, options: Options): Editor
 		for name in options.slotSamples or {} do
 			local input = Design.document.input(initial, name)
@@ -184,21 +193,13 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		end
 		local previewNames: { [string]: boolean } = {}
 		local controls: { [string]: boolean } = {
-			OpenDesign = true,
-			Device = true,
-			AllDevices = true,
-			ActualSize = true,
-			Camera = true,
-			Undo = true,
-			Redo = true,
-			Duplicate = true,
-			Delete = true,
-			TextSize = true,
 			Theme = options.theme ~= nil,
 			Export = options.onExport ~= nil,
 			Capture = options.capture ~= nil,
-			Close = true,
 		}
+		for _, name in FIXED_CONTROLS do
+			controls[name] = true
+		end
 		for _, preview in options.previews or {} do
 			assert(preview.name ~= "" and not previewNames[preview.name], "Preview names must be nonempty and unique")
 			assert(not controls[preview.name], "Preview name conflicts with an editor control: " .. preview.name)
@@ -327,26 +328,11 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			else options.devices or if options.stageSize
 				then { Devices.custom("Canvas", options.stageSize) }
 				else Devices.all
-		local canvasOptions: Canvas.Options = {
-			renderPreview = options.renderPreview,
-			scene = options.scene,
-			devices = devices,
-			device = options.device,
-			frame = options.frame,
-			bindings = options.bindings,
-			outputs = options.outputs,
-			backdrop = options.backdrop,
-			token = options.token,
-			resolveToken = options.resolveToken,
-			slots = options.slots,
-			slotSamples = options.slotSamples,
-		}
-		local view = Canvas(ui, session, center, canvasOptions)
+		local view = Canvas(ui, session, center, devices, options)
 		local previewCommands: { [string]: (string) -> () } = {}
 		local previewValues: { [string]: string } = {}
 		local previewChoices: { [string]: { string } } = {}
-		local extraCommands: { [string]: (Command) -> () } = {}
-		local readPrompt: (() -> { busy: boolean, drafts: boolean, status: string })? = nil
+		local link: Design.Link? = nil
 		local ordinary: { [string]: () -> ...unknown } = {
 			Read = function() end,
 			Fit = view.fit,
@@ -404,7 +390,7 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				write = save,
 				watch = function(changed: () -> ()): () -> ()
 					local last = imported.source:peek()
-					local owner = Compose.createRootOwner(function()
+					return Compose.createRootOwner(function()
 						Compose.watch(function(use: Compose.Use)
 							local code = use(imported.source)
 							if code ~= last then
@@ -412,8 +398,7 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 								changed()
 							end
 						end)
-					end, ui.runtime.reactor)
-					return owner.dispose
+					end, ui.runtime.reactor).dispose
 				end,
 			}
 			local nestedOptions: Options = {
@@ -433,6 +418,31 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			ui.set(context, "Enabled", false)
 		end
 		local closed: Result? = nil
+		local layers = Layers(ui)(session, left)
+		local prompt: Prompt.Prompt? = nil
+		if options.prompt then
+			local function renderDraft(source: string, device: Device, host: Compose.Node): () -> ()
+				return Compose.withOwner(ui.owner, function(): () -> ()
+					local draft = Design.session(library, Design.parse(source, library))
+					draft.selectMany {}
+					return Canvas(ui, draft, host, { device }, options, true).dispose
+				end)
+			end
+			prompt = Prompt.create(ui, session, view, center, options.prompt, renderDraft)
+		end
+		local libraryPanel = LibraryPanel(ui)(session, libraryBody)
+		local theme = if options.theme then ThemePanel.create(ui, libraryBody, options.theme) else nil
+		local textControl: Compose.Node? = nil
+		local function resizeText(chosen: number)
+			assert(chosen == 15 or chosen == 17 or chosen == 19, "TextSize requires 15, 17 or 19")
+			local changed =
+				assert(options.runtime.host.render.setAttribute, "Design text size requires host attributes")
+			local ok, failure = changed(parent, "ComposeDesignTextSize", chosen)
+			assert(ok, failure)
+			textSize = chosen
+			ui.setTextSize(chosen)
+			ui.set(assert(textControl), "Text", `Text {chosen}`)
+		end
 		local function execute(request: Command): Result
 			if closed then
 				local result = table.clone(closed)
@@ -520,8 +530,21 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 					assert(previewCommands[request.name], "Unknown Preview; Read lists available previews")(
 						request.choice
 					)
-				elseif extraCommands[request.action] then
-					extraCommands[request.action](request)
+				elseif request.action == "Prompt" and prompt then
+					prompt.submit(request.text, request.count, request.theme)
+				elseif request.action == "ChooseDraft" and prompt then
+					prompt.choose(request.index)
+				elseif request.action == "DiscardDrafts" and prompt then
+					prompt.discard()
+				elseif request.action == "Theme" then
+					ui.set(assert(theme, "Theme requires a theme store").root, "Visible", request.opened)
+					ui.set(libraryPanel.root, "Visible", not request.opened)
+				elseif request.action == "ThemeValue" then
+					assert(theme, "ThemeValue requires a theme store").write(request.id, request.value)
+				elseif request.action == "TextSize" then
+					resizeText(request.size)
+				elseif request.action == "Import" then
+					assert(link, "Import requires a source link").import()
 				else
 					error "Unknown editor action; use Read"
 				end
@@ -561,7 +584,7 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				zoom = view.zoom:peek(),
 				textSize = textSize,
 				source = source,
-				prompt = if readPrompt then readPrompt() else nil,
+				prompt = if prompt then prompt.read() else nil,
 				camera = if cur.scene then cur.scene.readCamera() else nil,
 				problem = problemMsg,
 				next = if ok then nil else 'execute({ action = "Read" })',
@@ -578,48 +601,6 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			end
 			return result
 		end
-		local layers = Layers(ui)(session, left)
-		local prompt = if options.prompt
-			then Prompt.create(
-				ui,
-				session,
-				view,
-				center,
-				options.prompt,
-				function(source: string, device: Device, host: Compose.Node): () -> ()
-					return Compose.withOwner(ui.owner, function(): () -> ()
-						local draft = Design.session(library, Design.parse(source, library))
-						draft.selectMany {}
-						local frame = table.clone(canvasOptions)
-						frame.devices, frame.device, frame.readOnly = { device }, device.id, true
-						return Canvas(ui, draft, host, frame).dispose
-					end)
-				end
-			)
-			else nil
-		if prompt then
-			readPrompt = prompt.read
-			extraCommands.Prompt = function(request: Command)
-				assert(request.action == "Prompt")
-				prompt.submit(request.text, request.count, request.theme)
-			end
-			extraCommands.ChooseDraft = function(request: Command)
-				assert(request.action == "ChooseDraft")
-				prompt.choose(request.index)
-			end
-			extraCommands.DiscardDrafts = prompt.discard
-		end
-		local libraryPanel = LibraryPanel(ui)(session, libraryBody)
-		local theme = if options.theme then ThemePanel.create(ui, libraryBody, options.theme) else nil
-		extraCommands.Theme = function(request: Command)
-			assert(request.action == "Theme")
-			ui.set(assert(theme, "Theme requires a theme store").root, "Visible", request.opened)
-			ui.set(libraryPanel.root, "Visible", not request.opened)
-		end
-		extraCommands.ThemeValue = function(request: Command)
-			assert(request.action == "ThemeValue")
-			assert(theme, "ThemeValue requires a theme store").write(request.id, request.value)
-		end
 		local inspector = Inspector(ui)(session, right, {
 			tokens = options.tokens,
 			play = function(sequence: string)
@@ -631,16 +612,11 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				if instance == nil then
 					return nil
 				end
-				local scale = view.zoom:peek()
-				if key == "width" then
-					return ui.xy(instance, "AbsoluteSize").X / scale
-				elseif key == "height" then
-					return ui.xy(instance, "AbsoluteSize").Y / scale
-				end
-				return nil
+				local extent, scale = ui.xy(instance, "AbsoluteSize"), view.zoom:peek()
+				return if key == "width" then extent.X / scale elseif key == "height" then extent.Y / scale else nil
 			end,
 		})
-		local connections: { UI.Connection } = {}
+		local connections = Chrome.connections()
 		local function action(
 			name: string,
 			text: string,
@@ -653,10 +629,8 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			local over = if primary then ui.rgb(56, 172, 255) else color.hover
 			local button =
 				set(chip(name, text, primary), { LayoutOrder = order, BackgroundColor3 = rest, Parent = container })
-			for _, connection in Theme.hover(button, rest, over, if primary then 0 else 1) do
-				connections[#connections + 1] = connection
-			end
-			connections[#connections + 1] = ui.connect(button, "Activated", function()
+			connections.hover(button, rest, over, if primary then 0 else 1)
+			connections.on(button, "Activated", function()
 				run()
 			end)
 			return button
@@ -665,46 +639,21 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		local editDesign = action("OpenDesign", "Edit Design", 9, leftTools, false, function()
 			execute { action = "OpenDesign" }
 		end)
-		local function cycling(
-			name: string,
-			choices: { string },
-			initialChoice: string?,
-			select: (choice: string) -> ()
-		)
-			if #choices == 0 then
-				return
-			end
-			previewValues[name] = initialChoice or choices[1]
-			previewChoices[name] = table.clone(choices)
-			local button: Compose.Node? = nil
-			previewCommands[name] = function(choice: string)
-				assert(table.find(choices, choice), "Unknown choice for " .. name .. "; Read returns current previews")
-				select(choice)
-				previewValues[name] = choice
-				ui.set(assert(button), "Text", choice)
-			end
-			button = action(name, previewValues[name], previewOrder, leftTools, false, function()
-				local at = table.find(choices, previewValues[name]) or 1
-				execute { action = "Preview", name = name, choice = choices[at % #choices + 1] }
-			end)
-			previewOrder += 1
-		end
 		local deviceButton: Compose.Node? = nil
 		local gridButton: Compose.Node? = nil
 		local actualButton: Compose.Node? = nil
 		local cameraButton: Compose.Node? = nil
 		local scene = view.current().scene
 		if scene then
-			local presets: { Stage3D.Preset } = { "fit", "eye-height", "approach-20", "close-up", "top-down" }
 			cameraButton = action("Camera", "Camera", previewOrder, leftTools, false, function()
 				local at = 1
-				for index, preset in presets do
+				for index, preset in CAMERA_PRESETS do
 					if preset == scene.preset:peek() then
 						at = index
 						break
 					end
 				end
-				execute { action = "Camera", preset = presets[at % #presets + 1] }
+				execute { action = "Camera", preset = CAMERA_PRESETS[at % #CAMERA_PRESETS + 1] }
 			end)
 			previewOrder += 1
 		end
@@ -728,7 +677,20 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			previewOrder += 1
 		end
 		for _, preview in options.previews or {} do
-			cycling(preview.name, preview.choices, preview.initial, preview.select)
+			local name, choices = preview.name, preview.choices
+			previewValues[name] = preview.initial or choices[1]
+			previewChoices[name] = table.clone(choices)
+			local button = action(name, previewValues[name], previewOrder, leftTools, false, function()
+				local at = table.find(choices, previewValues[name]) or 1
+				execute { action = "Preview", name = name, choice = choices[at % #choices + 1] }
+			end)
+			previewCommands[name] = function(choice: string)
+				assert(table.find(choices, choice), "Unknown choice for " .. name .. "; Read returns current previews")
+				preview.select(choice)
+				previewValues[name] = choice
+				ui.set(button, "Text", choice)
+			end
+			previewOrder += 1
 		end
 		local undo = action("Undo", "Undo", 1, rightTools, false, session.undo)
 		local redo = action("Redo", "Redo", 2, rightTools, false, session.redo)
@@ -743,23 +705,11 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 		ui.set(divider(3), "Parent", rightTools)
 		action("Duplicate", "Duplicate", 4, rightTools, false, session.duplicate)
 		action("Delete", "Delete", 5, rightTools, false, session.remove)
-		local textControl: Compose.Node? = nil
 		if theme then
+			local panel = theme.root
 			action("Theme", "Theme", 9, rightTools, false, function()
-				execute { action = "Theme", opened = ui.get(theme.root, "Visible") ~= true }
+				execute { action = "Theme", opened = ui.get(panel, "Visible") ~= true }
 			end)
-		end
-		extraCommands.TextSize = function(request: Command)
-			assert(request.action == "TextSize")
-			local chosen = request.size
-			assert(chosen == 15 or chosen == 17 or chosen == 19, "TextSize requires 15, 17 or 19")
-			local changed =
-				assert(options.runtime.host.render.setAttribute, "Design text size requires host attributes")
-			local ok, failure = changed(parent, "ComposeDesignTextSize", chosen)
-			assert(ok, failure)
-			textSize = chosen
-			ui.setTextSize(chosen)
-			ui.set(assert(textControl), "Text", `Text {chosen}`)
 		end
 		textControl = action("TextSize", `Text {textSize}`, 8, rightTools, false, function()
 			execute { action = "TextSize", size = if textSize < 17 then 17 elseif textSize < 19 then 19 else 15 }
@@ -784,7 +734,7 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 					Parent = inputAction,
 				})
 			end
-			connections[#connections + 1] = ui.connect(inputAction, "Pressed", function()
+			connections.on(inputAction, "Pressed", function()
 				local focused = ui.optionalNode(ui.call(ui.service "UserInputService", "GetFocusedTextBox"))
 				if nested == nil and not focused then
 					run()
@@ -847,66 +797,49 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 			session.selectRelative "previous"
 		end, { { keyCode "Tab", keyCode "LeftShift" } })
 		ui.set(context, "Parent", root)
-		connections[#connections + 1] = ui.connect(zoomLabel, "Activated", view.fit)
-		local link = if options.link then Design.link(session, options.link) else nil
-		extraCommands.Import = function()
-			assert(link, "Import requires a source link").import()
-		end
-		local unlink = if link then Compose.owner.own(ui.owner, link.dispose) else nil
-		if link then
-			local active = link
-			connections[#connections + 1] = ui.connect(syncButton, "Activated", function()
+		connections.on(zoomLabel, "Activated", view.fit)
+		local unlink: (() -> ())? = nil
+		if options.link then
+			local active = Design.link(session, options.link)
+			link, unlink = active, Compose.owner.own(ui.owner, active.dispose)
+			connections.on(syncButton, "Activated", function()
 				if active.status:peek() ~= "synchronized" then
 					execute { action = "Import" }
 				end
 			end)
 		end
-		local owner = Compose.createRootOwner(function()
+		local function follow(button: Compose.Node?, read: (Compose.Use) -> string)
+			if button then
+				Compose.watch(function(use: Compose.Use)
+					ui.set(button, "Text", read(use))
+				end)
+			end
+		end
+		local release = Chrome.watching(function()
 			Compose.watch(function(use: Compose.Use)
 				local node = Design.document.find(use(session.document).root, use(session.selected))
 				local kind = if node then library.kinds[node.kind] else nil
 				ui.set(editDesign, "Visible", kind ~= nil and kind.design ~= nil and kind.design.save ~= nil)
 			end)
-			if gridButton then
-				local button = gridButton
-				Compose.watch(function(use: Compose.Use)
-					ui.set(button, "Text", if use(view.all) then "Single device" else "All devices")
-				end)
-			end
-			if actualButton then
-				local button = actualButton
-				Compose.watch(function(use: Compose.Use)
-					use(view.device)
-					ui.set(button, "Text", if use(view.current().actualSize) then "Fit size" else "Actual size")
-				end)
-			end
-			if cameraButton and scene then
-				local button, activeScene = cameraButton, scene
-				Compose.watch(function(use: Compose.Use)
-					local chosen = use(activeScene.preset)
-					ui.set(button, "Text", "Camera · " .. (CAMERA_NAMES[chosen] or chosen))
-				end)
-			end
-			if deviceButton then
-				local button = deviceButton
-				Compose.watch(function(use: Compose.Use)
-					ui.set(button, "Text", use(view.device).name)
-				end)
-			end
+			follow(gridButton, function(use: Compose.Use): string
+				return if use(view.all) then "Single device" else "All devices"
+			end)
+			follow(actualButton, function(use: Compose.Use): string
+				use(view.device)
+				return if use(view.current().actualSize) then "Fit size" else "Actual size"
+			end)
+			follow(cameraButton, function(use: Compose.Use): string
+				local chosen = use(assert(scene).preset)
+				return "Camera · " .. (CAMERA_NAMES[chosen] or chosen)
+			end)
+			follow(deviceButton, function(use: Compose.Use): string
+				return use(view.device).name
+			end)
 			if link then
 				local active = link
 				Compose.watch(function(use: Compose.Use)
-					local state = use(active.status)
-					set(syncButton, {
-						Text = if state == "synchronized"
-							then "● Source synced"
-							elseif state == "conflict" then "▲ Source changed · Import"
-							else "○ Custom source · Import",
-						TextColor3 = if state == "synchronized"
-							then ui.rgb(80, 200, 120)
-							elseif state == "conflict" then color.danger
-							else color.tertiary,
-					})
+					local look = SYNC[use(active.status)]
+					set(syncButton, { Text = look.text, TextColor3 = look.color })
 				end)
 			end
 			Compose.watch(function(use: Compose.Use)
@@ -916,18 +849,17 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 					{ Text = message or "Ready", TextColor3 = if message then color.danger else color.tertiary }
 				)
 			end)
-			Compose.watch(function(use: Compose.Use)
-				ui.set(zoomLabel, "Text", `{math.round(use(view.zoom) * 100)}%`)
+			follow(zoomLabel, function(use: Compose.Use): string
+				return `{math.round(use(view.zoom) * 100)}%`
 			end)
-			Compose.watch(function(use: Compose.Use)
-				ui.set(heading, "Text", `{use(session.document).name}  <font color="#78787E">· {library.name}</font>`)
+			follow(heading, function(use: Compose.Use): string
+				return `{use(session.document).name}  <font color="#78787E">· {library.name}</font>`
 			end)
 			Compose.watch(function(use: Compose.Use)
 				ui.set(undo, "TextColor3", if use(session.canUndo) then color.text else color.tertiary)
 				ui.set(redo, "TextColor3", if use(session.canRedo) then color.text else color.tertiary)
 			end)
-		end, ui.runtime.reactor)
-		local release = Compose.owner.own(ui.owner, owner.dispose)
+		end)
 		return {
 			root = root,
 			session = session,
@@ -942,9 +874,7 @@ return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node,
 				if unlink then
 					unlink()
 				end
-				for _, connection in connections do
-					connection:Disconnect()
-				end
+				connections.clear()
 				if prompt then
 					prompt.dispose()
 				end

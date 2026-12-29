@@ -10,9 +10,7 @@ local ownedFrame = require "../ownership/frame"
 local cellModule = require "../reactive/cell"
 
 export type Direction = CoreTypes.TimelineDirection
-
 export type Options = CoreTypes.TimelineOptions
-
 export type Timeline = CoreTypes.Timeline
 
 local function positive(name: string, value: number)
@@ -73,21 +71,8 @@ local function createTimelines(host: Host.Host, ownerOf: (primitive: string) -> 
 
 			local run = since / duration
 			local finished = run >= repeats
-			local index: number
-			local fraction: number
-			if finished then
-				local whole = math.floor(repeats)
-				if repeats == whole then
-					index = whole - 1
-					fraction = 1
-				else
-					index = whole
-					fraction = repeats - whole
-				end
-			else
-				index = math.floor(run)
-				fraction = run - index
-			end
+			local index = if finished then math.ceil(repeats) - 1 else math.floor(run)
+			local fraction = (if finished then repeats else run) - index
 			if direction == "alternate" and index % 2 == 1 then
 				fraction = 1 - fraction
 			end

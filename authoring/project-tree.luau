@@ -71,6 +71,14 @@ local function startsWith(text: string, prefix: string): boolean
 	return string.sub(text, 1, #prefix) == prefix
 end
 
+local function endsWith(text: string, suffix: string): boolean
+	return #suffix <= #text and string.sub(text, #text - #suffix + 1) == suffix
+end
+
+local function treeKey(at: { string }, name: string): string
+	return table.concat(at, "/") .. "/" .. name
+end
+
 local function mountLabel(m: Mount): string
 	return table.concat(m.at, ".") .. "." .. m.name
 end
@@ -96,10 +104,8 @@ local function validateMount(m: Mount, i: number)
 end
 
 local function refuseBareRelativeRequires(mounts: { Mount }?)
-	local listed: { Mount } = mounts or {}
-	for _, m in listed do
-		local requires: { string } = m.requires or {}
-		for _, req in requires do
+	for _, m in mounts or {} do
+		for _, req in m.requires or {} do
 			if startsWith(req, "./") or startsWith(req, "../") then
 				fail("bare-relative-require", ("mount %q requires %q by relative path"):format(mountLabel(m), req), {
 					key = req,
@@ -112,33 +118,34 @@ local function refuseBareRelativeRequires(mounts: { Mount }?)
 	end
 end
 
+local function matchesAny(path: string, patterns: { string }?, matches: (string, string) -> boolean): boolean
+	for _, pattern in patterns or {} do
+		if matches(path, pattern) then
+			return true
+		end
+	end
+	return false
+end
+
 local function excluded(m: Mount, v: Variant?): boolean
 	if v == nil then
 		return false
 	end
 	local path = m.path
-	if path ~= nil then
-		if v.excludeExact ~= nil and table.find(v.excludeExact, path) ~= nil then
-			return true
-		end
-		for _, prefix in v.excludePrefixes or {} do
-			if startsWith(path, prefix) then
-				return true
-			end
-		end
-		for _, suffix in v.excludeSuffixes or {} do
-			if #suffix <= #path and string.sub(path, #path - #suffix + 1) == suffix then
-				return true
-			end
-		end
+	if
+		path ~= nil
+		and (
+			(v.excludeExact ~= nil and table.find(v.excludeExact, path) ~= nil)
+			or matchesAny(path, v.excludePrefixes, startsWith)
+			or matchesAny(path, v.excludeSuffixes, endsWith)
+		)
+	then
+		return true
 	end
-	if v.excludeAt ~= nil then
-		local mountKey = table.concat(m.at, "/") .. "/" .. m.name
-		for _, entry in v.excludeAt do
-			local entryKey = table.concat(entry.at, "/") .. "/" .. entry.name
-			if mountKey == entryKey or startsWith(mountKey, entryKey .. "/") then
-				return true
-			end
+	local mountKey = treeKey(m.at, m.name)
+	for _, entry in v.excludeAt or {} do
+		if startsWith(mountKey .. "/", treeKey(entry.at, entry.name) .. "/") then
+			return true
 		end
 	end
 	return false
@@ -152,7 +159,7 @@ local function selectMounts(plan: Plan, v: Variant?): { Mount }
 			table.insert(selected, m)
 		end
 	end
-	for i, m in if v ~= nil and v.mounts ~= nil then v.mounts else {} do
+	for i, m in (if v ~= nil then v.mounts else nil) or {} do
 		validateMount(m, i)
 		table.insert(selected, m)
 	end
@@ -167,11 +174,8 @@ local function enforceSiblingClosure(mounts: { Mount })
 		end
 	end
 	for _, m in mounts do
-		if m.siblings == nil then
-			continue
-		end
 		local parent = table.concat(m.at, "/")
-		for _, sibling in m.siblings do
+		for _, sibling in m.siblings or {} do
 			if not placed[parent .. "\0" .. sibling] then
 				fail("unmounted-sibling", ("mount %q needs sibling %q beside it"):format(mountLabel(m), sibling), {
 					key = sibling,
@@ -219,22 +223,16 @@ end
 
 local function nodeFor(m: Mount): Node
 	local node: Node = {}
-	if m.path ~= nil then
-		node["$path"] = m.path
+	local function put(key: string, value: RojoValue?)
+		if value ~= nil then
+			node[key] = value
+		end
 	end
-	if m.className ~= nil then
-		node["$className"] = m.className
-	end
-	local properties, attributes = copyRojoValues(m.properties), copyRojoValues(m.attributes)
-	if properties ~= nil then
-		node["$properties"] = properties
-	end
-	if attributes ~= nil then
-		node["$attributes"] = attributes
-	end
-	if m.ignoreUnknownInstances ~= nil then
-		node["$ignoreUnknownInstances"] = m.ignoreUnknownInstances
-	end
+	put("$path", m.path)
+	put("$className", m.className)
+	put("$properties", copyRojoValues(m.properties))
+	put("$attributes", copyRojoValues(m.attributes))
+	put("$ignoreUnknownInstances", m.ignoreUnknownInstances)
 	return node
 end
 

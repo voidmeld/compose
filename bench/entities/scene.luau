@@ -2,10 +2,6 @@
 
 local Environment = require "../cost-model"
 
-local NEAR, MIDDLE = 1, 2
-
-local EFFECT_SLOTS = 16
-
 local AUTHORED_PARTS = 12
 
 local function authored(Instance: Environment.InstanceFactory, name: string): Environment.Instance
@@ -26,23 +22,24 @@ local function drawsMesh(tier: number): boolean
 end
 
 local function transparencyFor(tier: number): number
-	if tier == NEAR then
-		return 0
-	elseif tier == MIDDLE then
-		return 0.25
-	end
-	return 0.75
+	return if tier == 1 then 0 elseif tier == 2 then 0.25 else 0.75
 end
 
-local function effectSlot(sequence: number): number
-	return ((sequence - 1) % EFFECT_SLOTS) + 1
+export type LogEntry = { id: number, text: string }
+
+local function logLine(id: number, tick: number, source: number, amount: number): LogEntry
+	return { id = id, text = ("%d: %d changed by %d"):format(tick, source, amount) }
 end
 
 return {
-	EFFECT_SLOTS = EFFECT_SLOTS,
-	AUTHORED_PARTS = AUTHORED_PARTS,
+	SUMMARY_ROWS = 40,
+	BURST_LOG_LINES = 16,
+	LOG_WINDOW = 32,
+	FLOATING_TEXT_SLOTS = 24,
+	METERS = 6,
+	EFFECT_SLOTS = 16,
 	authored = authored,
 	drawsMesh = drawsMesh,
 	transparencyFor = transparencyFor,
-	effectSlot = effectSlot,
+	logLine = logLine,
 }

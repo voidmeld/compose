@@ -71,9 +71,28 @@ local function blank(source: string, keepQuotes: boolean?): string
 	return table.concat(out)
 end
 
+local function spans(source: string, pattern: string, from: number?): () -> (number?, number, string)
+	local cursor = from or 1
+	return function()
+		local start, stop, capture: unknown = string.find(source, pattern, cursor)
+		if start == nil or stop == nil or cursor > #source then
+			return nil, 0, ""
+		end
+		cursor = math.max(start, stop) + 1
+		return start, stop, if type(capture) == "string" then capture else ""
+	end
+end
+
 local function lineOf(source: string, position: number): number
 	local _, newlines = string.gsub(string.sub(source, 1, position - 1), "\n", "")
 	return newlines + 1
 end
 
-return { skipQuoted = skipQuoted, skipLong = skipLong, skipComment = skipComment, blank = blank, lineOf = lineOf }
+return {
+	skipQuoted = skipQuoted,
+	skipLong = skipLong,
+	skipComment = skipComment,
+	blank = blank,
+	spans = spans,
+	lineOf = lineOf,
+}

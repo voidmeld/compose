@@ -143,5 +143,4 @@ return {
 	create = create,
 	build = build,
 	query = query,
-	keyOf = keyOf,
 }

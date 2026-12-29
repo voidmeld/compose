@@ -55,6 +55,14 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 			Graph.markStale(node, Graph.DIRTY)
 		end
 	end
+	local function markProjections()
+		for _, node in projections do
+			Graph.markStale(node, Graph.DIRTY)
+		end
+		if nilProjection then
+			Graph.markStale(nilProjection, Graph.DIRTY)
+		end
+	end
 	local function readSource(use: Types.Use): K
 		return use(assert(readable))
 	end
@@ -83,12 +91,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 			router.state = Graph.CLEAN
 			router.retry = true
 			markRouterDirty()
-			for _, node in projections do
-				Graph.markStale(node, Graph.DIRTY)
-			end
-			if nilProjection then
-				Graph.markStale(nilProjection, Graph.DIRTY)
-			end
+			markProjections()
 			return
 		end
 		local recovering = failed
@@ -103,12 +106,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 		publish(projectionOf(previous), rawequal(previous, current))
 		publish(projectionOf(current), true)
 		if recovering then
-			for _, node in projections do
-				Graph.markStale(node, Graph.DIRTY)
-			end
-			if nilProjection then
-				Graph.markStale(nilProjection, Graph.DIRTY)
-			end
+			markProjections()
 		end
 	end
 	router.onStale = markRouterDirty

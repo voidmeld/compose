@@ -1,65 +1,39 @@
 --!strict
 
 local UI = require "./ui"
+local Math = require "./math"
 local Compose = require "../src/core"
 local Design = require "../src/design"
 
 export type Layers = { root: Compose.Node, dispose: () -> () }
-export type Options = { indent: number? }
 
 return function(ui: UI.UI)
-	local Theme = require "./theme"(ui)
+	local Chrome = require "./chrome"(ui)
+	local Theme = Chrome.theme
 	local set, color, size = Theme.set, Theme.color, Theme.size
 	local udim, udim2, enum = ui.values.udim, ui.values.udim2, ui.values.enum
 
 	type Row = { button: Compose.Node, glyph: Compose.Node, name: Compose.Node }
 
-	local function row(id: string): Row
-		local button = set(Theme.button(id, ""), { Size = udim2(1, 0, 0, size.row), BackgroundColor3 = color.hover })
-		Theme.corner(button, 4)
-		local glyph = set(Theme.label("", color.tertiary, size.small, Theme.font.bold), {
-			Name = "Glyph",
-			Size = udim2(0, 16, 1, 0),
-			TextXAlignment = enum("TextXAlignment", "Center"),
-			Parent = button,
-		})
-		local name = set(Theme.label("", color.secondary, size.text), {
-			Name = "Title",
-			Size = udim2(1, -74, 1, 0),
-			Position = udim2(0, 22, 0, 0),
-			Parent = button,
-		})
-		return { button = button, glyph = glyph, name = name }
-	end
-
-	return function(session: Design.Session, parent: Compose.Node, options: Options?): Layers
-		local indent = if options and options.indent then options.indent else 16
+	return function(session: Design.Session, parent: Compose.Node): Layers
 		local scroller = set(Theme.scroller "DesignLayers", { Size = udim2(1, 0, 1, 0), Parent = parent })
 		Theme.list(scroller, enum("FillDirection", "Vertical"), 1)
 		Theme.pad(scroller, 8, 8, 4, 8)
 		local rows: { [string]: Row } = {}
 		local UserInputService = ui.service "UserInputService"
-		local mouse1, mouse2, mouseMove =
-			enum("UserInputType", "MouseButton1"),
-			enum("UserInputType", "MouseButton2"),
-			enum("UserInputType", "MouseMovement")
+		local mouse1, mouse2 = Chrome.mouse1, Chrome.mouse2
 		local menu = set(Theme.frame("LayerContextMenu", color.panel), {
 			Size = udim2(0, 160, 0, 64),
 			Visible = false,
 			ZIndex = 30,
 			Parent = parent,
 		})
-		local menuConnections: { UI.Connection } = {
-			ui.connect(UserInputService, "InputBegan", function(input: Compose.Node)
-				if ui.get(input, "UserInputType") == mouse1 then
-					local point = Theme.point(input)
-					local at, extent = ui.xy(menu, "AbsolutePosition"), ui.xy(menu, "AbsoluteSize")
-					if point.X < at.X or point.Y < at.Y or point.X > at.X + extent.X or point.Y > at.Y + extent.Y then
-						ui.set(menu, "Visible", false)
-					end
-				end
-			end),
-		}
+		local menuConnections = Chrome.connections()
+		menuConnections.on(UserInputService, "InputBegan", function(input: Compose.Node)
+			if ui.get(input, "UserInputType") == mouse1 and not Chrome.within(Theme.point(input), menu) then
+				ui.set(menu, "Visible", false)
+			end
+		end)
 		for index, action in { "Wrap", "Unwrap" } do
 			local button = set(Theme.button(action, action), {
 				BackgroundColor3 = color.panel,
@@ -69,7 +43,7 @@ return function(ui: UI.UI)
 				ZIndex = 31,
 				Parent = menu,
 			})
-			menuConnections[#menuConnections + 1] = ui.connect(button, "Activated", function()
+			menuConnections.on(button, "Activated", function()
 				ui.set(menu, "Visible", false)
 				if action == "Wrap" then
 					session.wrap()
@@ -124,35 +98,24 @@ return function(ui: UI.UI)
 			return nil, nil
 		end
 		local function showDrop(drop: Drop?, entry: Row?, point: UI.Point)
-			ui.set(indicator, "Visible", false)
 			if drop == nil or entry == nil then
+				ui.set(indicator, "Visible", false)
 				return
 			end
 			local origin = ui.xy(parent, "AbsolutePosition")
 			local at, extent = ui.xy(entry.button, "AbsolutePosition"), ui.xy(entry.button, "AbsoluteSize")
-			if drop.into then
-				set(indicator, {
-					Position = udim2(0, at.X - origin.X, 0, at.Y - origin.Y),
-					Size = udim2(0, extent.X, 0, extent.Y),
-					BackgroundTransparency = 0.8,
-					Visible = true,
-				})
-			else
-				local y = if (point.Y - at.Y) / extent.Y <= 0.5 then at.Y else at.Y + extent.Y
-				set(indicator, {
-					Position = udim2(0, at.X - origin.X, 0, y - origin.Y - 1),
-					Size = udim2(0, extent.X, 0, 2),
-					BackgroundTransparency = 0,
-					Visible = true,
-				})
-			end
+			local upper = (point.Y - at.Y) / extent.Y <= 0.5
+			local top = if drop.into then at.Y else (if upper then at.Y else at.Y + extent.Y) - 1
+			set(indicator, {
+				Position = udim2(0, at.X - origin.X, 0, top - origin.Y),
+				Size = udim2(0, extent.X, 0, if drop.into then extent.Y else 2),
+				BackgroundTransparency = if drop.into then 0.8 else 0,
+				Visible = true,
+			})
 		end
-		local connections: { UI.Connection } = {}
+		local connections = Chrome.connections()
 		local function clear()
-			for _, connection in connections do
-				connection:Disconnect()
-			end
-			table.clear(connections)
+			connections.clear()
 			for _, entry in rows do
 				ui.destroy(entry.button)
 			end
@@ -172,19 +135,17 @@ return function(ui: UI.UI)
 				ui.set(entry.glyph, "TextColor3", if active then color.accent else color.tertiary)
 			end
 		end
-		local root = Compose.createRootOwner(function()
+		local release = Chrome.watching(function()
 			Compose.watch(function(use: Compose.Use)
 				local value = use(session.document)
 				ui.set(menu, "Visible", false)
 				clear()
 				for order, entry in Design.document.nodes(value.root) do
 					local node = entry.node
-					local created = row(node.id)
+					local created = Chrome.row(node.id, Theme.glyph[node.kind] or "◇", node.name, 74)
 					ui.set(created.button, "LayoutOrder", order)
-					ui.set(created.glyph, "Text", Theme.glyph[node.kind] or "◇")
-					ui.set(created.name, "Text", node.name)
 					set(ui.new "UIPadding", {
-						PaddingLeft = udim(0, 6 + entry.depth * indent),
+						PaddingLeft = udim(0, 6 + entry.depth * 16),
 						PaddingRight = udim(0, 6),
 						Parent = created.button,
 					})
@@ -200,7 +161,7 @@ return function(ui: UI.UI)
 							Position = udim2(1, -54 + (index - 1) * 24, 0, 0),
 							Parent = created.button,
 						})
-						connections[#connections + 1] = ui.connect(toggle, "Activated", function()
+						connections.on(toggle, "Activated", function()
 							if action == "Hide" then
 								session.hide(id, not active)
 							else
@@ -208,52 +169,43 @@ return function(ui: UI.UI)
 							end
 						end)
 					end
-					connections[#connections + 1] = ui.connect(
-						created.button,
-						"Activated",
-						function(input: Compose.Node?)
-							if consumed == id then
-								consumed = nil
-								return
-							end
-							if dragging and dragging.active then
-								return
-							end
-							local shift, command =
-								ui.modified(input, { "Shift" }), ui.modified(input, { "Ctrl", "Meta" })
-							session.select(id, if command then "toggle" elseif shift then "range" else "replace")
+					connections.on(created.button, "Activated", function(input: Compose.Node?)
+						if consumed == id then
+							consumed = nil
+							return
 						end
-					)
-					connections[#connections + 1] = ui.connect(
-						created.button,
-						"InputBegan",
-						function(input: Compose.Node)
-							local kind = ui.get(input, "UserInputType")
-							if kind == mouse2 then
-								if not table.find(session.selection:peek(), id) then
-									session.select(id)
-								end
-								local point = Theme.point(input)
-								local origin, extent = ui.xy(parent, "AbsolutePosition"), ui.xy(parent, "AbsoluteSize")
-								set(menu, {
-									Position = udim2(
-										0,
-										math.clamp(point.X - origin.X, 0, math.max(0, extent.X - 160)),
-										0,
-										math.clamp(point.Y - origin.Y, 0, math.max(0, extent.Y - 64))
-									),
-									Visible = true,
-								})
-							elseif kind == mouse1 and node.id ~= value.root.id then
-								consumed = nil
-								dragging = { id = id, start = Theme.point(input), active = false, drop = nil }
-							end
+						if dragging and dragging.active then
+							return
 						end
-					)
-					connections[#connections + 1] = ui.connect(created.button, "MouseEnter", function()
+						local shift, command = ui.modified(input, { "Shift" }), ui.modified(input, { "Ctrl", "Meta" })
+						session.select(id, if command then "toggle" elseif shift then "range" else "replace")
+					end)
+					connections.on(created.button, "InputBegan", function(input: Compose.Node)
+						local kind = ui.get(input, "UserInputType")
+						if kind == mouse2 then
+							if not table.find(session.selection:peek(), id) then
+								session.select(id)
+							end
+							local point = Theme.point(input)
+							local origin, extent = ui.xy(parent, "AbsolutePosition"), ui.xy(parent, "AbsoluteSize")
+							set(menu, {
+								Position = udim2(
+									0,
+									math.clamp(point.X - origin.X, 0, math.max(0, extent.X - 160)),
+									0,
+									math.clamp(point.Y - origin.Y, 0, math.max(0, extent.Y - 64))
+								),
+								Visible = true,
+							})
+						elseif kind == mouse1 and node.id ~= value.root.id then
+							consumed = nil
+							dragging = { id = id, start = Theme.point(input), active = false, drop = nil }
+						end
+					end)
+					connections.on(created.button, "MouseEnter", function()
 						session.hovered:set(id)
 					end)
-					connections[#connections + 1] = ui.connect(created.button, "MouseLeave", function()
+					connections.on(created.button, "MouseLeave", function()
 						if session.hovered:peek() == id then
 							session.hovered:set(nil)
 						end
@@ -267,27 +219,22 @@ return function(ui: UI.UI)
 				use(session.document)
 				paint(use(session.selection), use(session.hovered))
 			end)
-		end, ui.runtime.reactor)
-		local release = Compose.owner.own(ui.owner, root.dispose)
-		menuConnections[#menuConnections + 1] = ui.connect(
-			UserInputService,
-			"InputChanged",
-			function(input: Compose.Node)
-				local drag = dragging
-				if drag == nil or ui.get(input, "UserInputType") ~= mouseMove then
-					return
-				end
-				local point = Theme.point(input)
-				if not drag.active and math.sqrt((point.X - drag.start.X) ^ 2 + (point.Y - drag.start.Y) ^ 2) < 4 then
-					return
-				end
-				drag.active = true
-				local drop, entry = dropAt(point, drag.id)
-				drag.drop = drop
-				showDrop(drop, entry, point)
+		end)
+		menuConnections.on(UserInputService, "InputChanged", function(input: Compose.Node)
+			local drag = dragging
+			if drag == nil or ui.get(input, "UserInputType") ~= Chrome.mouseMove then
+				return
 			end
-		)
-		menuConnections[#menuConnections + 1] = ui.connect(UserInputService, "InputEnded", function(input: Compose.Node)
+			local point = Theme.point(input)
+			if not drag.active and Math.length(Math.sub(point, drag.start)) < 4 then
+				return
+			end
+			drag.active = true
+			local drop, entry = dropAt(point, drag.id)
+			drag.drop = drop
+			showDrop(drop, entry, point)
+		end)
+		menuConnections.on(UserInputService, "InputEnded", function(input: Compose.Node)
 			local drag = dragging
 			if drag == nil or ui.get(input, "UserInputType") ~= mouse1 then
 				return
@@ -304,9 +251,7 @@ return function(ui: UI.UI)
 			dispose = function()
 				release()
 				clear()
-				for _, connection in menuConnections do
-					connection:Disconnect()
-				end
+				menuConnections.clear()
 				ui.destroy(menu)
 				ui.destroy(indicator)
 				ui.destroy(scroller)

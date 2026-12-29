@@ -2,6 +2,7 @@
 
 local Compose = require "./src/core"
 local Dynamic = require "./src/core/dynamic"
+local Failures = require "@self/failures"
 
 type Node = Compose.Node
 
@@ -116,7 +117,8 @@ local function create(options: Options?): TestScene
 	local records: { [Node]: Record } = {}
 	local sequence = 0
 	local counts = zeroCounts()
-	local failures: { [string]: number } = {}
+	local failures = Failures.create "TestScene"
+	local checkFailure = failures.check
 	local clock = 0
 	local frameListeners: { (number) -> () } = {}
 
@@ -129,15 +131,6 @@ local function create(options: Options?): TestScene
 			)
 		end
 		return record
-	end
-
-	local function checkFailure(operation: Operation)
-		local remaining = failures[operation]
-		if remaining == nil or remaining <= 0 then
-			return
-		end
-		failures[operation] = remaining - 1
-		error(("TestScene: injected failure in %s"):format(operation), 0)
 	end
 
 	local function newNode(kind: string): Node
@@ -157,20 +150,30 @@ local function create(options: Options?): TestScene
 		return node
 	end
 
-	local function indexOfChild(record: Record, child: Node): number?
-		for index, candidate in record.children do
-			if candidate == child then
-				return index
-			end
+	local function detach<T>(entries: { T }, entry: T)
+		local at = table.find(entries, entry)
+		if at ~= nil then
+			table.remove(entries, at)
 		end
-		return nil
 	end
 
-	local function detach(record: Record, child: Node)
-		local at = indexOfChild(record, child)
-		if at ~= nil then
-			table.remove(record.children, at)
+	local function subscribe<T>(entries: { T }, entry: T, released: (() -> ())?): () -> ()
+		table.insert(entries, entry)
+		local removed = false
+		return function()
+			if removed then
+				return
+			end
+			removed = true
+			if released then
+				released()
+			end
+			detach(entries, entry)
 		end
+	end
+
+	local function releaseFrameListener()
+		counts.frameListeners -= 1
 	end
 
 	local eventKinds: { [string]: true } = {}
@@ -210,9 +213,7 @@ local function create(options: Options?): TestScene
 
 	local function setAttribute(node: Node, name: string, value: unknown): (boolean, string?)
 		counts.setAttribute += 1
-		local injected = failures.setAttribute
-		if injected ~= nil and injected > 0 then
-			failures.setAttribute = injected - 1
+		if failures.refuses "setAttribute" then
 			return false, "TestScene: injected refusal in setAttribute"
 		end
 		local kind = type(value)
@@ -239,7 +240,7 @@ local function create(options: Options?): TestScene
 
 		local previousParent = childRecord.parent
 		if previousParent ~= nil then
-			detach(recordOf(previousParent, "insertChild"), child)
+			detach(recordOf(previousParent, "insertChild").children, child)
 		end
 
 		local at = if position ~= nil then position else #parentRecord.children + 1
@@ -252,7 +253,7 @@ local function create(options: Options?): TestScene
 		checkFailure "moveChild"
 		counts.moveChild += 1
 		local parentRecord = recordOf(parent, "moveChild")
-		local at = indexOfChild(parentRecord, child)
+		local at = table.find(parentRecord.children, child)
 		if at == nil then
 			error("TestScene.moveChild: the node is not a child of that parent", 0)
 		end
@@ -269,12 +270,11 @@ local function create(options: Options?): TestScene
 		if parentRecord == nil or childRecord == nil or childRecord.parent ~= parent then
 			return
 		end
-		detach(parentRecord, child)
+		detach(parentRecord.children, child)
 		childRecord.parent = nil
 	end
 
-	local destroyNode: (node: Node) -> ()
-	function destroyNode(node: Node)
+	local function destroyNode(node: Node)
 		checkFailure "destroyNode"
 		local record = records[node]
 		if record == nil then
@@ -284,7 +284,7 @@ local function create(options: Options?): TestScene
 
 		local parent = record.parent
 		if parent ~= nil and records[parent] ~= nil then
-			detach(records[parent], node)
+			detach(records[parent].children, node)
 		end
 
 		for _, child in table.clone(record.children) do
@@ -298,34 +298,13 @@ local function create(options: Options?): TestScene
 		checkFailure "connectEvent"
 		counts.connectEvent += 1
 		local record = recordOf(node, "connectEvent")
-		local bucket = record.handlers[event]
-		if bucket == nil then
-			bucket = {}
-			record.handlers[event] = bucket
-		end
-		local function relay(...: unknown)
+		local bucket = record.handlers[event] or {}
+		record.handlers[event] = bucket
+		return subscribe(bucket, function(...: unknown)
 			Dynamic.invoke(handler, ...)
-		end
-		table.insert(bucket, relay)
-
-		local disconnected = false
-		return function()
-			if disconnected then
-				return
-			end
-			disconnected = true
+		end, function()
 			counts.disconnectEvent += 1
-			local current = record.handlers[event]
-			if current == nil then
-				return
-			end
-			for index, candidate in current do
-				if candidate == relay then
-					table.remove(current, index)
-					break
-				end
-			end
-		end
+		end)
 	end
 
 	local function classifyKey(node: Node, key: string): Compose.KeyKind
@@ -343,49 +322,14 @@ local function create(options: Options?): TestScene
 	local function observeProperty(node: Node, key: string, listener: () -> ()): () -> ()
 		counts.observeProperty += 1
 		local record = recordOf(node, "observeProperty")
-		local bucket = record.observers[key]
-		if bucket == nil then
-			bucket = {}
-			record.observers[key] = bucket
-		end
-		table.insert(bucket, listener)
-
-		local disconnected = false
-		return function()
-			if disconnected then
-				return
-			end
-			disconnected = true
-			local current = record.observers[key]
-			if current == nil then
-				return
-			end
-			for index, candidate in current do
-				if candidate == listener then
-					table.remove(current, index)
-					break
-				end
-			end
-		end
+		local bucket = record.observers[key] or {}
+		record.observers[key] = bucket
+		return subscribe(bucket, listener)
 	end
 
 	local function onFrame(listener: (number) -> ()): () -> ()
 		counts.frameListeners += 1
-		table.insert(frameListeners, listener)
-		local removed = false
-		return function()
-			if removed then
-				return
-			end
-			removed = true
-			counts.frameListeners -= 1
-			for index, candidate in frameListeners do
-				if candidate == listener then
-					table.remove(frameListeners, index)
-					break
-				end
-			end
-		end
+		return subscribe(frameListeners, listener, releaseFrameListener)
 	end
 
 	type PhaseEntry = { body: (number) -> (), priority: number, order: number, live: boolean }
@@ -397,20 +341,14 @@ local function create(options: Options?): TestScene
 		phaseOrder += 1
 		local entry: PhaseEntry = { body = listener, priority = priority or 0, order = phaseOrder, live = true }
 		counts.frameListeners += 1
-		table.insert(listeners, entry)
-		local removed = false
-		return function()
-			if removed then
-				return
-			end
-			removed = true
+		return subscribe(listeners, entry, function()
 			entry.live = false
-			counts.frameListeners -= 1
-			local at = table.find(listeners, entry)
-			if at then
-				table.remove(listeners, at)
-			end
-		end
+			releaseFrameListener()
+		end)
+	end
+
+	local function describe(record: Record): string
+		return ("%s#%d"):format(record.kind, record.sequence)
 	end
 
 	local function describeNode(node: Node): string
@@ -418,7 +356,7 @@ local function create(options: Options?): TestScene
 		if record == nil then
 			return "<destroyed node>"
 		end
-		return ("%s#%d"):format(record.kind, record.sequence)
+		return describe(record)
 	end
 
 	local host: Compose.Host = {
@@ -507,7 +445,7 @@ local function create(options: Options?): TestScene
 		end)
 		local described: { string } = {}
 		for _, record in live do
-			table.insert(described, ("%s#%d"):format(record.kind, record.sequence))
+			table.insert(described, describe(record))
 		end
 		return described
 	end
@@ -599,29 +537,25 @@ local function create(options: Options?): TestScene
 				end
 				return a.order < b.order
 			end)
-			local failures: { string } = {}
+			local reported: { string } = {}
 			for _, entry in ordered do
 				if entry.live then
 					local ok, failure: unknown = pcall(entry.body, delta)
 					if not ok then
-						table.insert(failures, tostring(failure))
+						table.insert(reported, tostring(failure))
 					end
 				end
 			end
-			if #failures > 0 then
-				error(table.concat(failures, "\n"), 0)
+			if #reported > 0 then
+				error(table.concat(reported, "\n"), 0)
 			end
 		end,
 		now = function(): number
 			return clock
 		end,
 
-		failNext = function(operation: Operation, times: number?)
-			failures[operation] = (failures[operation] or 0) + (if times ~= nil then times else 1)
-		end,
-		clearFailures = function()
-			table.clear(failures)
-		end,
+		failNext = failures.next,
+		clearFailures = failures.clear,
 
 		counts = function(): Counts
 			return table.clone(counts)

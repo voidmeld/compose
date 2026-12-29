@@ -6,7 +6,6 @@ local freeze: ({}) -> {} = table.freeze
 local CoreTypes = require "../types"
 local Children = require "../runtime/children"
 local Diagnostics = require "../diagnostics"
-local Host = require "../host"
 local Layout = require "../collection/layout"
 local Support = require "./support"
 local Types = require "../reactive/types"
@@ -14,17 +13,11 @@ local retain = require "../collection/retain"
 local cellModule = require "../reactive/cell"
 
 export type Viewport = CoreTypes.OrderedCollectionViewport
-
 export type Mode = CoreTypes.OrderedCollectionMode
 export type Direction = CoreTypes.OrderedCollectionDirection
-export type LayoutKind = CoreTypes.OrderedCollectionLayoutKind
 export type Align = CoreTypes.OrderedCollectionAlign
 
-export type LayoutOptions = CoreTypes.OrderedCollectionLayout
-
 export type Status = CoreTypes.OrderedCollectionStatus
-
-export type Controls<K> = CoreTypes.OrderedCollectionControls<K>
 
 export type Options<V, K> = CoreTypes.OrderedCollectionOptions<V, K>
 
@@ -54,17 +47,11 @@ local KNOWN_LAYOUT: { [string]: true } = {
 	crossGap = true,
 }
 
-local function numberOr(value: unknown, fallback: number): number
-	if value == nil then
-		return fallback
-	end
-	if type(value) == "number" and value == value then
-		return value
-	end
-	return fallback
-end
-
 local identity = require("../reactive/graph").identityKey
+
+local function numberOr(value: unknown, fallback: number): number
+	return if type(value) == "number" and value == value then value else fallback
+end
 
 local function geometryOptions(value: unknown): Layout.Options
 	local supplied = Support.optionsOf(value, "OrderedCollection.layout", "kind = ..., itemSize = ...")
@@ -113,21 +100,13 @@ local function orderedCollection<V, K>(options: Options<V, K>): Children.Directi
 			}
 		)
 	end
-	local render: ((Types.ReadOnlyValue<V>, Types.ReadOnlyValue<Layout.Placement>, K) -> Host.Node)? = if settings.render
-			~= nil
-		then Support.builderOf(settings.render, "OrderedCollection", "render")
-		else nil
-	local recycle: ((Types.ReadOnlyValue<V>, Types.ReadOnlyValue<Layout.Placement>, Types.ReadOnlyValue<K>) -> Host.Node)? = if settings.recycle
-			~= nil
-		then Support.builderOf(settings.recycle, "OrderedCollection", "recycle")
-		else nil
-
-	local keyOf: (value: V, index: number) -> K
-	if settings.key ~= nil then
-		keyOf = Support.builderOf(settings.key, "OrderedCollection", "key")
-	else
-		keyOf = identity
-	end
+	local render = if settings.render == nil
+		then nil
+		else Support.builderOf(settings.render, "OrderedCollection", "render")
+	local recycle = if settings.recycle == nil
+		then nil
+		else Support.builderOf(settings.recycle, "OrderedCollection", "recycle")
+	local keyOf = if settings.key == nil then identity else Support.builderOf(settings.key, "OrderedCollection", "key")
 
 	local mode: Mode = settings.mode or "all"
 	if mode ~= "all" and mode ~= "windowed" then

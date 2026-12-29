@@ -7,10 +7,11 @@ type EntrySet = Set.EntrySet
 
 export type RefRule = { field: string, into: EntrySet?, oneOf: { string }? }
 export type Rules = { idPattern: string?, unique: boolean?, required: { string }?, refs: { RefRule }? }
+type RuleName = "idPattern" | "unique" | "required" | "refs"
 export type Violation = {
 	setName: string,
 	entryId: string,
-	rule: "idPattern" | "unique" | "required" | "refs",
+	rule: RuleName,
 	detail: string,
 }
 
@@ -50,8 +51,12 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 	end
 
 	local violations: { Violation } = {}
-	local function violate(entryId: string, rule: "idPattern" | "unique" | "required" | "refs", detail: string)
+	local function violate(entryId: string, rule: RuleName, detail: string)
 		table.insert(violations, { setName = set.name, entryId = entryId, rule = rule, detail = detail })
+	end
+
+	local function violateRef(entryId: string, field: string, value: unknown, wanted: string)
+		violate(entryId, "refs", ("field %q = %s is not %s"):format(field, Diagnostics.describe(value), wanted))
 	end
 
 	local firstIndexOf: { [string]: number } = {}
@@ -72,42 +77,22 @@ local function validate(set: EntrySet, rules: Rules): (boolean, { Violation })
 				firstIndexOf[id] = index
 			end
 		end
-		if rules.required ~= nil then
-			for _, field in rules.required do
-				if entry[field] == nil then
-					violate(id, "required", ("required field %q is missing"):format(field))
-				end
+		for _, field in rules.required or {} do
+			if entry[field] == nil then
+				violate(id, "required", ("required field %q is missing"):format(field))
 			end
 		end
-		if refs ~= nil then
-			for position, rule in refs do
-				local value = entry[rule.field]
-				if value == nil then
-					continue
-				end
-				local into, oneOf = rule.into, rule.oneOf
-				if into ~= nil and (type(value) ~= "string" or targets[position][value] == nil) then
-					violate(
-						id,
-						"refs",
-						("field %q = %s is not an id in set %q"):format(
-							rule.field,
-							Diagnostics.describe(value),
-							into.name
-						)
-					)
-				end
-				if oneOf ~= nil and (type(value) ~= "string" or table.find(oneOf, value) == nil) then
-					violate(
-						id,
-						"refs",
-						("field %q = %s is not one of: %s"):format(
-							rule.field,
-							Diagnostics.describe(value),
-							quoteList(oneOf)
-						)
-					)
-				end
+		for position, rule in refs or {} do
+			local value = entry[rule.field]
+			if value == nil then
+				continue
+			end
+			local into, oneOf = rule.into, rule.oneOf
+			if into ~= nil and (type(value) ~= "string" or targets[position][value] == nil) then
+				violateRef(id, rule.field, value, ("an id in set %q"):format(into.name))
+			end
+			if oneOf ~= nil and (type(value) ~= "string" or table.find(oneOf, value) == nil) then
+				violateRef(id, rule.field, value, "one of: " .. quoteList(oneOf))
 			end
 		end
 	end

@@ -3,8 +3,6 @@
 local CoreTypes = require "../types"
 local Prefix = require "./prefix"
 
-export type Kind = "list" | "grid"
-
 export type Placement = CoreTypes.Placement
 
 export type Geometry = {
@@ -21,10 +19,7 @@ export type Geometry = {
 }
 
 local function rowsFor(count: number, columns: number): number
-	if count <= 0 then
-		return 0
-	end
-	return math.ceil(count / columns)
+	return if count <= 0 then 0 else math.ceil(count / columns)
 end
 
 export type Options = {

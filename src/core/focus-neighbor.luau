@@ -14,26 +14,24 @@ local function focusNeighbor(from: FocusRect, candidates: { FocusRect }, directi
 	end
 	local vertical = direction == "up" or direction == "down"
 	local forward = direction == "down" or direction == "right"
+	local start, extent = from.x, from.width
+	local crossStart, crossExtent = from.y, from.height
+	if vertical then
+		start, extent, crossStart, crossExtent = crossStart, crossExtent, start, extent
+	end
+	local edge = if forward then start + extent else start
 	local bestTier, bestPrimary, bestAcross, found = math.huge, math.huge, math.huge, nil
 	for index, candidate in candidates do
-		local gap, along, across, overlap, extent, reach
+		local near, size = candidate.x, candidate.width
+		local crossNear, crossSize = candidate.y, candidate.height
 		if vertical then
-			local edge = if forward then from.y + from.height else from.y
-			extent = from.height
-			reach = if forward then candidate.y + candidate.height - edge else edge - candidate.y
-			gap = if forward then candidate.y - edge else edge - (candidate.y + candidate.height)
-			along = (candidate.y + candidate.height / 2 - edge) * (if forward then 1 else -1)
-			across = math.abs(candidate.x + candidate.width / 2 - (from.x + from.width / 2))
-			overlap = candidate.x < from.x + from.width and from.x < candidate.x + candidate.width
-		else
-			local edge = if forward then from.x + from.width else from.x
-			extent = from.width
-			reach = if forward then candidate.x + candidate.width - edge else edge - candidate.x
-			gap = if forward then candidate.x - edge else edge - (candidate.x + candidate.width)
-			along = (candidate.x + candidate.width / 2 - edge) * (if forward then 1 else -1)
-			across = math.abs(candidate.y + candidate.height / 2 - (from.y + from.height / 2))
-			overlap = candidate.y < from.y + from.height and from.y < candidate.y + candidate.height
+			near, size, crossNear, crossSize = crossNear, crossSize, near, size
 		end
+		local reach = if forward then near + size - edge else edge - near
+		local gap = if forward then near - edge else edge - (near + size)
+		local along = (near + size / 2 - edge) * (if forward then 1 else -1)
+		local across = math.abs(crossNear + crossSize / 2 - (crossStart + crossExtent / 2))
+		local overlap = crossNear < crossStart + crossExtent and crossStart < crossNear + crossSize
 		if gap > -extent / 2 and (overlap or reach > 0) then
 			local tier, primary
 			if overlap then

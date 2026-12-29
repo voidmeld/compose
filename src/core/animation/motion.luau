@@ -14,21 +14,12 @@ local cellModule = require "../reactive/cell"
 local watchModule = require "../reactive/watch"
 local Nodes = require("../reactive/graph").nodes
 local Reactor = require "../reactive/reactor"
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = Codec.diagnostics
 
 export type ReducedMotion = CoreTypes.ReducedMotion
-
 export type SpringOptions = CoreTypes.SpringOptions
-
 export type Duration = CoreTypes.Duration
-
 export type TweenOptions = CoreTypes.TweenOptions
-
 export type Motion<T> = CoreTypes.Motion<T>
 
 local DEFAULT_PERIOD = 0.5
@@ -76,10 +67,7 @@ local function framesOf(host: Host.Host, primitive: string): Host.Frames
 end
 
 local function policyOf(value: ReducedMotion?, primitive: string): Types.Body<boolean>?
-	if value == nil then
-		return nil
-	end
-	if type(value) == "function" then
+	if value == nil or type(value) == "function" then
 		return value
 	end
 	if cellModule.isValue(value) then
@@ -88,20 +76,108 @@ local function policyOf(value: ReducedMotion?, primitive: string): Types.Body<bo
 			return use(readable)
 		end
 	end
-	error(
-		diagnostics().format(
-			"animation/bad-reduced-motion",
-			("%s cannot read this reduced motion policy"):format(primitive),
-			{
-				key = "reducedMotion",
-				actual = diagnostics().describe(value),
-				expected = "a cell, a formula or a body returning a boolean",
-				contract = "the policy is read reactively, because the setting changes while the application runs",
-			}
-		),
-		0
+	return diagnostics().raise(
+		"animation/bad-reduced-motion",
+		("%s cannot read this reduced motion policy"):format(primitive),
+		{
+			key = "reducedMotion",
+			actual = diagnostics().describe(value),
+			expected = "a cell, a formula or a body returning a boolean",
+			contract = "the policy is read reactively, because the setting changes while the application runs",
+		}
 	)
-	return nil
+end
+
+local function typeChanged(primitive: string, expected: string, actual: string): ()
+	return diagnostics().raise(
+		"animation/type-changed",
+		("%s was given a different type mid-flight"):format(primitive),
+		{
+			expected = expected,
+			actual = actual,
+			contract = "an animated value keeps one type for its lifetime",
+			fix = "use show or switch to swap between differently-typed values",
+		}
+	)
+end
+
+local function badSeconds(seconds: unknown): ()
+	return diagnostics().raise("animation/bad-duration", "a tween's duration source produced a bad length", {
+		actual = tostring(seconds),
+		expected = "positive seconds, e.g. 0.25",
+		contract = "a duration source yields positive seconds at every retarget",
+	})
+end
+
+local function springSettings(options: SpringOptions?): (number, number, number)
+	local period = if options ~= nil and options.period ~= nil then options.period else DEFAULT_PERIOD
+	local damping = if options ~= nil and options.damping ~= nil then options.damping else DEFAULT_DAMPING
+	if period <= 0 then
+		return diagnostics().raise("animation/bad-period", "a spring needs a positive period", {
+			actual = tostring(period),
+			expected = "seconds for one undamped oscillation, e.g. 0.4",
+		})
+	end
+	local stiffness, drag = Spring.coefficients(period, damping)
+	return stiffness, drag, if options ~= nil and options.tolerance ~= nil then options.tolerance else DEFAULT_TOLERANCE
+end
+
+local function tweenDuration(options: TweenOptions?): (number, (() -> number)?)
+	local wanted: Duration = if options ~= nil and options.seconds ~= nil then options.seconds else DEFAULT_SECONDS
+	if type(wanted) == "number" then
+		if wanted <= 0 then
+			return diagnostics().raise("animation/bad-duration", "a tween needs a positive duration", {
+				actual = tostring(wanted),
+				expected = "seconds, e.g. 0.25",
+			})
+		end
+		return wanted, nil
+	elseif type(wanted) == "function" then
+		return DEFAULT_SECONDS,
+			function(): number
+				return watchModule.sample(function()
+					return wanted(function<S>(value: Types.ReadOnlyValue<S>): S
+						return value:peek()
+					end)
+				end)
+			end
+	elseif cellModule.isValue(wanted) then
+		return DEFAULT_SECONDS, function(): number
+			return wanted:peek()
+		end
+	end
+	return diagnostics().raise("animation/bad-duration", "a tween duration must be seconds or a source of seconds", {
+		actual = type(wanted),
+		expected = "a number, a cell, a formula, or a body, e.g. 0.25",
+		contract = "TweenOptions.seconds is a number or a source of one",
+	})
+end
+
+local function collect(failures: { unknown }?, problem: unknown): { unknown }
+	local collected = failures or {}
+	table.insert(collected, problem)
+	return collected
+end
+
+local function runSweep(sweep: (number) -> (), delta: number): { unknown }?
+	local failures: { unknown }? = nil
+	while true do
+		local ok, problem: unknown = pcall(sweep, delta)
+		if ok then
+			break
+		end
+		failures = collect(failures, problem)
+	end
+	return failures
+end
+
+local function runBatched(reactor: Types.Reactor, sweep: (number) -> (), delta: number): { unknown }?
+	local failures: { unknown }? = nil
+	local ok, problem: unknown = pcall(Reactor.batch, reactor, function(): unknown
+		failures = runSweep(sweep, delta)
+		return nil
+	end)
+	return if ok then failures else collect(failures, problem)
 end
 
 type Settings = {
@@ -225,36 +301,14 @@ local function createMotion<T>(
 		end
 	end
 
-	local function runSweep(delta: number): { unknown }?
-		local failures: { unknown }? = nil
-		while true do
-			local ok, problem: unknown = pcall(sweep, delta)
-			if ok then
-				break
-			end
-			local collected = failures or {}
-			failures = collected
-			table.insert(collected, problem)
-		end
-		return failures
-	end
-
 	local function onFrame(delta: number)
 		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
 		cursor, limit, dispatching = 0, count, true
-		local failures: { unknown }? = nil
-		if reactor ~= nil and not reactor.batching then
-			local ok, problem: unknown = pcall(Reactor.batch, reactor, function(): unknown
-				failures = runSweep(delta)
-				return nil
-			end)
-			if not ok then
-				local collected = failures or {}
-				failures = collected
-				table.insert(collected, problem)
-			end
+		local failures: { unknown }?
+		if reactor == nil or reactor.batching then
+			failures = runSweep(sweep, delta)
 		else
-			failures = runSweep(delta)
+			failures = runBatched(reactor, sweep, delta)
 		end
 		cursor, limit, dispatching = previousCursor, previousLimit, previousDispatching
 		compact()
@@ -303,16 +357,7 @@ local function createMotion<T>(
 				return
 			end
 			if Host.typeNameOf(host, wanted) ~= typeName then
-				return diagnostics().raise(
-					"animation/type-changed",
-					("%s was given a different type mid-flight"):format(primitive),
-					{
-						expected = typeName,
-						actual = Host.typeNameOf(host, wanted),
-						contract = "an animated value keeps one type for its lifetime",
-						fix = "use show or switch to swap between differently-typed values",
-					}
-				)
+				return typeChanged(primitive, typeName, Host.typeNameOf(host, wanted))
 			end
 			local current, target, reference = currentState.current, currentState.target, currentState.reference
 			for index = 1, codec.arity do
@@ -338,15 +383,7 @@ local function createMotion<T>(
 			if duration then
 				local seconds = duration()
 				if type(seconds) ~= "number" or seconds <= 0 then
-					return diagnostics().raise(
-						"animation/bad-duration",
-						"a tween's duration source produced a bad length",
-						{
-							actual = tostring(seconds),
-							expected = "positive seconds, e.g. 0.25",
-							contract = "a duration source yields positive seconds at every retarget",
-						}
-					)
+					return badSeconds(seconds)
 				end
 				settings[2] = seconds
 			end
@@ -377,66 +414,16 @@ local function createMotion<T>(
 	end
 
 	local function spring(source: Types.Body<T>, options: SpringOptions?): Types.ReadOnlyValue<T>
-		local period = if options ~= nil and options.period ~= nil then options.period else DEFAULT_PERIOD
-		local damping = if options ~= nil and options.damping ~= nil then options.damping else DEFAULT_DAMPING
-		if period <= 0 then
-			return diagnostics().raise("animation/bad-period", "a spring needs a positive period", {
-				actual = tostring(period),
-				expected = "seconds for one undamped oscillation, e.g. 0.4",
-			})
-		end
-		local stiffness, drag = Spring.coefficients(period, damping)
-		return animate("spring", source, {
-			stiffness,
-			drag,
-			if options ~= nil and options.tolerance ~= nil then options.tolerance else DEFAULT_TOLERANCE,
-		}, policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy)
+		local stiffness, drag, tolerance = springSettings(options)
+		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy
+		return animate("spring", source, { stiffness, drag, tolerance }, policy)
 	end
 
 	local function tween(source: Types.Body<T>, options: TweenOptions?): Types.ReadOnlyValue<T>
-		local wanted: Duration = if options ~= nil and options.seconds ~= nil then options.seconds else DEFAULT_SECONDS
-		local settings: Settings = {
-			0,
-			DEFAULT_SECONDS,
-			ease = if options and options.ease then options.ease else Easing.linear,
-		}
-		if type(wanted) == "number" then
-			settings[2] = wanted
-			if wanted <= 0 then
-				return diagnostics().raise("animation/bad-duration", "a tween needs a positive duration", {
-					actual = tostring(wanted),
-					expected = "seconds, e.g. 0.25",
-				})
-			end
-		elseif type(wanted) == "function" then
-			settings.duration = function(): number
-				return watchModule.sample(function()
-					return wanted(function<S>(value: Types.ReadOnlyValue<S>): S
-						return value:peek()
-					end)
-				end)
-			end
-		elseif cellModule.isValue(wanted) then
-			settings.duration = function(): number
-				return wanted:peek()
-			end
-		else
-			return diagnostics().raise(
-				"animation/bad-duration",
-				"a tween duration must be seconds or a source of seconds",
-				{
-					actual = type(wanted),
-					expected = "a number, a cell, a formula, or a body, e.g. 0.25",
-					contract = "TweenOptions.seconds is a number or a source of one",
-				}
-			)
-		end
-		return animate(
-			"tween",
-			source,
-			settings,
-			policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
-		)
+		local seconds, duration = tweenDuration(options)
+		local ease = if options and options.ease then options.ease else Easing.linear
+		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
+		return animate("tween", source, { 0, seconds, ease = ease, duration = duration }, policy)
 	end
 
 	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy) }
@@ -558,36 +545,14 @@ local function createScalarMotion(
 		end
 	end
 
-	local function runSweep(delta: number): { unknown }?
-		local failures: { unknown }? = nil
-		while true do
-			local ok, problem: unknown = pcall(sweep, delta)
-			if ok then
-				break
-			end
-			local collected = failures or {}
-			failures = collected
-			table.insert(collected, problem)
-		end
-		return failures
-	end
-
 	local function onFrame(delta: number)
 		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
 		cursor, limit, dispatching = 0, count, true
-		local failures: { unknown }? = nil
-		if reactor ~= nil and not reactor.batching then
-			local ok, problem: unknown = pcall(Reactor.batch, reactor, function(): unknown
-				failures = runSweep(delta)
-				return nil
-			end)
-			if not ok then
-				local collected = failures or {}
-				failures = collected
-				table.insert(collected, problem)
-			end
+		local failures: { unknown }?
+		if reactor == nil or reactor.batching then
+			failures = runSweep(sweep, delta)
 		else
-			failures = runSweep(delta)
+			failures = runBatched(reactor, sweep, delta)
 		end
 		cursor, limit, dispatching = previousCursor, previousLimit, previousDispatching
 		compact()
@@ -598,10 +563,7 @@ local function createScalarMotion(
 
 	local function requireNumber(wanted: unknown): number
 		if type(wanted) ~= "number" then
-			return diagnostics().raise("animation/no-codec", "numeric motion requires a number", {
-				actual = diagnostics().describe(wanted),
-				fix = "select runtime.motion(codec) for another value type",
-			})
+			return Codec.notANumber(wanted)
 		end
 		return wanted
 	end
@@ -648,16 +610,7 @@ local function createScalarMotion(
 				return
 			end
 			if Host.typeNameOf(host, wanted) ~= typeName then
-				return diagnostics().raise(
-					"animation/type-changed",
-					("%s was given a different type mid-flight"):format(primitive),
-					{
-						expected = typeName,
-						actual = Host.typeNameOf(host, wanted),
-						contract = "an animated value keeps one type for its lifetime",
-						fix = "use show or switch to swap between differently-typed values",
-					}
-				)
+				return typeChanged(primitive, typeName, Host.typeNameOf(host, wanted))
 			end
 			local goal = requireNumber(wanted)
 			if currentState.ease == nil then
@@ -680,15 +633,7 @@ local function createScalarMotion(
 			if dynamicDuration then
 				local seconds = dynamicDuration()
 				if type(seconds) ~= "number" or seconds <= 0 then
-					return diagnostics().raise(
-						"animation/bad-duration",
-						"a tween's duration source produced a bad length",
-						{
-							actual = tostring(seconds),
-							expected = "positive seconds, e.g. 0.25",
-							contract = "a duration source yields positive seconds at every retarget",
-						}
-					)
+					return badSeconds(seconds)
 				end
 				currentState[6] = seconds
 			end
@@ -719,74 +664,16 @@ local function createScalarMotion(
 	end
 
 	local function spring(source: Types.Body<number>, options: SpringOptions?): Types.ReadOnlyValue<number>
-		local period = if options ~= nil and options.period ~= nil then options.period else DEFAULT_PERIOD
-		local damping = if options ~= nil and options.damping ~= nil then options.damping else DEFAULT_DAMPING
-		if period <= 0 then
-			return diagnostics().raise("animation/bad-period", "a spring needs a positive period", {
-				actual = tostring(period),
-				expected = "seconds for one undamped oscillation, e.g. 0.4",
-			})
-		end
-		local stiffness, drag = Spring.coefficients(period, damping)
-		local tolerance = if options ~= nil and options.tolerance ~= nil then options.tolerance else DEFAULT_TOLERANCE
-		return animate(
-			"spring",
-			source,
-			stiffness,
-			drag,
-			tolerance,
-			nil,
-			nil,
-			policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy
-		)
+		local stiffness, drag, tolerance = springSettings(options)
+		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy
+		return animate("spring", source, stiffness, drag, tolerance, nil, nil, policy)
 	end
 
 	local function tween(source: Types.Body<number>, options: TweenOptions?): Types.ReadOnlyValue<number>
-		local wanted: Duration = if options ~= nil and options.seconds ~= nil then options.seconds else DEFAULT_SECONDS
+		local seconds, duration = tweenDuration(options)
 		local ease = if options and options.ease then options.ease else Easing.linear
-		local durationSeconds = DEFAULT_SECONDS
-		local dynamicDuration: (() -> number)? = nil
-		if type(wanted) == "number" then
-			durationSeconds = wanted
-			if wanted <= 0 then
-				return diagnostics().raise("animation/bad-duration", "a tween needs a positive duration", {
-					actual = tostring(wanted),
-					expected = "seconds, e.g. 0.25",
-				})
-			end
-		elseif type(wanted) == "function" then
-			dynamicDuration = function(): number
-				return watchModule.sample(function()
-					return wanted(function<S>(value: Types.ReadOnlyValue<S>): S
-						return value:peek()
-					end)
-				end)
-			end
-		elseif cellModule.isValue(wanted) then
-			dynamicDuration = function(): number
-				return wanted:peek()
-			end
-		else
-			return diagnostics().raise(
-				"animation/bad-duration",
-				"a tween duration must be seconds or a source of seconds",
-				{
-					actual = type(wanted),
-					expected = "a number, a cell, a formula, or a body, e.g. 0.25",
-					contract = "TweenOptions.seconds is a number or a source of one",
-				}
-			)
-		end
-		return animate(
-			"tween",
-			source,
-			0,
-			durationSeconds,
-			0,
-			ease,
-			dynamicDuration,
-			policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
-		)
+		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
+		return animate("tween", source, 0, seconds, 0, ease, duration, policy)
 	end
 
 	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy) }

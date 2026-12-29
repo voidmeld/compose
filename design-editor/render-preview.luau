@@ -40,7 +40,6 @@ end
 local function placeholders(
 	document: Design.Document,
 	bound: { [string]: Design.Resolved }?,
-	supplied: { [string]: Design.Literal }?,
 	factories: { [string]: () -> unknown }?,
 	placeholder: Placeholder
 ): ({ [string]: Design.Literal }?, { [string]: () -> unknown }?)
@@ -87,10 +86,11 @@ local function placeholders(
 			visit(child, document.root.hidden == true)
 		end
 	end
-	local inputs, slots = supplied, factories
+	local inputs: { [string]: Design.Literal }? = nil
+	local slots = factories
 	for _, input in document.contract.inputs do
 		local id = input.id
-		if (bound == nil or bound[id] == nil) and (supplied == nil or supplied[id] == nil) then
+		if bound == nil or bound[id] == nil then
 			if input.type == "slot" and input.required and (factories == nil or factories[id] == nil) then
 				local filled = if slots == factories then table.clone(factories or {}) else assert(slots)
 				filled[id] = function(): unknown
@@ -110,7 +110,7 @@ local function placeholders(
 					end
 				end
 				if not named and first ~= nil then
-					local filled = if inputs == supplied then table.clone(supplied or {}) else assert(inputs)
+					local filled: { [string]: Design.Literal } = inputs or {}
 					filled[id] = first
 					inputs = filled
 				end

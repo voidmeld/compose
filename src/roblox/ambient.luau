@@ -35,16 +35,20 @@ local function descendants(object: unknown): { unknown }
 	return result
 end
 
+local function connect(signal: unknown, handler: unknown): Connection
+	local connection = invoke(readMember, signal, "Connect", handler)
+	return {
+		Disconnect = function(_connection)
+			invoke(readMember, connection, "Disconnect")
+		end,
+	}
+end
+
 local function propertyChanged(object: unknown, property: string): Signal<()>
 	local signal = invoke(readMember, object, "GetPropertyChangedSignal", property)
 	return {
 		Connect = function(_self, handler: () -> ()): Connection
-			local connection = invoke(readMember, signal, "Connect", handler)
-			return {
-				Disconnect = function(_connection)
-					invoke(readMember, connection, "Disconnect")
-				end,
-			}
+			return connect(signal, handler)
 		end,
 	}
 end
@@ -52,15 +56,10 @@ end
 local function frameSignal(signal: unknown): Signal<number>
 	return {
 		Connect = function(_self, handler: (number) -> ()): Connection
-			local connection = invoke(readMember, signal, "Connect", function(delta: unknown)
+			return connect(signal, function(delta: unknown)
 				assert(type(delta) == "number", "frame signal did not supply a numeric delta")
 				handler(delta)
 			end)
-			return {
-				Disconnect = function(_connection)
-					invoke(readMember, connection, "Disconnect")
-				end,
-			}
 		end,
 	}
 end
@@ -232,16 +231,14 @@ local function designEnvironment(read: (unknown, string) -> unknown)
 			return params
 		end,
 		mesh = function(uri: string): unknown
-			local made = invoke(read, dataModel:GetService "AssetService", "CreateMeshPartAsync", contents.fromUri(uri))
-			return made
+			return (invoke(read, dataModel:GetService "AssetService", "CreateMeshPartAsync", contents.fromUri(uri)))
 		end,
 		surfaceAppearance = function(maps: { [string]: string }): unknown
 			local content: { [string]: unknown } = {}
 			for key, uri in maps do
 				content[key] = contents.fromUri(uri)
 			end
-			local made = invoke(read, dataModel:GetService "AssetService", "CreateSurfaceAppearanceAsync", content)
-			return made
+			return (invoke(read, dataModel:GetService "AssetService", "CreateSurfaceAppearanceAsync", content))
 		end,
 	}
 	return {

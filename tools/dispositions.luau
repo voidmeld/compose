@@ -21,35 +21,28 @@ export type Disposition = {
 }
 
 local function bodyNameOf(finding: Finding): string
-	local name = string.match(finding.excerpt, "^[:%.]?%s*([%a_][%w_]*)%s*%(")
-	return if name ~= nil then name else ""
+	return string.match(finding.excerpt, "^[:%.]?%s*([%a_][%w_]*)%s*%(") or ""
+end
+
+local function key(code: string, path: string, name: string): string
+	return ("%s\0%s\0%s"):format(code, path, name)
 end
 
 local function keyOf(finding: Finding): string
-	return ("%s\0%s\0%s"):format(finding.code, finding.path, bodyNameOf(finding))
-end
-
-local function keyOfDisposition(disposition: Disposition): string
-	return ("%s\0%s\0%s"):format(disposition.code, disposition.consumerId, disposition.reactiveBodyName)
+	return key(finding.code, finding.path, bodyNameOf(finding))
 end
 
 type FindingIdentity = { code: string, path: string, excerpt: string }
 
 local function findingsOf(document: unknown): { FindingIdentity }
 	local record = Records.read(document)
-	if record == nil or record.schemaVersion ~= 1 then
-		error("dispositions: the compose-check report is malformed", 0)
-	end
-	local findings = Records.read(record.findings)
+	local findings = if record ~= nil and record.schemaVersion == 1 then Records.read(record.findings) else nil
 	if findings == nil then
 		error("dispositions: the compose-check report is malformed", 0)
 	end
 	local read: { FindingIdentity } = {}
 	for _, finding in findings do
-		local fields = Records.read(finding)
-		if fields == nil then
-			error("dispositions: a compose-check finding is malformed", 0)
-		end
+		local fields: { [unknown]: unknown } = Records.read(finding) or {}
 		local code, path, excerpt = fields.code, fields.path, fields.excerpt
 		if type(code) ~= "string" or type(path) ~= "string" or type(excerpt) ~= "string" then
 			error("dispositions: a compose-check finding is malformed", 0)
@@ -79,30 +72,20 @@ local function apply(findings: { Finding }, dispositions: { Disposition }): ({ F
 
 	local available: { [string]: { number } } = {}
 	for index, disposition in dispositions do
-		local key = keyOfDisposition(disposition)
-		local bucket = available[key]
-		if bucket == nil then
-			available[key] = { index }
-		else
-			table.insert(bucket, index)
-		end
+		local identity = key(disposition.code, disposition.consumerId, disposition.reactiveBodyName)
+		local bucket = available[identity] or {}
+		available[identity] = bucket
+		table.insert(bucket, index)
 	end
 
 	local spent: { [number]: true } = {}
 	local remaining: { Finding } = {}
 	for _, finding in findings do
 		local bucket = available[keyOf(finding)]
-		local matched = false
-		if bucket ~= nil then
-			for _, index in bucket do
-				if not spent[index] then
-					spent[index] = true
-					matched = true
-					break
-				end
-			end
-		end
-		if not matched then
+		local index = if bucket ~= nil then table.remove(bucket, 1) else nil
+		if index ~= nil then
+			spent[index] = true
+		else
 			table.insert(remaining, finding)
 		end
 	end

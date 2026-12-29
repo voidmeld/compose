@@ -4,32 +4,11 @@
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
 local Scenes = require "./checks-scenes"
+local Support = require "./support"
 
 type Readable<T> = Compose.ReadOnlyValue<T>
-type OptionalNumberCell = Compose.Value<number?>
 
-export type Check = {
-	id: string,
-	name: string,
-	requires: { string }?,
-	run: (container: Instance) -> string,
-}
-
-local function reserve<T>(count: number): { T }
-	local create: (number, T?) -> { T } = table.create
-	return create(count)
-end
-
-local function instance(value: unknown): Instance
-	assert(typeof(value) == "Instance", "expected a native Instance")
-	return value
-end
-
-local function gui(value: unknown): GuiObject
-	local object = instance(value)
-	assert(object:IsA "GuiObject", "expected a native GuiObject")
-	return object
-end
+local assertThat, gui, instance, reserve = Support.assertThat, Support.gui, Support.instance, Support.reserve
 
 local function font(value: unknown): Font
 	assert(typeof(value) == "Font", "expected a native Font")
@@ -41,11 +20,7 @@ local function vector2(value: unknown): Vector2
 	return value
 end
 
-local function assertThat(condition: boolean, message: string)
-	if not condition then
-		error(message, 0)
-	end
-end
+export type Check = Support.Check
 
 local checks: { Check } = {
 	{
@@ -413,31 +388,21 @@ local checks: { Check } = {
 			task.wait()
 
 			local byText: { [string]: number } = {}
+			local labels: { TextLabel } = {}
 			for _, child in instance(frame):GetChildren() do
 				if child:IsA "TextLabel" then
 					byText[child.Text] = child.LayoutOrder
+					table.insert(labels, child)
 				end
 			end
 			assertThat(byText.c == 1 and byText.a == 2 and byText.b == 3, "LayoutOrder did not follow the keyed index")
 
-			local positions: { { text: string, y: number } } = {}
-			for _, child in instance(frame):GetChildren() do
-				if child:IsA "TextLabel" then
-					table.insert(positions, { text = child.Text, y = (child).AbsolutePosition.Y })
-				end
-			end
-			table.sort(positions, function(left: { text: string, y: number }, right: { text: string, y: number })
-				return left.y < right.y
+			table.sort(labels, function(left: TextLabel, right: TextLabel)
+				return left.AbsolutePosition.Y < right.AbsolutePosition.Y
 			end)
-			assertThat(#positions == 3, "expected three rows, found " .. tostring(#positions))
-			assertThat(
-				positions[1].text == "c" and positions[2].text == "a" and positions[3].text == "b",
-				("the layout did not honour LayoutOrder: %s, %s, %s"):format(
-					positions[1].text,
-					positions[2].text,
-					positions[3].text
-				)
-			)
+			assertThat(#labels == 3, "expected three rows, found " .. tostring(#labels))
+			local shown = ("%s, %s, %s"):format(labels[1].Text, labels[2].Text, labels[3].Text)
+			assertThat(shown == "c, a, b", "the layout did not honour LayoutOrder: " .. shown)
 			dispose()
 			screen:Destroy()
 			return "UIListLayout placed rows in c, a, b -- the keyed order"

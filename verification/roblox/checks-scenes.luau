@@ -5,48 +5,24 @@ local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
 local Design = require "../../src/design"
 local DesignEditor = require "../../design-editor"
+local Support = require "./support"
 
 type Readable<T> = Compose.ReadOnlyValue<T>
 type Use = Compose.Use
-type Layout = Compose.OrderedCollectionLayout
 
-export type Check = {
-	id: string,
-	name: string,
-	requires: { string }?,
-	run: (container: Instance) -> string,
-}
+local assertThat, reserve = Support.assertThat, Support.reserve
 
-local function reserve<T>(count: number): { T }
-	local create: (number, T?) -> { T } = table.create
-	return create(count)
+local function gap(left: GuiObject, right: GuiObject): (number, number)
+	return (left.AbsolutePosition - right.AbsolutePosition).Magnitude,
+		(left.AbsoluteSize - right.AbsoluteSize).Magnitude
 end
 
-local function assertThat(condition: boolean, message: string)
-	if not condition then
-		error(message, 0)
-	end
-end
-
-local checks: { Check } = {
+local checks: { Support.Check } = {
 	{
 		id = "screen-frame-budget",
 		name = "representative screens hold a frame budget on the engine",
 		run = function(container: Instance): string
 			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
-			local FRAMES = 60
-
-			local function perFrame(body: (number) -> ()): number
-				local samples: { number } = reserve<<number>>(FRAMES)
-				for tick = 1, FRAMES do
-					local started = os.clock()
-					body(tick)
-					samples[tick] = os.clock() - started
-				end
-				table.sort(samples)
-				return samples[(FRAMES // 2) + 1]
-			end
-
 			local before = #container:GetChildren()
 			local report = {}
 
@@ -54,37 +30,27 @@ local checks: { Check } = {
 				local level = Compose.cell(100)
 				local mana = Compose.cell(100)
 				local cast = Compose.cell(0)
-				local started = os.clock()
-				local dispose = runtime.mount(function()
-					local bars = table.create(24)
-					for index = 1, 24 do
-						local source = if index % 3 == 0 then level elseif index % 3 == 1 then mana else cast
-						bars[index] = runtime.constructors.Frame {
-							LayoutOrder = index,
-							Transparency = function(use: Compose.Use)
-								return (use(source)) / 100
-							end,
-						}
-					end
-					return runtime.constructors.Frame(bars)
-				end, container)
-				local cold = os.clock() - started
-				local frame = perFrame(function(tick)
-					runtime:batch(function()
-						level:set(60 + (tick % 40))
-						mana:set(50 + (tick % 50))
-						cast:set(tick % 100)
-					end)
-				end)
-				local released = os.clock()
-				dispose()
 				table.insert(
 					report,
-					("hud cold %.2f ms, frame %.1f us, teardown %.2f ms"):format(
-						cold * 1000,
-						frame * 1e6,
-						(os.clock() - released) * 1000
-					)
+					Support.measure(runtime, container, function()
+						local bars = table.create(24)
+						for index = 1, 24 do
+							local source = if index % 3 == 0 then level elseif index % 3 == 1 then mana else cast
+							bars[index] = runtime.constructors.Frame {
+								LayoutOrder = index,
+								Transparency = function(use: Compose.Use)
+									return (use(source)) / 100
+								end,
+							}
+						end
+						return runtime.constructors.Frame(bars)
+					end, function(tick)
+						runtime:batch(function()
+							level:set(60 + (tick % 40))
+							mana:set(50 + (tick % 50))
+							cast:set(tick % 100)
+						end)
+					end, "hud")
 				)
 			end
 
@@ -96,45 +62,34 @@ local checks: { Check } = {
 					units[index] = { id = index, level = Compose.cell(index % 100) }
 				end
 				local entities = Compose.cell(units)
-				local started = os.clock()
-				local dispose = runtime.mount(function()
-					return runtime.constructors.Frame {
-						Compose.keyed {
-							from = entities,
-							key = function(unit: LevelItem)
-								return unit.id
-							end,
-							render = function(value: Readable<LevelItem>, index: Readable<number>)
-								local unit = value:peek()
-								return runtime.constructors.Frame {
-									LayoutOrder = index,
-									Transparency = function(use: Compose.Use)
-										return (use(unit.level)) / 100
-									end,
-								}
-							end,
-						},
-					}
-				end, container)
-				local cold = os.clock() - started
-				local frame = perFrame(function(tick)
-					runtime:batch(function()
-						for offset = 0, 9 do
-							local at = ((tick * 7 + offset * 13) % COUNT) + 1
-							units[at].level:set((tick + offset) % 100)
-						end
-					end)
-				end)
-				local released = os.clock()
-				dispose()
 				table.insert(
 					report,
-					("list(%d) cold %.2f ms, frame %.1f us, teardown %.2f ms"):format(
-						COUNT,
-						cold * 1000,
-						frame * 1e6,
-						(os.clock() - released) * 1000
-					)
+					Support.measure(runtime, container, function()
+						return runtime.constructors.Frame {
+							Compose.keyed {
+								from = entities,
+								key = function(unit: LevelItem)
+									return unit.id
+								end,
+								render = function(value: Readable<LevelItem>, index: Readable<number>)
+									local unit = value:peek()
+									return runtime.constructors.Frame {
+										LayoutOrder = index,
+										Transparency = function(use: Compose.Use)
+											return (use(unit.level)) / 100
+										end,
+									}
+								end,
+							},
+						}
+					end, function(tick)
+						runtime:batch(function()
+							for offset = 0, 9 do
+								local at = ((tick * 7 + offset * 13) % COUNT) + 1
+								units[at].level:set((tick + offset) % 100)
+							end
+						end)
+					end, ("list(%d)"):format(COUNT))
 				)
 			end
 
@@ -146,50 +101,38 @@ local checks: { Check } = {
 				end
 				local logical = Compose.cell(pool)
 				local first = Compose.cell(1)
-				local started = os.clock()
-				local dispose = runtime.mount(function()
-					return runtime.constructors.Frame {
-						Compose.OrderedCollection {
-							from = logical,
-							mode = "windowed",
-							viewport = function(use: Compose.Use): Compose.OrderedCollectionViewport
-								return { offset = use(first) - 1, size = VISIBLE }
-							end,
-							layout = { itemSize = 1 },
-							key = function(item: { id: number, label: number })
-								return item.id
-							end,
-							render = function(
-								value: Readable<{ id: number, label: number }>,
-								placement: Readable<{ index: number, row: number, column: number, offset: number, size: number, crossOffset: number, crossSize: number }>
-							)
-								return runtime.constructors.Frame {
-									LayoutOrder = function(use: Use)
-										return use(placement).index
-									end,
-									Name = function(use: Compose.Use): string
-										return ("row-%d"):format(use(value).label)
-									end,
-								}
-							end,
-						},
-					}
-				end, container)
-				local cold = os.clock() - started
-				local frame = perFrame(function(tick)
-					first:set(((tick * 3) % (TOTAL - VISIBLE)) + 1)
-				end)
-				local released = os.clock()
-				dispose()
 				table.insert(
 					report,
-					("window(%d of %d) cold %.2f ms, frame %.1f us, teardown %.2f ms"):format(
-						VISIBLE,
-						TOTAL,
-						cold * 1000,
-						frame * 1e6,
-						(os.clock() - released) * 1000
-					)
+					Support.measure(runtime, container, function()
+						return runtime.constructors.Frame {
+							Compose.OrderedCollection {
+								from = logical,
+								mode = "windowed",
+								viewport = function(use: Compose.Use): Compose.OrderedCollectionViewport
+									return { offset = use(first) - 1, size = VISIBLE }
+								end,
+								layout = { itemSize = 1 },
+								key = function(item: { id: number, label: number })
+									return item.id
+								end,
+								render = function(
+									value: Readable<{ id: number, label: number }>,
+									placement: Readable<{ index: number, row: number, column: number, offset: number, size: number, crossOffset: number, crossSize: number }>
+								)
+									return runtime.constructors.Frame {
+										LayoutOrder = function(use: Use)
+											return use(placement).index
+										end,
+										Name = function(use: Compose.Use): string
+											return ("row-%d"):format(use(value).label)
+										end,
+									}
+								end,
+							},
+						}
+					end, function(tick)
+						first:set(((tick * 3) % (TOTAL - VISIBLE)) + 1)
+					end, ("window(%d of %d)"):format(VISIBLE, TOTAL))
 				)
 			end
 
@@ -199,40 +142,29 @@ local checks: { Check } = {
 				for index = 1, COUNT do
 					targets[index] = Compose.cell(0)
 				end
-				local started = os.clock()
-				local dispose = runtime.mount(function()
-					local panels = table.create(COUNT)
-					for index = 1, COUNT do
-						local moved = runtime.spring(function(use: Compose.Use): number
-							return (use(targets[index]))
-						end, { period = 0.3, damping = 1 })
-						panels[index] = runtime.constructors.Frame {
-							LayoutOrder = index,
-							Transparency = function(use: Compose.Use)
-								return math.clamp((use(moved)), 0, 1)
-							end,
-						}
-					end
-					return runtime.constructors.Frame(panels)
-				end, container)
-				local cold = os.clock() - started
-				local frame = perFrame(function(tick)
-					runtime:batch(function()
-						for offset = 0, 9 do
-							targets[((tick * 11 + offset * 7) % COUNT) + 1]:set(((tick + offset) % 50) / 50)
-						end
-					end)
-				end)
-				local released = os.clock()
-				dispose()
 				table.insert(
 					report,
-					("springs(%d) cold %.2f ms, retarget %.1f us, teardown %.2f ms"):format(
-						COUNT,
-						cold * 1000,
-						frame * 1e6,
-						(os.clock() - released) * 1000
-					)
+					Support.measure(runtime, container, function()
+						local panels = table.create(COUNT)
+						for index = 1, COUNT do
+							local moved = runtime.spring(function(use: Compose.Use): number
+								return (use(targets[index]))
+							end, { period = 0.3, damping = 1 })
+							panels[index] = runtime.constructors.Frame {
+								LayoutOrder = index,
+								Transparency = function(use: Compose.Use)
+									return math.clamp((use(moved)), 0, 1)
+								end,
+							}
+						end
+						return runtime.constructors.Frame(panels)
+					end, function(tick)
+						runtime:batch(function()
+							for offset = 0, 9 do
+								targets[((tick * 11 + offset * 7) % COUNT) + 1]:set(((tick + offset) % 50) / 50)
+							end
+						end)
+					end, ("springs(%d)"):format(COUNT), "retarget")
 				)
 			end
 
@@ -249,19 +181,6 @@ local checks: { Check } = {
 		run = function(container: Instance): string
 			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
 			local COUNT = 200
-			local FRAMES = 60
-
-			local function perFrame(body: (number) -> ()): number
-				local samples: { number } = reserve<<number>>(FRAMES)
-				for tick = 1, FRAMES do
-					local started = os.clock()
-					body(tick)
-					samples[tick] = os.clock() - started
-				end
-				table.sort(samples)
-				return samples[(FRAMES // 2) + 1]
-			end
-
 			local before = #container:GetChildren()
 
 			type Unit = {
@@ -346,7 +265,7 @@ local checks: { Check } = {
 			local cold = os.clock() - started
 
 			local selectedAt = 0
-			local frame = perFrame(function(tick)
+			local frame = Support.medianFrame(function(tick)
 				runtime:batch(function()
 					for offset = 0, COUNT // 10 - 1 do
 						local unit = units[((tick * 13 + offset * 7) % COUNT) + 1]
@@ -398,7 +317,6 @@ local checks: { Check } = {
 			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
 			local POPULATION = 2000
 			local VISIBLE = 120
-			local FRAMES = 60
 
 			type Entity = { id: number, depth: number }
 			local entities: { Entity } = reserve<<Entity>>(POPULATION)
@@ -450,9 +368,7 @@ local checks: { Check } = {
 			end, container)
 			local cold = os.clock() - started
 
-			local samples: { number } = reserve<<number>>(FRAMES)
-			for tick = 1, FRAMES do
-				local at = os.clock()
+			local frame = Support.medianFrame(function(tick)
 				runtime:batch(function()
 					local shown = windowAt(tick)
 					for _, entity in shown do
@@ -460,10 +376,7 @@ local checks: { Check } = {
 					end
 					visible:set(shown)
 				end)
-				samples[tick] = os.clock() - at
-			end
-			table.sort(samples)
-			local frame = samples[(FRAMES // 2) + 1]
+			end)
 
 			local before = #container:GetChildren()
 			local released = os.clock()
@@ -485,12 +398,7 @@ local checks: { Check } = {
 		name = "the Compose Design editor renders, outlines, edits, undoes and round-trips a design",
 		requires = { "roblox-engine", "roblox-client" },
 		run = function(container: Instance): string
-			local Players = game:GetService "Players"
-			local player = assert(Players.LocalPlayer, "a client player")
-			local screen = Instance.new "ScreenGui"
-			screen.Name = "ComposeDesignProbe"
-			screen.ResetOnSpawn = false
-			screen.Parent = player:WaitForChild "PlayerGui"
+			local screen = Support.playerScreen "ComposeDesignProbe"
 			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
 			local environment = ComposeRoblox.designEnvironment()
 			local RobloxLibrary = DesignEditor.robloxLibrary(runtime, environment)
@@ -498,38 +406,27 @@ local checks: { Check } = {
 			local text, button
 			value, text = Design.document.insert(value, RobloxLibrary, "n1", "Text")
 			value, button = Design.document.insert(value, RobloxLibrary, "n1", "Button")
-			local exported: string? = nil
 			local editor = DesignEditor.create(RobloxLibrary, value, screen, {
 				runtime = runtime,
 				environment = environment,
 				stageSize = { X = 480, Y = 320 },
-				onExport = function(source: string)
-					exported = source
-				end,
+				onExport = function() end,
 			})
-			local function settle()
-				for _ = 1, 6 do
-					game:GetService("RunService").RenderStepped:Wait()
-				end
-			end
+			local settle = Support.settleFrames
 			settle()
 			local stage = assert(editor.canvas.current().stage, "a 2D library opens the 2D stage")
-			local nodes = stage.nodes
-			local label = nodes[text]
-			assert(typeof(label) == "Instance" and label:IsA "GuiObject")
-			assertThat(label and label:IsA "TextLabel" or false, "the Text layer renders a TextLabel")
-			local pressable = nodes[button]
-			assert(typeof(pressable) == "Instance" and pressable:IsA "GuiObject")
-			assertThat(pressable and pressable:IsA "TextButton" or false, "the Button layer renders a TextButton")
+			local label = Support.gui(stage.nodes[text])
+			assertThat(label:IsA "TextLabel", "the Text layer renders a TextLabel")
+			local pressable = Support.gui(stage.nodes[button])
+			assertThat(pressable:IsA "TextButton", "the Button layer renders a TextButton")
 			editor.session.select(text)
 			settle()
 			local overlay = stage.overlay
 			assert(typeof(overlay) == "Instance")
 			local outline = overlay:FindFirstChild "DesignSelected"
 			assertThat(outline ~= nil and outline:IsA "GuiObject", "the selection outline exists")
-			if outline and outline:IsA "GuiObject" and label then
-				local offset = (outline.AbsolutePosition - label.AbsolutePosition).Magnitude
-				local extent = (outline.AbsoluteSize - label.AbsoluteSize).Magnitude
+			if outline and outline:IsA "GuiObject" then
+				local offset, extent = gap(outline, label)
 				assertThat(
 					outline.Visible and offset <= 1 and extent <= 1,
 					`the outline covers the layer ({offset}, {extent})`
@@ -537,29 +434,19 @@ local checks: { Check } = {
 			end
 			assertThat(editor.session.change("text", { literal = "Hello" }), "the text edit applies")
 			settle()
-			local edited = stage.nodes[text]
-			assert(typeof(edited) == "Instance" and edited:IsA "GuiObject")
-			assertThat(
-				edited and edited:IsA "TextLabel" and edited.Text == "Hello" or false,
-				"the stage shows the edited text"
-			)
+			local edited = Support.gui(stage.nodes[text])
+			assertThat(edited:IsA "TextLabel" and edited.Text == "Hello", "the stage shows the edited text")
 			assertThat(editor.session.undo(), "undo applies")
 			settle()
-			local restored = stage.nodes[text]
-			assert(typeof(restored) == "Instance" and restored:IsA "GuiObject")
-			assertThat(
-				restored and restored:IsA "TextLabel" and restored.Text == "Text" or false,
-				"undo restores the text"
-			)
+			local restored = Support.gui(stage.nodes[text])
+			assertThat(restored:IsA "TextLabel" and restored.Text == "Text", "undo restores the text")
 			editor.session.select(text)
 			stage.zoomTo(2)
 			settle()
-			local zoomed = stage.nodes[text]
-			assert(typeof(zoomed) == "Instance" and zoomed:IsA "GuiObject")
+			local zoomed = Support.gui(stage.nodes[text])
 			local zoomedOutline = overlay:FindFirstChild "DesignSelected"
-			if zoomed and zoomedOutline and zoomedOutline:IsA "GuiObject" then
-				local offset = (zoomedOutline.AbsolutePosition - zoomed.AbsolutePosition).Magnitude
-				local extent = (zoomedOutline.AbsoluteSize - zoomed.AbsoluteSize).Magnitude
+			if zoomedOutline and zoomedOutline:IsA "GuiObject" then
+				local offset, extent = gap(zoomedOutline, zoomed)
 				assertThat(offset <= 1 and extent <= 1, `the outline follows the layer at 200% ({offset}, {extent})`)
 			else
 				assertThat(false, "the zoomed layer and outline exist")
@@ -586,7 +473,6 @@ local checks: { Check } = {
 				Design.emit(parsed, RobloxLibrary) == source,
 				"the exported source parses back to the same design"
 			)
-			local _ = exported
 			editor.dispose()
 			runtime:dispose()
 			screen:Destroy()
@@ -598,10 +484,7 @@ local checks: { Check } = {
 		name = "imported 3D Designs refresh nested and assembly source within two seconds and keep selection",
 		requires = { "roblox-engine", "roblox-client" },
 		run = function(_container: Instance): string
-			local player = assert(game:GetService("Players").LocalPlayer)
-			local screen = Instance.new "ScreenGui"
-			screen.Name = "ComposeAssemblyProbe"
-			screen.Parent = player:WaitForChild "PlayerGui"
+			local screen = Support.playerScreen "ComposeAssemblyProbe"
 			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
 			local environment = ComposeRoblox.designEnvironment()
 			local base = DesignEditor.roblox3DLibrary(runtime, environment)
@@ -751,12 +634,7 @@ local checks: { Check } = {
 		name = "the Compose Design editor opens a 3D library in a scene that renders, picks and moves parts",
 		requires = { "roblox-engine", "roblox-client" },
 		run = function(container: Instance): string
-			local Players = game:GetService "Players"
-			local player = assert(Players.LocalPlayer, "a client player")
-			local screen = Instance.new "ScreenGui"
-			screen.Name = "ComposeDesignSceneProbe"
-			screen.ResetOnSpawn = false
-			screen.Parent = player:WaitForChild "PlayerGui"
+			local screen = Support.playerScreen "ComposeDesignSceneProbe"
 			local runtime: Compose.Runtime = ComposeRoblox.createRuntime()
 			local environment = ComposeRoblox.designEnvironment()
 			local Roblox3D = DesignEditor.roblox3DLibrary(runtime, environment)
@@ -767,11 +645,7 @@ local checks: { Check } = {
 			value = Design.document.change(value, Roblox3D, block, "position", { literal = { 0, 3, 0 } })
 			local editor =
 				DesignEditor.create(Roblox3D, value, screen, { runtime = runtime, environment = environment })
-			local function settle()
-				for _ = 1, 6 do
-					game:GetService("RunService").RenderStepped:Wait()
-				end
-			end
+			local settle = Support.settleFrames
 			settle()
 			assertThat(editor.canvas.current().stage == nil, "a 3D library does not open the 2D stage")
 			local scene = assert(editor.canvas.current().scene, "a 3D library opens the scene")

@@ -3,21 +3,18 @@
 
 local CoreTypes = require "../types"
 
-local UPDATE_RATE = 120
-local FIXED_STEP = 1 / UPDATE_RATE
+local FIXED_STEP = 1 / 120
 
 local MAX_DELTA = 0.25
 
 export type State = CoreTypes.SpringState
 
 local function createState(position: { number }, arity: number): State
-	local start = table.create(arity, 0)
-	local velocity = table.create(arity, 0)
-	for index = 1, arity do
-		start[index] = position[index]
-		velocity[index] = 0
-	end
-	return { position = start, velocity = velocity, arity = arity }
+	return {
+		position = table.move(position, 1, arity, 1, table.create(arity, 0)),
+		velocity = table.create(arity, 0),
+		arity = arity,
+	}
 end
 
 local function coefficients(period: number, damping: number): (number, number)
@@ -52,9 +49,6 @@ local function advance(state: State, target: { number }, delta: number, stiffnes
 end
 
 local function step(state: State, target: { number }, delta: number, period: number, damping: number): number
-	if delta <= 0 then
-		return 0
-	end
 	local stiffness, drag = coefficients(period, damping)
 	return advance(state, target, delta, stiffness, drag)
 end

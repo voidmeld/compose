@@ -12,9 +12,7 @@ local cellModule = require "../reactive/cell"
 local retain = require "../collection/retain"
 
 export type Retention = CoreTypes.LayerStackRetention
-
 export type State = CoreTypes.LayerStackState
-
 export type Options<V, K> = CoreTypes.LayerStackOptions<V, K>
 
 type Phase = CoreTypes.PresencePhase
@@ -39,29 +37,12 @@ local function sameState(a: State, b: State): boolean
 	return a.index == b.index and a.depthFromTop == b.depthFromTop and a.top == b.top and a.covered == b.covered
 end
 
-local function exitFailure(detail: string): string
-	return Diagnostics.format("structure/exit-failed", "a LayerStack exit raised instead of returning", {
-		detail = detail,
-		contract = "exit starts the departure and returns something with a completed readable",
-		fix = "return a timeline, or omit exit to remove layers immediately",
-	})
-end
-
-local function notCompletable(running: unknown): string
-	return Diagnostics.format("structure/exit-not-completable", "a LayerStack exit returned nothing that completes", {
-		actual = Diagnostics.describe(running),
-		expected = "a table with a `completed` readable, such as a timeline",
-	})
-end
-
 local function layerStack<V, K>(options: Options<V, K>): Children.Directive
 	local settings = Support.optionsOf(options, "LayerStack", "from = ..., key = ..., render = ...")
 	Support.noUnknownFields(settings, "LayerStack", KNOWN_FIELDS)
 	local source: Types.Body<{ V }> = Support.sourceOf(settings.from, "LayerStack", "from")
 	local render = Support.builderOf(settings.render, "LayerStack", "render")
-	local keyOf: (value: V, index: number) -> K = if settings.key == nil
-		then identity
-		else Support.builderOf(settings.key, "LayerStack", "key")
+	local keyOf = if settings.key == nil then identity else Support.builderOf(settings.key, "LayerStack", "key")
 	local retention: Retention = settings.retention or "all"
 	if retention ~= "all" and retention ~= "top" then
 		return Diagnostics.raise(
@@ -73,9 +54,7 @@ local function layerStack<V, K>(options: Options<V, K>): Children.Directive
 			}
 		)
 	end
-	local exit: ((nodes: { Host.Node }, key: K) -> Exiting)? = if settings.exit == nil
-		then nil
-		else Support.builderOf(settings.exit, "LayerStack", "exit")
+	local exit = if settings.exit == nil then nil else Support.builderOf(settings.exit, "LayerStack", "exit")
 
 	if exit == nil then
 		local function select(_use: Types.Use, list: { V }): retain.Selection<V, State, K>
@@ -172,12 +151,12 @@ local function layerStack<V, K>(options: Options<V, K>): Children.Directive
 				end)
 				if not ok then
 					phase:set(false)
-					failure = failure or exitFailure(tostring(running))
+					failure = failure or Diagnostics.exitFailed("LayerStack", "remove layers", running)
 					continue
 				end
 				if type(running) ~= "table" or running.completed == nil then
 					phase:set(false)
-					failure = failure or notCompletable(running)
+					failure = failure or Diagnostics.exitNotCompletable("LayerStack", running)
 					continue
 				end
 				if running.completed:peek() then

@@ -42,7 +42,6 @@ return function(ui: UI.UI)
 
 	local sans = "rbxasset://fonts/families/BuilderSans.json"
 	Theme.font = {
-		regular = v.font(sans, "Regular"),
 		medium = v.font(sans, "Medium"),
 		bold = v.font(sans, "SemiBold"),
 		mono = v.font("rbxasset://fonts/families/RobotoMono.json", "Regular"),

@@ -54,18 +54,14 @@ local function compare(counts: { [string]: number }, baseline: { [string]: numbe
 		local allowed = baseline[path] or 0
 		if found > allowed then
 			table.insert(failures, ("%s: %d naming violation(s), baseline %d"):format(path, found, allowed))
-		elseif found < allowed then
-			table.insert(
-				notes,
-				("%s: fell from %d to %d; lower the baseline with --write-baseline"):format(path, allowed, found)
-			)
 		end
 	end
 	for path, allowed in baseline do
-		if counts[path] == nil then
+		local found = counts[path]
+		if found == nil or found < allowed then
 			table.insert(
 				notes,
-				("%s: fell from %d to 0; lower the baseline with --write-baseline"):format(path, allowed)
+				("%s: fell from %d to %d; lower the baseline with --write-baseline"):format(path, allowed, found or 0)
 			)
 		end
 	end

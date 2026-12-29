@@ -4,7 +4,6 @@ local Compose = require "../core"
 local Engine = require "./engine"
 
 export type Viewport = Engine.Viewport
-
 export type Options = Engine.ViewportOptions
 
 local DEFAULT_MINIMUM_SIDE = 100
