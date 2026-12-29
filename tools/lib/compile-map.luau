@@ -1,5 +1,6 @@
 --!strict
 
+local Lex = require "../../authoring/checks/lex"
 local parser = require "@std/syntax/parser"
 local visitor = require "@std/syntax/visitor"
 local Cst = require "@std/syntax/types/cst"
@@ -10,8 +11,8 @@ export type Result = { source: string, rewritten: number }
 
 local function offsets(source: string): { number }
 	local starts = { 1 }
-	for at in string.gmatch(source, "\n()") do
-		table.insert(starts, assert(tonumber(at)))
+	for _, stop in Lex.spans(source, "\n") do
+		table.insert(starts, stop + 1)
 	end
 	return starts
 end
@@ -75,29 +76,27 @@ local function compile(source: string, binding: string): Result
 	local written: { [Cst.CstLocal]: boolean } = {}
 	local named: { [Cst.CstExprFunction]: boolean } = {}
 	local scan = visitor.create()
+	local function mark(target: Cst.CstExpr)
+		if target.tag == "local" then
+			written[target["local"]] = true
+		end
+	end
 	scan.visitStatAssign = function(node: Cst.CstStatAssign)
 		for _, target in node.variables do
-			if target.tag == "local" then
-				written[target["local"]] = true
-			end
+			mark(target)
 		end
 		return true
 	end
 	scan.visitStatCompoundAssign = function(node: Cst.CstStatCompoundAssign)
-		local target = node.variable
-		if target.tag == "local" then
-			written[target["local"]] = true
-		end
+		mark(node.variable)
 		return true
 	end
-	scan.visitStatFunction = function(node: Cst.CstStatFunction)
+	local function name(node: Cst.CstStatFunction | Cst.CstStatLocalFunction): boolean
 		named[node.func] = true
 		return true
 	end
-	scan.visitStatLocalFunction = function(node: Cst.CstStatLocalFunction)
-		named[node.func] = true
-		return true
-	end
+	scan.visitStatFunction = name
+	scan.visitStatLocalFunction = name
 	visitor.visit(root, scan)
 	local lines = offsets(source)
 	local edits: { Edit } = {}

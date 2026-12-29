@@ -23,18 +23,17 @@ local function resolve(moduleId: string): string
 			return candidate
 		end
 	end
-
 	return moduleId
 end
 
 local function bundledPaths(text: string): { string }
-	local paths: { string } = {}
-	local seen: { [string]: boolean } = {}
+	local seen: { [string]: true } = {}
 	for moduleId in string.gmatch(text, '__compose_modules%["([^"]+)"%]') do
-		if not seen[moduleId] then
-			seen[moduleId] = true
-			table.insert(paths, resolve(moduleId))
-		end
+		seen[resolve(moduleId)] = true
+	end
+	local paths: { string } = {}
+	for path in seen do
+		table.insert(paths, path)
 	end
 	table.sort(paths)
 	return paths
@@ -44,9 +43,7 @@ local function projectPaths(): { string }
 	local text = fs.readFileToString(PROJECT)
 	local paths: { string } = {}
 	for mounted in string.gmatch(text, '"%$path"%s*:%s*"([^"]+)"') do
-		if not fs.exists(mounted) then
-			table.insert(paths, mounted)
-		elseif fs.metadata(mounted).type == "file" then
+		if not fs.exists(mounted) or fs.metadata(mounted).type == "file" then
 			table.insert(paths, mounted)
 		else
 			walk.paths(mounted, { ".luau" }, paths)
@@ -56,7 +53,13 @@ local function projectPaths(): { string }
 	return paths
 end
 
-local function build(argv: { string }, out: string): string?
+local function build(name: string, ...: string): string?
+	local out = OUT .. "/" .. name
+	local argv = { "lute", "run", "tools/bundle.luau", "--name", "Compose", "--out", out }
+	for _, entry in { ... } do
+		table.insert(argv, "--entry")
+		table.insert(argv, entry)
+	end
 	local result = process.run(argv)
 	if not result.ok or not fs.exists(out) then
 		print(("check-production-surface: building %s failed\n%s%s"):format(out, result.stdout, result.stderr))
@@ -73,30 +76,8 @@ local function main(): number
 		return 1
 	end
 
-	local core = build({
-		"lute",
-		"run",
-		"tools/bundle.luau",
-		"--entry",
-		"src/core",
-		"--name",
-		"Compose",
-		"--out",
-		OUT .. "/compose-core.luau",
-	}, OUT .. "/compose-core.luau")
-	local both = build({
-		"lute",
-		"run",
-		"tools/bundle.luau",
-		"--entry",
-		"src/core",
-		"--entry",
-		"src/roblox",
-		"--name",
-		"Compose",
-		"--out",
-		OUT .. "/compose.luau",
-	}, OUT .. "/compose.luau")
+	local core = build("compose-core.luau", "src/core")
+	local both = build("compose.luau", "src/core", "src/roblox")
 	if core == nil or both == nil then
 		return 1
 	end

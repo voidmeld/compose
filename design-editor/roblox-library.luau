@@ -2,7 +2,7 @@
 
 local apply = require "../src/design/apply-property"
 local UI = require "./ui"
-local Environment = require "./environment"
+local Environment = require "../src/design/environment"
 local Compose = require "../src/core"
 local Design = require "../src/design"
 
@@ -14,8 +14,16 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 	local udim, udim2, enum = ui.values.udim, ui.values.udim2, ui.values.enum
 	local FONT = ui.values.font("rbxasset://fonts/families/BuilderSans.json", "Medium")
 
-	local function color(text: string): unknown?
-		return if string.match(text, "^#%x%x%x%x%x%x$") then ui.hex(text) else nil
+	local function color(text: Design.Literal?): unknown?
+		return if type(text) == "string" and string.match(text, "^#%x%x%x%x%x%x$") then ui.hex(text) else nil
+	end
+
+	local function make(class: string, props: { [string]: unknown }): Compose.Node
+		local created = ui.new(class)
+		for key, value in props do
+			ui.set(created, key, value)
+		end
+		return created
 	end
 
 	local function textOf(value: Design.Literal?): string?
@@ -41,14 +49,13 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			local width, height = numberOf(read(props.width)) or 0, numberOf(read(props.height)) or 0
 			local fillWidth, fillHeight = read(props.fillWidth) == true, read(props.fillHeight) == true
 			ui.set(instance, "Size", udim2(if fillWidth then 1 else 0, width, if fillHeight then 1 else 0, height))
-			local automatic = if width == 0 and not fillWidth
-				then if height == 0 and not fillHeight then "XY" else "X"
-				elseif height == 0 and not fillHeight then "Y"
-				else "None"
+			local x = if width == 0 and not fillWidth then "X" else ""
+			local y = if height == 0 and not fillHeight then "Y" else ""
+			local automatic = if x == "" and y == "" then "None" else x .. y
 			ui.set(instance, "AutomaticSize", enum("AutomaticSize", automatic))
 		end)
 		apply(props.background, function(value: Design.Literal?)
-			local parsed = if type(value) == "string" then color(value) else nil
+			local parsed = color(value)
 			if parsed then
 				ui.set(instance, "BackgroundColor3", parsed)
 			end
@@ -70,14 +77,12 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			ui.set(node, "TextSize", numberOf(value) or 16)
 		end)
 		apply(props.textColor, function(value: Design.Literal?)
-			local parsed = if type(value) == "string" then color(value) else nil
-			ui.set(node, "TextColor3", parsed or ui.rgb(235, 238, 242))
+			ui.set(node, "TextColor3", color(value) or ui.rgb(235, 238, 242))
 		end)
 	end
 
 	local function listLayout(props: Props, parent: Compose.Node): Compose.Node
-		local layout = ui.new "UIListLayout"
-		ui.set(layout, "SortOrder", enum("SortOrder", "LayoutOrder"))
+		local layout = make("UIListLayout", { SortOrder = enum("SortOrder", "LayoutOrder") })
 		apply(props.gap, function(value: Design.Literal?)
 			ui.set(layout, "Padding", udim(0, numberOf(value) or 0))
 		end)
@@ -110,11 +115,6 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 	local buttonFields = table.clone(textFields)
 	buttonFields.onActivate = { type = "event", group = "Interaction", order = 1 }
 
-	local stackDefaults: { [string]: Design.Literal } = { direction = "vertical", gap = 8, fillWidth = true }
-	local textDefaults: { [string]: Design.Literal } = { text = "Text" }
-	local buttonDefaults: { [string]: Design.Literal } = { text = "Button", background = "#3581F7" }
-	local listDefaults: { [string]: Design.Literal } = { fillWidth = true, height = 240, gap = 4 }
-
 	local library: Design.Library = {
 		name = "Roblox",
 		containerKind = "Stack",
@@ -131,8 +131,7 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 				children = "list",
 				call = "Design.Frame",
 				build = function(props: Props, children: { unknown }): unknown
-					local frame = ui.new "Frame"
-					ui.set(frame, "BorderSizePixel", 0)
+					local frame = make("Frame", { BorderSizePixel = 0 })
 					sized(props, frame)
 					for _, child in children do
 						if child ~= nil then
@@ -153,12 +152,11 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 					gap = { type = "number", tokens = true, group = "Auto layout", order = 2 },
 					padding = { type = "number", tokens = true, group = "Auto layout", order = 3 },
 				},
-				defaults = stackDefaults,
+				defaults = { direction = "vertical", gap = 8, fillWidth = true },
 				children = "list",
 				call = "Design.Stack",
 				build = function(props: Props, children: { unknown }): unknown
-					local frame = ui.new "Frame"
-					ui.set(frame, "BorderSizePixel", 0)
+					local frame = make("Frame", { BorderSizePixel = 0 })
 					sized(props, frame)
 					local layout = listLayout(props, frame)
 					apply(props.direction, function(value: Design.Literal?)
@@ -189,7 +187,7 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			},
 			Text = {
 				fields = textFields,
-				defaults = textDefaults,
+				defaults = { text = "Text" },
 				children = "none",
 				call = "Design.Text",
 				build = function(props: Props): unknown
@@ -202,28 +200,24 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			},
 			Button = {
 				fields = buttonFields,
-				defaults = buttonDefaults,
+				defaults = { text = "Button", background = "#3581F7" },
 				children = "none",
 				call = "Design.Button",
 				build = function(props: Props): unknown
-					local button = ui.new "TextButton"
-					ui.set(button, "AutoButtonColor", true)
-					ui.set(button, "BorderSizePixel", 0)
+					local button = make("TextButton", { AutoButtonColor = true, BorderSizePixel = 0 })
 					sized(props, button)
-					local corner = ui.new "UICorner"
-					ui.set(corner, "CornerRadius", udim(0, 8))
-					ui.set(corner, "Parent", button)
-					local inset = ui.new "UIPadding"
-					ui.set(inset, "PaddingLeft", udim(0, 16))
-					ui.set(inset, "PaddingRight", udim(0, 16))
-					ui.set(inset, "PaddingTop", udim(0, 10))
-					ui.set(inset, "PaddingBottom", udim(0, 10))
+					ui.set(make("UICorner", { CornerRadius = udim(0, 8) }), "Parent", button)
+					local inset = make("UIPadding", {
+						PaddingLeft = udim(0, 16),
+						PaddingRight = udim(0, 16),
+						PaddingTop = udim(0, 10),
+						PaddingBottom = udim(0, 10),
+					})
 					ui.set(inset, "Parent", button)
 					textual(props, button, ui.rgb(255, 255, 255))
 					local activate = props.onActivate
-					local callback = if activate then activate.callback else nil
-					if callback then
-						local run = callback
+					local run = if activate then activate.callback else nil
+					if run then
 						local connection = ui.connect(button, "Activated", function()
 							run()
 						end)
@@ -249,31 +243,34 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 			},
 			List = {
 				fields = with { gap = { type = "number", tokens = true, group = "Auto layout", order = 1 } },
-				defaults = listDefaults,
+				defaults = { fillWidth = true, height = 240, gap = 4 },
 				children = "template",
 				template = "render",
 				source = "from",
 				key = "key",
 				call = "Design.List",
 				build = function(props: Props): unknown
-					local scroller = ui.new "ScrollingFrame"
-					ui.set(scroller, "BorderSizePixel", 0)
-					ui.set(scroller, "ScrollBarThickness", 6)
-					ui.set(scroller, "AutomaticCanvasSize", enum("AutomaticSize", "Y"))
-					ui.set(scroller, "CanvasSize", udim2(0, 0, 0, 0))
+					local scroller = make("ScrollingFrame", {
+						BorderSizePixel = 0,
+						ScrollBarThickness = 6,
+						AutomaticCanvasSize = enum("AutomaticSize", "Y"),
+						CanvasSize = udim2(0, 0, 0, 0),
+					})
 					sized(props, scroller)
 					listLayout(props, scroller)
-					local source, templateProp = props.from, props.render
+					local source, template = props.from, props.render
 					local rows = if source then source.rows else nil
-					local template = if templateProp then templateProp.template else nil
-					if rows and template then
-						local listRows, build = rows, template
+					local build = if template then template.template else nil
+					if rows and build then
 						local owner: Compose.Owner? = nil
-						Compose.watch(function(use: Compose.Use)
-							local items = use(listRows)
+						local function release()
 							if owner then
 								Compose.owner.dispose(owner)
 							end
+						end
+						Compose.watch(function(use: Compose.Use)
+							local items = use(rows)
+							release()
 							local current = Compose.createOwner()
 							owner = current
 							Compose.withOwner(current, function()
@@ -286,11 +283,7 @@ return function(runtime: Compose.Runtime, environment: Environment.Environment):
 								end
 							end)
 						end)
-						Compose.cleanup(function()
-							if owner then
-								Compose.owner.dispose(owner)
-							end
-						end)
+						Compose.cleanup(release)
 					end
 					return scroller
 				end,

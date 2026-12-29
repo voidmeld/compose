@@ -8,17 +8,9 @@ local Types = require "@self/types"
 local Datatype = require "@self/datatype"
 
 type SourceModule = typeof(require "@self/source")
-type HistoryModule = typeof(require "@self/history")
-type SessionModule = typeof(require "@self/session")
-type LinkModule = typeof(require "@self/link")
-type ImportsModule = typeof(require "@self/imports")
 type VariantsModule = typeof(require "@self/variants")
 
 local sourceModule: SourceModule? = nil
-local historyModule: HistoryModule? = nil
-local sessionModule: SessionModule? = nil
-local linkModule: LinkModule? = nil
-local importsModule: ImportsModule? = nil
 local variantsModule: VariantsModule? = nil
 
 local function variants(): VariantsModule
@@ -85,26 +77,18 @@ return {
 	document = Document,
 	datatype = Datatype,
 	history = function(initial: Types.Document): Types.History
-		local loaded = historyModule or require "@self/history"
-		historyModule = loaded
-		return loaded(initial)
+		return require "@self/history"(initial)
 	end,
 	render = Render,
 	session = function(library: Types.Library, initial: Types.Document): Types.Session
-		local loaded = sessionModule or require "@self/session"
-		sessionModule = loaded
-		return loaded(library, initial)
+		return require "@self/session"(library, initial)
 	end,
 	link = function(session: Types.Session, store: Types.LinkStore): Types.Link
-		local loaded = linkModule or require "@self/link"
-		linkModule = loaded
-		return loaded(session, store)
+		return require "@self/link"(session, store)
 	end,
 	extend = Library.extend,
 	imports = function(base: Types.Library, imports: { [string]: Types.Import }): Types.Library
-		local loaded = importsModule or require "@self/imports"
-		importsModule = loaded
-		return loaded.extend(base, imports)
+		return require("@self/imports").extend(base, imports)
 	end,
 	variants = {
 		matrix = function<T>(axes: { [string]: { string } }, build: ({ [string]: string }) -> T): { T }

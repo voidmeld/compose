@@ -1,23 +1,17 @@
 --!strict
 
 local time = require "@lute/time"
-local system = require "@lute/system"
 local fs = require "@std/fs"
 local process = require "@lute/process"
 local Lute = require "@verify/src/lute"
 local Benchmark = require "@verify/src/benchmark"
 local Compose = require "../src/core"
+local Suites = require "./suites"
 local TestScene = require "../test-scene"
 
 type Work = { step: () -> (), dispose: () -> () }
 local origin = time.now()
-local cpus = system.cpus()
-local identity = ("%s-%s-%s-%dthreads"):format(
-	system.os,
-	system.arch,
-	if #cpus > 0 then cpus[1].model else "unknown",
-	system.threadCount()
-)
+local identity = Suites.identity()
 local results: { Benchmark.Result } = {}
 local setups: { { name: string, build: (Compose.Runtime, TestScene.TestScene, Compose.Owner) -> () -> () } } = {
 	{

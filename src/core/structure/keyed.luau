@@ -8,9 +8,7 @@ local cellModule = require "../reactive/cell"
 local keyedRows = require "./keyed-rows"
 
 export type Render<V, K> = StructureTypes.KeyedRender<V, K>
-
 export type Source<V> = StructureTypes.KeyedSource<V>
-
 export type Options<V, K = V> = StructureTypes.KeyedOptions<V, K>
 
 local UNREAD_INDEX = cellModule.cell(0)

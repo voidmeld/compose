@@ -17,14 +17,12 @@ local function finite(value: unknown): boolean
 	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
 
+local function fraction(value: unknown): boolean
+	return type(value) == "number" and value >= 0 and value <= 1
+end
+
 local function number(value: unknown, name: string, minimum: number?): number
-	if
-		type(value) ~= "number"
-		or value ~= value
-		or value <= -math.huge
-		or value >= math.huge
-		or (minimum ~= nil and value < minimum)
-	then
+	if type(value) ~= "number" or not finite(value) or (minimum ~= nil and value < minimum) then
 		return Diagnostics.raise("geometry/invalid-number", ("%s must be a finite number"):format(name), {
 			actual = Diagnostics.describe(value),
 			expected = if minimum ~= nil
@@ -42,7 +40,7 @@ local function bounds(value: unknown, name: string): Bounds
 			expected = "{ left, top, right, bottom } with finite numbers",
 		})
 	end
-	assert(type(value) == "table")
+
 	local fields: { [string]: unknown } = {}
 	for key, field in value do
 		if type(key) == "string" then
@@ -127,23 +125,12 @@ local function fit(available: Bounds, desired: Size, options: FitOptions?): Fram
 			expected = "a minimum no larger than the maximum on both axes",
 		})
 	end
-	local anchor = CENTER
-	if settings.anchor ~= nil then
-		anchor = settings.anchor
-		if
-			type(anchor) ~= "table"
-			or not finite(anchor.x)
-			or not finite(anchor.y)
-			or anchor.x < 0
-			or anchor.x > 1
-			or anchor.y < 0
-			or anchor.y > 1
-		then
-			return Diagnostics.raise("geometry/invalid-anchor", "an anchor needs x and y fractions between 0 and 1", {
-				actual = Diagnostics.describe(settings.anchor),
-				expected = "{ x = 0.5, y = 0.5 } centers; { x = 0, y = 0 } is the top left",
-			})
-		end
+	local anchor = if settings.anchor ~= nil then settings.anchor else CENTER
+	if type(anchor) ~= "table" or not fraction(anchor.x) or not fraction(anchor.y) then
+		return Diagnostics.raise("geometry/invalid-anchor", "an anchor needs x and y fractions between 0 and 1", {
+			actual = Diagnostics.describe(settings.anchor),
+			expected = "{ x = 0.5, y = 0.5 } centers; { x = 0, y = 0 } is the top left",
+		})
 	end
 	local room = { width = available.right - available.left, height = available.bottom - available.top }
 	local width = desired.width

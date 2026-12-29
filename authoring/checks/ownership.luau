@@ -33,27 +33,19 @@ local OPENERS: { [string]: boolean } =
 	{ add = true, addFragment = true, mountWorld = true, mountInterface = true, mountFragment = true }
 
 local function closeOf(code: string, open: number): number
-	local depth, cursor = 1, open + 1
-	while cursor <= #code and depth > 0 do
-		local char = string.sub(code, cursor, cursor)
-		depth += if char == "(" then 1 elseif char == ")" then -1 else 0
-		cursor += 1
-	end
-	return cursor
+	local _, close = string.find(code, "^%b()", open)
+	return (close or #code) + 1
 end
 
 local function adoptedClone(code: string, position: number): boolean
-	local cursor = 1
-	while true do
-		local first, last = string.find(code, "%f[%w_]adopt%s*%(", cursor)
-		if first == nil or last == nil or first >= position then
+	for first, last in Scanner.spans(code, "%f[%w_]adopt%s*%(") do
+		if first >= position then
 			return false
-		end
-		if position < closeOf(code, last) then
+		elseif position < closeOf(code, last) then
 			return true
 		end
-		cursor = last + 1
 	end
+	return false
 end
 
 local function snippetAt(contents: string, position: number): string
@@ -71,21 +63,15 @@ local function pushHit(hits: { Hit }, path: string, contents: string, pos: numbe
 	})
 end
 
-local function countPattern(code: string, pattern: string, seen: { [number]: boolean }?): number
-	local found, cursor = 0, 1
-	while true do
-		local first, last = string.find(code, pattern, cursor)
-		if first == nil or last == nil then
-			return found
-		end
-		if seen == nil or not seen[first] then
+local function markMatches(code: string, pattern: string, seen: { [number]: boolean }): number
+	local found = 0
+	for first in Scanner.spans(code, pattern) do
+		if not seen[first] then
 			found += 1
-			if seen ~= nil then
-				seen[first] = true
-			end
+			seen[first] = true
 		end
-		cursor = last + 1
 	end
+	return found
 end
 
 local function lintFile(path: string, contents: string, policy: Policy): { Hit }
@@ -96,11 +82,11 @@ local function lintFile(path: string, contents: string, policy: Policy): { Hit }
 	local code, rootMounts = Scanner.blank(contents), policy.mounts[path]
 	local isRootPrefix = string.sub(path, 1, #policy.rootPrefix) == policy.rootPrefix
 	if rootMounts then
-		local mounts, seen: { [number]: boolean } = countPattern(code, rootMounts.sanctioned), {}
-		local total = countPattern(code, APP_MOUNT, seen)
+		local mounts, seen: { [number]: boolean } = markMatches(code, rootMounts.sanctioned, {}), {}
+		local total = markMatches(code, APP_MOUNT, seen)
 		for _, row in RULES do
 			if row.rule == "mount" then
-				total += countPattern(code, row.pattern, seen)
+				total += markMatches(code, row.pattern, seen)
 			end
 		end
 		if mounts ~= 1 or total - mounts > 0 then
@@ -126,48 +112,29 @@ local function lintFile(path: string, contents: string, policy: Policy): { Hit }
 		then
 			continue
 		end
-		local position = 1
-		while true do
-			local first, last = string.find(code, row.pattern, position)
-			if first == nil or last == nil then
-				break
-			end
-			position = last + 1
-			if row.rule == "mount" then
-				if seenMounts[first] then
-					continue
-				end
-				seenMounts[first] = true
-			end
+		for first in Scanner.spans(code, row.pattern) do
 			local snippet = snippetAt(contents, first)
+			local repeated = row.rule == "mount" and seenMounts[first]
+			seenMounts[first] = seenMounts[first] or row.rule == "mount"
 			if
-				(row.rule == "destroy-foreign" and policy.foreignAllowed(path, snippet))
-				or (row.rule == "clone" and adoptedClone(code, first))
+				not repeated
+				and not (row.rule == "destroy-foreign" and policy.foreignAllowed(path, snippet))
+				and not (row.rule == "clone" and adoptedClone(code, first))
 			then
-				continue
+				pushHit(hits, path, contents, first, row.rule, snippet)
 			end
-			pushHit(hits, path, contents, first, row.rule, snippet)
 		end
 	end
 	if not isRootPrefix then
-		local position = 1
-		while true do
-			local _, last, name = string.find(code, OPENER, position)
-			if last == nil then
-				break
-			end
-			position = last + 1
+		for _, last, name in Scanner.spans(code, OPENER) do
 			if not OPENERS[name] then
 				continue
 			end
-			local stop, inner = closeOf(code, last), last + 1
-			while inner < stop do
-				local innerFirst, innerLast, innerName = string.find(code, OPENER, inner)
-				if innerFirst == nil or innerLast == nil or innerFirst >= stop then
+			local stop = closeOf(code, last)
+			for innerFirst, _, innerName in Scanner.spans(code, OPENER, last + 1) do
+				if innerFirst >= stop then
 					break
-				end
-				inner = innerLast + 1
-				if OPENERS[innerName] then
+				elseif OPENERS[innerName] then
 					pushHit(hits, path, contents, innerFirst, "nested-mount")
 				end
 			end

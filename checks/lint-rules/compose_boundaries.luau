@@ -31,6 +31,8 @@ local path = require "@std/path"
 local syntax = require "@std/syntax"
 local visitor = require "@std/syntax/visitor"
 
+local HOST_NAMES = { "Host", "host", "constructors", "engineConstructors", "activeHost" }
+
 type Finding = {
 	lintname: string,
 	category: string,
@@ -66,12 +68,9 @@ local function matchesPattern(actual: string, entry: string): boolean
 	if wanted == "" then
 		return false
 	end
-	if string.sub(wanted, -3) == "/**" then
-		local prefix = string.sub(wanted, 1, -3)
-		return string.sub(actual, 1, #prefix) == prefix or string.find(actual, "/" .. prefix, 1, true) ~= nil
-	end
-	if string.sub(wanted, -1) == "/" then
-		return string.sub(actual, 1, #wanted) == wanted or string.find(actual, "/" .. wanted, 1, true) ~= nil
+	local directory = if string.sub(wanted, -3) == "/**" then string.sub(wanted, 1, -3) else wanted
+	if string.sub(directory, -1) == "/" then
+		return string.find("/" .. actual, "/" .. directory, 1, true) ~= nil
 	end
 	if string.find(wanted, "[%*%?]") ~= nil then
 		local escaped = string.gsub(wanted, "([%^%$%(%)%%%.%[%]%+%-])", "%%%1")
@@ -84,28 +83,20 @@ local function matchesPattern(actual: string, entry: string): boolean
 	return actual == wanted or string.sub(actual, -(#wanted + 1)) == "/" .. wanted
 end
 
+local function fieldOf(value: unknown, name: string): unknown
+	if type(value) == "table" then
+		for key, item in value do
+			if key == name then
+				return item
+			end
+		end
+	end
+	return nil
+end
+
 local function isAllowed(file: path.Path?, context: unknown?): boolean
-	if file == nil or type(context) ~= "table" then
-		return false
-	end
-	local options: unknown = nil
-	for key, value in context do
-		if key == "options" then
-			options = value
-			break
-		end
-	end
-	if type(options) ~= "table" then
-		return false
-	end
-	local allow: unknown = nil
-	for key, value in options do
-		if key == "allow" then
-			allow = value
-			break
-		end
-	end
-	if type(allow) ~= "table" then
+	local allow = fieldOf(fieldOf(context, "options"), "allow")
+	if file == nil or type(allow) ~= "table" then
 		return false
 	end
 	local actual = toSlashes(tostring(file))
@@ -148,12 +139,7 @@ local function lint(root: syntax.CstStatBlock, file: path.Path?, context: unknow
 				return true
 			end
 		end
-		local name = nameOf(expr)
-		return name == "Host"
-			or name == "host"
-			or name == "constructors"
-			or name == "engineConstructors"
-			or name == "activeHost"
+		return table.find(HOST_NAMES, nameOf(expr) or "") ~= nil
 	end
 	local function declaration(node: syntax.CstStatLocal | syntax.CstStatConst): boolean
 		for index, binding in node.variables do

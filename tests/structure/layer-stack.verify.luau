@@ -197,20 +197,18 @@ describe("LayerStack", function()
 		dispose()
 	end)
 	it("unwinds the whole stack when a layer fails to build", function()
-		expect(function()
-			mount(function()
-				return Compose.LayerStack {
-					from = Compose.cell(words "one two"),
-					key = List.idOf,
-					render = function(layer: Compose.ReadOnlyValue<Layer>)
-						if layer:peek().id == "two" then
-							error "layer failed"
-						end
-						return world.create "Layer" {}
-					end,
-				}
-			end)
-		end):toThrow "layer failed"
+		Support.invalidCall("layer failed", mount, function()
+			return Compose.LayerStack {
+				from = Compose.cell(words "one two"),
+				key = List.idOf,
+				render = function(layer: Compose.ReadOnlyValue<Layer>)
+					if layer:peek().id == "two" then
+						error "layer failed"
+					end
+					return world.create "Layer" {}
+				end,
+			}
+		end)
 		expect(world.host.liveNodes()):toBe(1)
 	end)
 end)

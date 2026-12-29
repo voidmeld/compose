@@ -3,24 +3,14 @@
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
 local Support = require "../support"
+local RobloxSupport = require "../support/roblox"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local function serviceWith(enabled: boolean): (Support.Emulator, Support.Instance)
-	Compose.__resetForTests()
-	ComposeRoblox.__resetForTests()
-	local emulator = Support.emulator()
-	emulator.environment.defineClass("GuiService", {
-		super = "Instance",
-		properties = { ReducedMotionEnabled = enabled },
-	})
-	return emulator, emulator.createInstance "GuiService"
-end
-
 describe("ComposeRoblox.reducedMotion", function()
 	it("reads the platform setting and follows it until its owner ends", function()
-		local emulator, service = serviceWith(false)
+		local emulator, service = RobloxSupport.withService("GuiService", { ReducedMotionEnabled = false })
 		local before = emulator.environment.liveConnections()
 		local owner = Compose.createOwner()
 		local source = Compose.withOwner(owner, function()
@@ -35,7 +25,7 @@ describe("ComposeRoblox.reducedMotion", function()
 	end)
 
 	it("drives a runtime's animations as its default policy", function()
-		local emulator, service = serviceWith(true)
+		local emulator, service = RobloxSupport.withService("GuiService", { ReducedMotionEnabled = true })
 		local owner = Compose.createOwner()
 		local value, target = Compose.withOwner(owner, function()
 			local runtime = ComposeRoblox.createRuntime(emulator.engine, {
@@ -54,7 +44,7 @@ describe("ComposeRoblox.reducedMotion", function()
 	end)
 
 	it("follows an injected service for a runtime's lifetime and releases it when the runtime is disposed", function()
-		local emulator, service = serviceWith(true)
+		local emulator, service = RobloxSupport.withService("GuiService", { ReducedMotionEnabled = true })
 		local before = emulator.environment.liveConnections()
 		local runtime = ComposeRoblox.createRuntime(emulator.engine, { reducedMotion = true, guiService = service })
 		expect(emulator.environment.liveConnections()):toBe(before + 1)

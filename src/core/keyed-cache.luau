@@ -6,7 +6,6 @@ local Diagnostics = require "./diagnostics"
 local cacheOptions = require "./ownership/cache-options"
 
 export type Cache<K, T> = CoreTypes.KeyedCache<K, T>
-
 export type Options<K, T> = CoreTypes.KeyedCacheOptions<K, T>
 
 local function createKeyedCache<K, T>(options: Options<K, T>): Cache<K, T>

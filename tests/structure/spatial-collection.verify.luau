@@ -176,7 +176,7 @@ describe("SpatialCollection", function()
 			local crowd = mount(line(9, 10), 10000, { budget = { mountsPerFrame = 3 }, status = status })
 			crowd.move(0)
 			Support.stepFrames(world, 5)
-			expect({ crowd.count(), status:peek().pending, world.host.counts().frameListeners }):toEqual { 9, 0, 0 }
+			expect({ crowd.count(), status:peek().pending, Support.listeners(world) }):toEqual { 9, 0, 0 }
 			crowd.dispose()
 		end)
 		it("admits the nearest entities first", function()

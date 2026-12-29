@@ -2,6 +2,8 @@
 
 local Core = require "../core"
 local sameList = require "./equal-list"
+local Document = require "./document"
+local Matrix = require "./matrix"
 local Types = require "./types"
 local Source = require "./source"
 local Library = require "./library"
@@ -40,22 +42,12 @@ local function extend(base: Types.Library, imports: { [string]: Import }): Types
 	for _, kind in base.kinds do
 		calls[kind.call] = true
 	end
-	local names: { string } = {}
-	for name in imports do
-		table.insert(names, name)
-	end
-	table.sort(names)
-	for _, name in names do
+	for _, name in Matrix.sortedKeys(imports) do
 		local imported = imports[name]
 		local library = imported.library or base
 		local value = Source.parse(imported.source:peek(), library)
 		local nameInput = assert(value.root.nameInput, "Imported Designs need a root name input")
-		local naming: Types.Input? = nil
-		for _, input in value.contract.inputs do
-			if input.id == nameInput then
-				naming = input
-			end
-		end
+		local naming = Document.input(value, nameInput)
 		assert(naming and naming.required == true, "Imported Designs need a required root name input")
 		assert(string.match(imported.call, "^[%a_][%w_%.]*$") ~= nil, "Imported Designs need a component call")
 		assert(not calls[imported.call], "Imported Design calls must be distinct")
@@ -99,31 +91,29 @@ local function sameField(field: Types.ItemField, other: Types.ItemField): boolea
 		and sameList(field.options, other.options)
 end
 
+local function sameInput(input: Types.Input, other: Types.Input): boolean
+	return input.id == other.id
+		and input.type == other.type
+		and input.kind == other.kind
+		and input.required == other.required
+		and input.luauType == other.luauType
+		and sameList(input.fields, other.fields, sameField)
+		and sameList(input.options, other.options)
+end
+
+local function sameOutput(output: Types.Output, other: Types.Output): boolean
+	return output.id == other.id and output.row == other.row and sameList(output.args, other.args)
+end
+
 local function read(imported: Types.ImportedDesign, use: Core.Use?): Types.Document
 	local value = Source.parse(if use then use(imported.source) else imported.source:peek(), imported.library)
 	local before, after = imported.contract, value.contract
 	assert(#before.inputs == #after.inputs and #before.outputs == #after.outputs, "Imported Design contract changed")
 	assert(value.root.nameInput == imported.nameInput, "Imported Design root name input changed")
-	for index, input in before.inputs do
-		local other = after.inputs[index]
-		assert(
-			input.id == other.id
-				and input.type == other.type
-				and input.kind == other.kind
-				and input.required == other.required
-				and input.luauType == other.luauType
-				and sameList(input.fields, other.fields, sameField)
-				and sameList(input.options, other.options),
-			"Imported Design contract changed"
-		)
-	end
-	for index, output in before.outputs do
-		local other = after.outputs[index]
-		assert(
-			output.id == other.id and output.row == other.row and sameList(output.args, other.args),
-			"Imported Design contract changed"
-		)
-	end
+	assert(
+		sameList(before.inputs, after.inputs, sameInput) and sameList(before.outputs, after.outputs, sameOutput),
+		"Imported Design contract changed"
+	)
 	return value
 end
 

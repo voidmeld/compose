@@ -5,9 +5,7 @@ local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local function noop() end
-local function frames(world: Support.World): number
-	return world.host.counts().frameListeners
-end
+local frames = Support.listeners
 local function framed(body: (Support.World, Compose.Owner) -> ())
 	local world, owner = Support.world(), Compose.createOwner()
 	Compose.withOwner(owner, function()
@@ -41,15 +39,13 @@ describe("runtime.onFrame", function()
 	end)
 	it("stops early through its returned release, which is safe to call twice", function()
 		framed(function(world)
-			local ran = 0
-			local release = world.runtime.onFrame(function()
-				ran += 1
-			end)
+			local ran, run = Support.tally()
+			local release = world.runtime.onFrame(run)
 			world.host.step(0.1)
 			release()
 			release()
 			world.host.step(0.1)
-			expect({ ran, frames(world) }):toEqual { 1, 0 }
+			expect({ ran.count, frames(world) }):toEqual { 1, 0 }
 		end)
 	end)
 	it("publishes the writes of one frame as one coherent update", function(own)
@@ -138,17 +134,13 @@ describe("runtime.onFrame", function()
 	end)
 	it("runs the remaining phase listeners when one fails, then reports the failure", function()
 		framed(function(world)
-			local ran = 0
+			local ran, run = Support.tally()
 			world.runtime.onFrame(function()
 				error("first listener failed", 0)
 			end, { phase = "render" })
-			world.runtime.onFrame(function()
-				ran += 1
-			end, { phase = "render" })
-			expect(function()
-				world.host.stepPhase("render", 0.1)
-			end):toThrow "first listener failed"
-			expect(ran):toBe(1)
+			world.runtime.onFrame(run, { phase = "render" })
+			Support.invalidCall("first listener failed", world.host.stepPhase, "render", 0.1)
+			expect(ran.count):toBe(1)
 		end)
 	end)
 	it(
@@ -165,13 +157,9 @@ describe("runtime.onFrame", function()
 	)
 	it("refuses a missing owner, a listener that is not a function, and a priority without a phase", function()
 		local world, owner = Support.world(), Compose.createOwner()
-		expect(function()
-			world.runtime.onFrame(noop)
-		end):toThrow "owner/no-active-owner"
+		Support.invalidCall("owner/no-active-owner", world.runtime.onFrame, noop)
 		Compose.withOwner(owner, function()
-			expect(function()
-				world.runtime.onFrame(noop, { priority = 1 })
-			end):toThrow "frames/priority-without-phase"
+			Support.invalidCall("frames/priority-without-phase", world.runtime.onFrame, noop, { priority = 1 })
 		end)
 		Compose.owner.dispose(owner)
 		expect(frames(world)):toBe(0)
@@ -182,12 +170,8 @@ describe("runtime.onFrame", function()
 			local hostFrames = assert(single.frames)
 			single.frames, still.frames = { onFrame = hostFrames.onFrame, now = hostFrames.now }, nil
 			local runtime, frozen = Compose.createRuntime(single), Compose.createRuntime(still)
-			expect(function()
-				runtime.onFrame(noop, { phase = "render" })
-			end):toThrow "frames/no-phases"
-			expect(function()
-				frozen.onFrame(noop)
-			end):toThrow "frames/no-frames"
+			Support.invalidCall("frames/no-phases", runtime.onFrame, noop, { phase = "render" })
+			Support.invalidCall("frames/no-frames", frozen.onFrame, noop)
 		end)
 	end)
 end)

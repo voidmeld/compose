@@ -7,21 +7,9 @@ local consumerRules = require "./lib/consumer-rules"
 local readableRules = require "./lib/readable-rules"
 local walk = require "@verify/src/checks/walk"
 
-local function requireString(value: unknown): string
-	assert(type(value) == "string")
-	return value
-end
-
-local function requireNumber(value: unknown): number
-	assert(type(value) == "number")
-	return value
-end
-
-type Confidence = "certain" | "likely"
-
 type Finding = {
 	code: string,
-	confidence: Confidence,
+	confidence: consumerRules.Confidence,
 	path: string,
 	line: number,
 	excerpt: string,
@@ -45,10 +33,13 @@ local SKIP = {
 	"/build/",
 }
 
+local NAME_CAVEAT = "a reactive body is legitimately called with the reader; this is a false positive if the "
+	.. "name refers to a body rather than to a cell or formula"
+
 local function skipped(relative: string): boolean
-	local normalized = string.lower(relative)
+	local normalized = "/" .. string.lower(relative)
 	for _, piece in SKIP do
-		if string.find("/" .. normalized, piece, 1, true) ~= nil then
+		if string.find(normalized, piece, 1, true) ~= nil then
 			return true
 		end
 	end
@@ -63,39 +54,21 @@ local function below(root: string, path: string): string
 	return (string.gsub(path, "^%./", ""))
 end
 
-local function confidenceOf(rule: readableRules.Rule): Confidence
-	return if rule.bodyNames then "likely" else "certain"
-end
-
-local function caveatOf(rule: readableRules.Rule): string?
-	if not rule.bodyNames then
-		return nil
-	end
-	return "a reactive body is legitimately called with the reader; this is a false positive if the "
-		.. "name refers to a body rather than to a cell or formula"
-end
-
 type Options = { root: string, json: string?, code: string? }
 
 local function parse(): Options
 	local options: Options = { root = "", json = nil, code = nil }
-	local args = process.args
-	local index = 2
-	while index <= #args do
-		local argument = args[index]
+	for index = 2, #process.args, 2 do
+		local argument, value = process.args[index], process.args[index + 1]
 		if argument == "--root" then
-			index += 1
-			options.root = args[index]
+			options.root = value
 		elseif argument == "--json" then
-			index += 1
-			options.json = args[index]
+			options.json = value
 		elseif argument == "--code" then
-			index += 1
-			options.code = args[index]
+			options.code = value
 		else
 			error(("compose-check: unrecognised argument %q"):format(tostring(argument)), 0)
 		end
-		index += 1
 	end
 	if options.root == "" then
 		error("compose-check: --root is required", 0)
@@ -104,47 +77,42 @@ local function parse(): Options
 end
 
 local function excerptAt(contents: string, offset: number): string
-	local line = requireString(string.match(string.sub(contents, offset, offset + 120), "^[^\n]*"))
+	local line = string.match(string.sub(contents, offset, offset + 120), "^[^\n]*") or ""
 	return (string.gsub(line, "%s+$", ""))
 end
 
-local function escape(text: string): string
-	local out = string.gsub(text, "\\", "\\\\")
-	out = string.gsub(out, '"', '\\"')
-	out = string.gsub(out, "\n", "\\n")
-	out = string.gsub(out, "\t", "\\t")
-	return out
+local ESCAPES = { ["\\"] = "\\\\", ['"'] = '\\"', ["\n"] = "\\n", ["\t"] = "\\t" }
+
+local function quoted(text: string): string
+	return '"' .. string.gsub(text, '[\\"\n\t]', ESCAPES) .. '"'
 end
 
 local function toJson(findings: { Finding }, scanned: number, root: string): string
-	local lines: { string } = { "{" }
-	table.insert(lines, '  "schemaVersion": 1,')
-	table.insert(lines, ('  "root": "%s",'):format(escape(root)))
-	table.insert(lines, ('  "filesScanned": %d,'):format(scanned))
-	table.insert(lines, ('  "findingCount": %d,'):format(#findings))
-	table.insert(lines, '  "findings": [')
 	local entries: { string } = {}
 	for _, finding in findings do
-		local caveat = if finding.caveat == nil then "null" else ('"%s"'):format(escape(finding.caveat))
-		table.insert(
-			entries,
-			('    {\n      "code": "%s",\n      "confidence": "%s",\n      "path": "%s",\n      "line": %d,\n'):format(
-				finding.code,
-				finding.confidence,
-				escape(finding.path),
-				finding.line
-			)
-				.. ('      "excerpt": "%s",\n      "why": "%s",\n      "fix": "%s",\n      "caveat": %s\n    }'):format(
-					escape(finding.excerpt),
-					escape(finding.why),
-					escape(finding.fix),
-					caveat
-				)
-		)
+		local fields = {
+			'"code": ' .. quoted(finding.code),
+			'"confidence": ' .. quoted(finding.confidence),
+			'"path": ' .. quoted(finding.path),
+			'"line": ' .. finding.line,
+			'"excerpt": ' .. quoted(finding.excerpt),
+			'"why": ' .. quoted(finding.why),
+			'"fix": ' .. quoted(finding.fix),
+			'"caveat": ' .. (if finding.caveat == nil then "null" else quoted(finding.caveat)),
+		}
+		table.insert(entries, "    {\n      " .. table.concat(fields, ",\n      ") .. "\n    }")
 	end
-	table.insert(lines, table.concat(entries, ",\n"))
-	table.insert(lines, "  ]")
-	table.insert(lines, "}")
+	local lines = {
+		"{",
+		'  "schemaVersion": 1,',
+		`  "root": {quoted(root)},`,
+		`  "filesScanned": {scanned},`,
+		`  "findingCount": {#findings},`,
+		'  "findings": [',
+		table.concat(entries, ",\n"),
+		"  ]",
+		"}",
+	}
 	return table.concat(lines, "\n") .. "\n"
 end
 
@@ -166,40 +134,36 @@ local function main(): number
 		scanned += 1
 		local source = consumerRules.mask(file.contents)
 		local localFunctionCalls = consumerRules.boundLocalFunctionCalls(source)
-		for _, rule in readableRules.rules do
-			if options.code ~= nil and rule.code ~= options.code then
-				continue
-			end
-			for _, occurrence in readableRules.occurrences(source, rule) do
-				if rule.bodyNames and localFunctionCalls[occurrence.offset] then
-					continue
-				end
+		local function add(finding: consumerRules.Finding)
+			if options.code == nil or finding.code == options.code then
 				table.insert(findings, {
-					code = rule.code,
-					confidence = confidenceOf(rule),
+					code = finding.code,
+					confidence = finding.confidence,
 					path = relative,
-					line = walk.lineOf(file.contents, occurrence.offset),
-					excerpt = excerptAt(file.contents, occurrence.offset),
-					why = rule.why,
-					fix = rule.fix,
-					caveat = caveatOf(rule),
+					line = walk.lineOf(file.contents, finding.offset),
+					excerpt = excerptAt(file.contents, finding.offset),
+					why = finding.why,
+					fix = finding.fix,
+					caveat = finding.caveat,
 				})
 			end
 		end
-		for _, finding in consumerRules.scan(file.contents, file.path, source) do
-			if options.code ~= nil and finding.code ~= options.code then
-				continue
+		for _, rule in readableRules.rules do
+			for _, occurrence in readableRules.occurrences(source, rule) do
+				if not rule.bodyNames or localFunctionCalls[occurrence.offset] == nil then
+					add {
+						code = rule.code,
+						confidence = if rule.bodyNames then "likely" else "certain",
+						offset = occurrence.offset,
+						why = rule.why,
+						fix = rule.fix,
+						caveat = if rule.bodyNames then NAME_CAVEAT else nil,
+					}
+				end
 			end
-			table.insert(findings, {
-				code = finding.code,
-				confidence = finding.confidence,
-				path = relative,
-				line = walk.lineOf(file.contents, finding.offset),
-				excerpt = excerptAt(file.contents, finding.offset),
-				why = finding.why,
-				fix = finding.fix,
-				caveat = finding.caveat,
-			})
+		end
+		for _, finding in consumerRules.scan(file.contents, file.path, source) do
+			add(finding)
 		end
 	end
 
@@ -241,11 +205,11 @@ local function main(): number
 	print ""
 	for _, finding in findings do
 		print(("%s:%d  %s  [%s]"):format(finding.path, finding.line, finding.code, finding.confidence))
-		print(("    %s"):format(finding.excerpt))
-		print(("    why: %s"):format(finding.why))
-		print(("    fix: %s"):format(finding.fix))
+		print("    " .. finding.excerpt)
+		print("    why: " .. finding.why)
+		print("    fix: " .. finding.fix)
 		if finding.caveat ~= nil then
-			print(("    note: %s"):format(finding.caveat))
+			print("    note: " .. finding.caveat)
 		end
 		print ""
 	end
@@ -253,11 +217,8 @@ local function main(): number
 	return if certain > 0 then 1 else 0
 end
 
-local ok, result: unknown = pcall(main)
+local ok, result = pcall(main)
 if not ok then
 	print(tostring(result))
-	process.exit(1)
 end
-if result ~= 0 then
-	process.exit(requireNumber(result))
-end
+process.exit(if ok and type(result) == "number" then result else 1)

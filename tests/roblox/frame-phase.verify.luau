@@ -2,7 +2,7 @@
 
 local Compose = require "../../src/core"
 local ComposeRoblox = require "../../src/roblox"
-local Support = require "../support"
+local RobloxSupport = require "../support/roblox"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
@@ -11,9 +11,7 @@ type Listener = (number) -> ()
 
 describe("Roblox frame phases", function()
 	it("connects a named phase through the engine and disconnects it with the owner", function()
-		Compose.__resetForTests()
-		ComposeRoblox.__resetForTests()
-		local emulator = Support.emulator()
+		local emulator = RobloxSupport.fresh()
 		local requested: { string } = {}
 		local listeners: { Listener } = {}
 		local base = emulator.engine
@@ -58,9 +56,7 @@ describe("Roblox frame phases", function()
 	end)
 
 	it("reports one phase when the engine names none", function()
-		Compose.__resetForTests()
-		ComposeRoblox.__resetForTests()
-		local runtime = ComposeRoblox.createRuntime(Support.emulator().engine)
+		local runtime = ComposeRoblox.createRuntime(RobloxSupport.fresh().engine)
 		local owner = Compose.createOwner()
 		Compose.withOwner(owner, function()
 			expect(function()

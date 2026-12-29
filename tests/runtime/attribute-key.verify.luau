@@ -165,11 +165,9 @@ describe("the Attributes key", function()
 		local bare = table.clone(world.host.adapter.render)
 		bare.setAttribute = nil
 		local runtime = Compose.createRuntime { name = "no-attributes", render = bare }
-		expect(function()
-			runtime.mount(function()
-				return runtime.create "Frame" { Attributes = { Tier = 3 } }
-			end, world.root)
-		end):toThrow "host/no-attributes"
+		Support.invalidCall("host/no-attributes", runtime.mount, function()
+			return runtime.create "Frame" { Attributes = { Tier = 3 } }
+		end, world.root)
 	end)
 end)
 

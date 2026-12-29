@@ -8,12 +8,6 @@ local Test = require "../harness"
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 local world: Support.World
 
-local function step(seconds: number)
-	for _ = 1, math.round(seconds * 60) do
-		world.host.step(1 / 60)
-	end
-	world.settle()
-end
 local function mountPresence(
 	initial: boolean,
 	exit: (({ Compose.Node }) -> Compose.Exiting)?,
@@ -79,9 +73,9 @@ describe("presence", function()
 		local set, dispose, children = mountPresence(true, timedExit(0.2))
 		set(false)
 		expect(#children()):toBe(1)
-		step(0.1)
+		Support.stepSeconds(world, 0.1)
 		expect(#children()):toBe(1)
-		step(0.15)
+		Support.stepSeconds(world, 0.15)
 		expect(#children()):toBe(0)
 		dispose()
 		expect(world.host.liveNodes()):toBe(1)
@@ -105,10 +99,10 @@ describe("presence", function()
 		expect(builds):toBe(1)
 		local first = children()[1]
 		set(false)
-		step(0.1)
+		Support.stepSeconds(world, 0.1)
 		set(true)
 		expect({ builds, children()[1] == first }):toEqual { 1, true }
-		step(1)
+		Support.stepSeconds(world, 1)
 		expect({ #children(), children()[1] == first }):toEqual { 1, true }
 		dispose()
 	end)
@@ -116,7 +110,7 @@ describe("presence", function()
 		local set, dispose = mountPresence(true, timedExit(100))
 		set(false)
 		dispose()
-		expect({ world.host.liveNodes(), world.host.counts().frameListeners }):toEqual { 1, 0 }
+		expect({ world.host.liveNodes(), Support.listeners(world) }):toEqual { 1, 0 }
 	end)
 	it("releases the subtree and reports when the exit raises", function()
 		local set, dispose, children = mountPresence(true, function(): Compose.Exiting
@@ -150,7 +144,7 @@ describe("presence", function()
 		expect(#children()):toBe(3)
 		set(false)
 		expect(#children()):toBe(3)
-		step(0.15)
+		Support.stepSeconds(world, 0.15)
 		expect(#children()):toBe(0)
 		dispose()
 		expect(world.host.liveNodes()):toBe(1)
@@ -169,7 +163,7 @@ describe("presence", function()
 		expect(world.host.propertyOf(node, "Alpha")):toBe(0)
 		set(true)
 		expect({ children()[1] == node, world.host.propertyOf(node, "Alpha") }):toEqual { true, 1 }
-		step(0.5)
+		Support.stepSeconds(world, 0.5)
 		expect(#children()):toBe(1)
 		dispose()
 	end)
@@ -179,10 +173,10 @@ describe("presence", function()
 		for _ = 1, 10 do
 			set(true)
 			set(false)
-			step(0.1)
+			Support.stepSeconds(world, 0.1)
 		end
 		dispose()
-		expect({ world.host.liveNodes(), world.host.counts().frameListeners }):toEqual { before, 0 }
+		expect({ world.host.liveNodes(), Support.listeners(world) }):toEqual { before, 0 }
 	end)
 end)
 

@@ -9,7 +9,6 @@ local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 
 export type Builder = () -> Host.Node | Children.Directive
-
 export type Fallback = (failure: unknown, retry: () -> ()) -> Host.Node | Children.Directive
 
 local function boundary(builder: Builder, fallback: Fallback): Children.Directive

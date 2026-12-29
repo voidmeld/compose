@@ -59,9 +59,7 @@ describe("grouped bindings", function()
 		end, "props/group-needs-a-body")
 	end)
 	it("refuses an empty name list", function()
-		expect(function()
-			Compose.group {}
-		end):toThrow "at least one property name"
+		Support.invalidCall("at least one property name", Compose.group, {})
 	end)
 	it("clears exactly its declared names from a borrowed node", function()
 		local pose, borrowed: Compose.Node? = Compose.cell(4), nil
@@ -88,30 +86,26 @@ describe("grouped bindings", function()
 	it("reaches the host on the first run even when the value is nil", function()
 		local world, pose = Support.world(), Compose.cell<<{ a: number?, b: number }>> { a = nil, b = 1 }
 		world.host.resetCounts()
-		local grouped, groupedNode = world.runtime.mount(function()
-			return world.create "Part" {
-				[Compose.group { "A", "B" }] = function(use)
-					local current = use(pose)
-					return current.a, current.b
-				end,
-			}
-		end, world.root)
+		local grouped, groupedNode = Spec.mountKind(world, "Part", {
+			[Compose.group { "A", "B" }] = function(use)
+				local current = use(pose)
+				return current.a, current.b
+			end,
+		})
 		local groupedValue, groupedOther, groupedWrites =
 			world.host.propertyOf(groupedNode, "A"),
 			world.host.propertyOf(groupedNode, "B"),
 			world.host.counts().setProperty
 		grouped()
 		world.host.resetCounts()
-		local separate, separateNode = world.runtime.mount(function()
-			return world.create "Part" {
-				A = function(use)
-					return use(pose).a
-				end,
-				B = function(use)
-					return use(pose).b
-				end,
-			}
-		end, world.root)
+		local separate, separateNode = Spec.mountKind(world, "Part", {
+			A = function(use)
+				return use(pose).a
+			end,
+			B = function(use)
+				return use(pose).b
+			end,
+		})
 		local separateValue, separateWrites = world.host.propertyOf(separateNode, "A"), world.host.counts().setProperty
 		separate()
 		expect({ groupedValue, groupedOther, groupedValue == separateValue, groupedWrites }):toEqual {

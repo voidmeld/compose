@@ -66,6 +66,21 @@ local function describe(value: unknown): string
 	return kind
 end
 
+local function exitFailed(primitive: string, omitted: string, reason: unknown): string
+	return format("structure/exit-failed", ("a %s exit raised instead of returning"):format(primitive), {
+		detail = tostring(reason),
+		contract = "exit starts the departure and returns something with a completed readable",
+		fix = ("return a timeline, or omit exit to %s immediately"):format(omitted),
+	})
+end
+
+local function exitNotCompletable(primitive: string, running: unknown): string
+	return format("structure/exit-not-completable", ("a %s exit returned nothing that completes"):format(primitive), {
+		actual = describe(running),
+		expected = "a table with a `completed` readable, such as a timeline",
+	})
+end
+
 export type Parsed = {
 	code: string,
 	summary: string,
@@ -99,5 +114,7 @@ return {
 	raise = raise,
 	format = format,
 	describe = describe,
+	exitFailed = exitFailed,
+	exitNotCompletable = exitNotCompletable,
 	parse = parse,
 }

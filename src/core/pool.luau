@@ -6,9 +6,7 @@ local Diagnostics = require "./diagnostics"
 local cacheOptions = require "./ownership/cache-options"
 
 export type Lease<T> = CoreTypes.Lease<T>
-
 export type Pool<T> = CoreTypes.Pool<T>
-
 export type Options<T> = CoreTypes.PoolOptions<T>
 
 local function createPool<T>(options: Options<T>): Pool<T>

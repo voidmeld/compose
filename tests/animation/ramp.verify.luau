@@ -18,7 +18,7 @@ local function fixture(initial: number, options: { ease: ((number) -> number)? }
 		world = world,
 		ramp = ramp,
 		listeners = function(): number
-			return world.host.counts().frameListeners
+			return Support.listeners(world)
 		end,
 		after = function(seconds: number): number
 			for _ = 1, math.round(seconds / FRAME) do
@@ -81,9 +81,7 @@ describe("ramp", function()
 			Support.invalidCall("ramp/invalid-seconds", refused.ramp.retarget, 1, bad)
 		end
 		refused.dispose()
-		expect(function()
-			refused.world.runtime.ramp(0)
-		end):toThrow "owner/no-active-owner"
+		Support.invalidCall("owner/no-active-owner", refused.world.runtime.ramp, 0)
 	end)
 end)
 

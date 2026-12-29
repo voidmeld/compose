@@ -1,12 +1,11 @@
 --!strict
 
-local Environment = require "../cost-model"
-local Support = require "./support"
-local Types = require "./types"
+local Compose = require "../../src/core"
+local Helpers = require "../helpers"
 
-type Context = Types.Context
-type Scale = Types.Scale
-type Scenario = Types.Scenario
+type Use = Helpers.Use
+type Instance = Helpers.Instance
+type State = Helpers.ScenarioState
 
 local TILES = 96
 local EFFECTS = 24
@@ -14,7 +13,7 @@ local PARTICLES = 32
 local VISIBLE = 120
 local WORLD = 4000
 
-export type Entity = {
+type Entity = {
 	id: number,
 	kind: string,
 	x: number,
@@ -25,15 +24,9 @@ export type Entity = {
 	group: number,
 }
 
-local worlds: { [number]: { Entity } } = {}
-local function population(count: number): { Entity }
-	local held = worlds[count]
-	if held ~= nil then
-		return held
-	end
-	local next = Support.sequence(20260215)
-	local createMade: (number, Entity?) -> { Entity } = table.create
-	local made: { Entity } = createMade(count)
+local population = Helpers.cached(function(count: number): { Entity }
+	local next = Helpers.sequence(20260215)
+	local made = table.create<<Entity>>(count)
 	for index = 1, count do
 		made[index] = {
 			id = index,
@@ -46,9 +39,8 @@ local function population(count: number): { Entity }
 			group = (index % 3) + 1,
 		}
 	end
-	worlds[count] = made
 	return made
-end
+end)
 
 local function cameraAt(frame: number): (number, number)
 	local angle = frame * 0.021
@@ -104,145 +96,90 @@ local function particleAt(slot: number, frame: number): (number, number, boolean
 	return slot * 37 + age * 11, slot * 23 + age * 5, alive
 end
 
-local PARITY_KEYS = { "Name", "Image", "Position", "Depth", "Level", "Visible", "Text", "LayoutOrder" }
-
-local function build1(context: Types.ComposeContext, scale: Scale)
-	local Compose = context.library
-	local runtime = context.extras.runtime
+local function composeCase(context: Helpers.ComposeContext, scale: Helpers.Scale): State
+	local runtime = context.runtime
 	local Host = runtime.constructors
-
 	local all = population(scale.size)
 
-	local createPositions: (number, Types.Cell<number>?) -> { Types.Cell<number> } = table.create
-	local positions: { Types.Cell<number> } = createPositions(#all)
-	local createLevels: (number, Types.Cell<number>?) -> { Types.Cell<number> } = table.create
-	local levels: { Types.Cell<number> } = createLevels(#all)
-	local createFacings: (number, Types.Cell<number>?) -> { Types.Cell<number> } = table.create
-	local facings: { Types.Cell<number> } = createFacings(#all)
+	local positions = table.create<<Helpers.Cell<number>>>(#all)
+	local levels = table.create<<Helpers.Cell<number>>>(#all)
+	local facings = table.create<<Helpers.Cell<number>>>(#all)
 	for index, entity in all do
 		positions[index] = Compose.cell(entity.x * 8192 + entity.y)
 		levels[index] = Compose.cell(entity.level)
 		facings[index] = Compose.cell(entity.facing)
 	end
-
 	local visible = Compose.cell(visibleAt(all, cameraAt(0)))
-	local createParticles: (
-		number,
-		{ position: Types.Cell<number>, alive: Types.Cell<boolean> }?
-	) -> { { position: Types.Cell<number>, alive: Types.Cell<boolean> } } =
-		table.create
-	local particles: { { position: Types.Cell<number>, alive: Types.Cell<boolean> } } = createParticles(PARTICLES)
-	for index = 1, PARTICLES do
-		particles[index] = { position = Compose.cell(0), alive = Compose.cell(false) }
+	local shotPositions, shotsAlive = Helpers.cellArray(PARTICLES, 0), Helpers.cellArray(PARTICLES, false)
+	local effects = Helpers.cellArray(EFFECTS, false)
+	local score, wave = Compose.cell(0), Compose.cell(1)
+	local peakPending = 0
+
+	local function images(name: string, count: number, build: (index: number) -> Compose.Props)
+		local nodes = table.create<<unknown>>(count)
+		for index = 1, count do
+			local props = build(index)
+			props.LayoutOrder = index
+			nodes[index] = Host.ImageLabel(props)
+		end
+		return Host.Frame(Helpers.namedGroup(name, nodes))
 	end
-	local createEffects: (number, Types.Cell<boolean>?) -> { Types.Cell<boolean> } = table.create
-	local effects: { Types.Cell<boolean> } = createEffects(EFFECTS)
-	for index = 1, EFFECTS do
-		effects[index] = Compose.cell(false)
-	end
-	local score = Compose.cell(0)
-	local wave = Compose.cell(1)
 
 	local dispose = runtime.mount(function()
-		local createTiles: (number, unknown?) -> { unknown } = table.create
-		local tiles: { unknown } = createTiles(TILES)
-		for index = 1, TILES do
-			tiles[index] = Host.ImageLabel {
-				Name = ("Tile%d"):format(index),
-				Image = ("terrain-%d"):format(index % 6),
-				LayoutOrder = index,
-			}
-		end
-		local terrain: Types.Props = {}
-		for key, value in tiles do
-			terrain[key] = value
-		end
-		terrain.Name = "Terrain"
-
-		local createParticleNodes: (number, unknown?) -> { unknown } = table.create
-		local particleNodes: { unknown } = createParticleNodes(PARTICLES)
-		for index = 1, PARTICLES do
-			local slot = particles[index]
-			particleNodes[index] = Host.ImageLabel {
-				Name = ("Shot%d"):format(index),
-				Image = "shot",
-				LayoutOrder = index,
-				Position = slot.position,
-				Visible = slot.alive,
-			}
-		end
-		local shots: Types.Props = {}
-		for key, value in particleNodes do
-			shots[key] = value
-		end
-		shots.Name = "Particles"
-
-		local createEffectNodes: (number, unknown?) -> { unknown } = table.create
-		local effectNodes: { unknown } = createEffectNodes(EFFECTS)
-		for index = 1, EFFECTS do
-			local cell = effects[index]
-			effectNodes[index] = Host.ImageLabel {
-				Name = ("Effect%d"):format(index),
-				Image = "burst",
-				LayoutOrder = index,
-				Visible = cell,
-			}
-		end
-		local burst: Types.Props = {}
-		for key, value in effectNodes do
-			burst[key] = value
-		end
-		burst.Name = "Effects"
-
 		return Host.Frame {
 			Name = "Scene",
-			Host.Frame(terrain),
-
+			images("Terrain", TILES, function(index)
+				return { Name = ("Tile%d"):format(index), Image = ("terrain-%d"):format(index % 6) }
+			end),
 			Host.Frame {
 				Name = "Entities",
 				Compose.keyed {
-					from = function(use: Types.Use): { Entity }
+					from = function(use)
 						return use(visible)
 					end,
-					render = function(value: Types.Readable<Entity>, index: Types.Readable<number>)
+					render = function(value: Helpers.Readable<Entity>, index)
 						local entity = value:peek()
-						local position = positions[entity.id]
-						local level = levels[entity.id]
 						local facing = facings[entity.id]
 						return Host.ImageLabel {
 							Name = ("Sprite%d"):format(entity.id),
-							Image = function(use: Types.Use): string
-								local current = use(value)
-								return ("%s-%d-%d"):format(current.kind, current.group, use(facing))
+							Image = function(use: Use): string
+								return spriteOf(use(value), use(facing))
 							end,
-							Position = position,
-							Level = level,
+							Position = positions[entity.id],
+							Level = levels[entity.id],
 							Depth = entity.depth,
-							LayoutOrder = function(use: Types.Use): number
+							LayoutOrder = function(use)
 								return use(index)
 							end,
 						}
 					end,
-					key = function(entity: Entity): number
+					key = function(entity)
 						return entity.id
 					end,
 				},
 			},
-
-			Host.Frame(shots),
-			Host.Frame(burst),
-
+			images("Particles", PARTICLES, function(index)
+				return {
+					Name = ("Shot%d"):format(index),
+					Image = "shot",
+					Position = shotPositions[index],
+					Visible = shotsAlive[index],
+				}
+			end),
+			images("Effects", EFFECTS, function(index)
+				return { Name = ("Effect%d"):format(index), Image = "burst", Visible = effects[index] }
+			end),
 			Host.Frame {
 				Name = "Overlay",
 				Host.TextLabel {
 					Name = "Score",
-					Text = function(use: Types.Use): string
+					Text = function(use)
 						return ("%d"):format(use(score))
 					end,
 				},
 				Host.TextLabel {
 					Name = "Wave",
-					Text = function(use: Types.Use): string
+					Text = function(use)
 						return ("wave %d"):format(use(wave))
 					end,
 				},
@@ -251,106 +188,55 @@ local function build1(context: Types.ComposeContext, scale: Scale)
 	end, context.container)
 
 	return {
-		dispose = dispose,
-		all = all,
-		positions = positions,
-		levels = levels,
-		facings = facings,
-		visible = visible,
-		particles = particles,
-		effects = effects,
-		score = score,
-		wave = wave,
-		runtime = runtime,
-		peakPending = 0,
+		steady = function(frame)
+			runtime:batch(function()
+				local shown = visibleAt(all, cameraAt(frame))
+				for order, entity in shown do
+					local moved = entity.x + frame % 17
+					positions[entity.id]:set(moved * 8192 + entity.y + frame % 13)
+					levels[entity.id]:set(levelAt(entity, frame))
+					facings[entity.id]:set(facingAt(entity, order, frame))
+				end
+				visible:set(shown)
+				for index = 1, PARTICLES do
+					local x, y, alive = particleAt(index, frame)
+					shotPositions[index]:set(x * 8192 + y)
+					shotsAlive[index]:set(alive)
+				end
+				for index = 1, EFFECTS do
+					effects[index]:set((frame + index) % 9 < 3)
+				end
+				score:set(frame * 7)
+				wave:set((frame // 120) + 1)
+			end)
+			peakPending = math.max(peakPending, runtime:pending())
+		end,
+		burst = function(round)
+			runtime:batch(function()
+				local shown = visibleAt(all, cameraAt(round * 733))
+				for _, entity in shown do
+					positions[entity.id]:set(entity.x * 8192 + entity.y + round)
+					levels[entity.id]:set(entity.level)
+					facings[entity.id]:set(entity.facing)
+				end
+				visible:set(shown)
+				for index = 1, EFFECTS do
+					effects[index]:set(true)
+				end
+				wave:set(round + 100)
+			end)
+		end,
+		teardown = dispose,
+		probe = function()
+			return { peakPending = peakPending, pendingAtEnd = runtime:pending() }
+		end,
 	}
 end
-type State1 = typeof(Types.resultOf(build1))
 
-local composeCase: Types.Case<State1, Types.ComposeContext> = {
-	build = build1,
-
-	steady = function(state: State1, _context: Types.ComposeContext, frame: number)
-		local runtime = state.runtime
-		local all = state.all
-		runtime:batch(function()
-			local cx, cy = cameraAt(frame)
-			local shown = visibleAt(all, cx, cy)
-
-			for order, entity in shown do
-				local moved = entity.x + frame % 17
-				state.positions[entity.id]:set(moved * 8192 + entity.y + frame % 13)
-				state.levels[entity.id]:set(levelAt(entity, frame))
-				state.facings[entity.id]:set(facingAt(entity, order, frame))
-			end
-			state.visible:set(shown)
-
-			for index = 1, PARTICLES do
-				local x, y, alive = particleAt(index, frame)
-				local slot = state.particles[index]
-				slot.position:set(x * 8192 + y)
-				slot.alive:set(alive)
-			end
-			for index = 1, EFFECTS do
-				state.effects[index]:set((frame + index) % 9 < 3)
-			end
-			state.score:set(frame * 7)
-			state.wave:set((frame // 120) + 1)
-		end)
-		local pending = runtime:pending()
-		if pending > state.peakPending then
-			state.peakPending = pending
-		end
-	end,
-
-	burst = function(state: State1, _context: Types.ComposeContext, round: number)
-		local runtime = state.runtime
-		runtime:batch(function()
-			local cx, cy = cameraAt(round * 733)
-			local shown = visibleAt(state.all, cx, cy)
-			for _, entity in shown do
-				state.positions[entity.id]:set(entity.x * 8192 + entity.y + round)
-				state.levels[entity.id]:set(entity.level)
-				state.facings[entity.id]:set(entity.facing)
-			end
-			state.visible:set(shown)
-			for index = 1, EFFECTS do
-				state.effects[index]:set(true)
-			end
-			state.wave:set(round + 100)
-		end)
-	end,
-
-	teardown = function(state: State1, _context: Types.ComposeContext)
-		state.dispose()
-	end,
-
-	snapshot = function(_state: State1, context: Types.ComposeContext): string
-		return context.env.snapshot(context.container, PARITY_KEYS, "LayoutOrder")
-	end,
-
-	probe = function(state: State1, _context: Types.ComposeContext): { [string]: number }
-		return { peakPending = state.peakPending, pendingAtEnd = state.runtime:pending() }
-	end,
-}
-
-local function build2(context: Types.PlainContext, scale: Scale)
-	local Instance = Support.instances(context)
-	local made: { Environment.Instance } = {}
-	local function new(
-		kind: string,
-		parent: Environment.Instance,
-		properties: { [string]: unknown }
-	): Environment.Instance
-		local node = Instance.new(kind)
-		for key, value in properties do
-			node[key] = value
-		end
-		node.Parent = parent
-		table.insert(made, node)
-		return node
-	end
-
+local function plainCase(context: Helpers.Context, scale: Helpers.Scale): State
+	local Instance = context.env.Instance
+	local made: { Instance } = {}
+	local new = Helpers.plainNodes(context.env, made)
 	local all = population(scale.size)
 	local root = new("Frame", context.container, { Name = "Scene" })
 
@@ -365,8 +251,7 @@ local function build2(context: Types.PlainContext, scale: Scale)
 
 	local entityParent = new("Frame", root, { Name = "Entities" })
 	local shotParent = new("Frame", root, { Name = "Particles" })
-	local createShots: (number, Environment.Instance?) -> { Environment.Instance } = table.create
-	local shots: { Environment.Instance } = createShots(PARTICLES)
+	local shots = table.create<<Instance>>(PARTICLES)
 	for index = 1, PARTICLES do
 		local x, y, alive = particleAt(index, 0)
 		shots[index] = new("ImageLabel", shotParent, {
@@ -379,8 +264,7 @@ local function build2(context: Types.PlainContext, scale: Scale)
 	end
 
 	local effectParent = new("Frame", root, { Name = "Effects" })
-	local createEffects: (number, Environment.Instance?) -> { Environment.Instance } = table.create
-	local effects: { Environment.Instance } = createEffects(EFFECTS)
+	local effects = table.create<<Instance>>(EFFECTS)
 	for index = 1, EFFECTS do
 		effects[index] = new("ImageLabel", effectParent, {
 			Name = ("Effect%d"):format(index),
@@ -393,133 +277,66 @@ local function build2(context: Types.PlainContext, scale: Scale)
 	local overlay = new("Frame", root, { Name = "Overlay" })
 	local scoreNode = new("TextLabel", overlay, { Name = "Score", Text = "0" })
 	local waveNode = new("TextLabel", overlay, { Name = "Wave", Text = "wave 1" })
+	local sprites: { [number]: Instance } = {}
 
-	local spritesValue: { [number]: Environment.Instance } = {}
-	local state = {
-		made = made,
-		all = all,
-		entityParent = entityParent,
-		sprites = spritesValue,
-		shots = shots,
-		effects = effects,
-		scoreNode = scoreNode,
-		waveNode = waveNode,
-		Instance = Instance,
-	}
-
-	local shown = visibleAt(all, cameraAt(0))
-	for order, entity in shown do
-		local node = Instance.new "ImageLabel"
-		node.Name = ("Sprite%d"):format(entity.id)
-		node.Image = spriteOf(entity, entity.facing)
-		node.Position = entity.x * 8192 + entity.y
-		node.Level = entity.level
-		node.Depth = entity.depth
-		node.LayoutOrder = order
-		node.Parent = entityParent
-		state.sprites[entity.id] = node
+	local function draw(at: number, offset: number, frame: number?)
+		local shown = visibleAt(all, cameraAt(at))
+		local wanted: { [number]: true } = {}
+		for _, entity in shown do
+			wanted[entity.id] = true
+		end
+		for id, node in sprites do
+			if wanted[id] == nil then
+				node:Destroy()
+				sprites[id] = nil
+			end
+		end
+		for order, entity in shown do
+			local node = sprites[entity.id]
+			if node == nil then
+				node = Instance.new "ImageLabel"
+				node.Name = ("Sprite%d"):format(entity.id)
+				node.Depth = entity.depth
+				node.Parent = entityParent
+				sprites[entity.id] = node
+			end
+			node.Image = spriteOf(entity, if frame then facingAt(entity, order, frame) else entity.facing)
+			node.Position = entity.x * 8192 + entity.y + offset
+			node.Level = if frame then levelAt(entity, frame) else entity.level
+			node.LayoutOrder = order
+		end
 	end
-	return state
+	draw(0, 0)
+
+	return {
+		steady = function(frame)
+			draw(frame, (frame % 17) * 8192 + frame % 13, frame)
+			for index = 1, PARTICLES do
+				local x, y, alive = particleAt(index, frame)
+				shots[index].Position = x * 8192 + y
+				shots[index].Visible = alive
+			end
+			for index = 1, EFFECTS do
+				effects[index].Visible = (frame + index) % 9 < 3
+			end
+			scoreNode.Text = ("%d"):format(frame * 7)
+			waveNode.Text = ("wave %d"):format((frame // 120) + 1)
+		end,
+		burst = function(round)
+			draw(round * 733, round)
+			for index = 1, EFFECTS do
+				effects[index].Visible = true
+			end
+			waveNode.Text = ("wave %d"):format(round + 100)
+		end,
+		teardown = function()
+			Helpers.destroyMap(sprites)
+			Helpers.destroyList(made)
+		end,
+	}
 end
-type State2 = typeof(Types.resultOf(build2))
 
-local plainCase: Types.Case<State2, Types.PlainContext> = {
-	build = build2,
-
-	steady = function(state: State2, _context: Types.PlainContext, frame: number)
-		local cx, cy = cameraAt(frame)
-		local shown = visibleAt(state.all, cx, cy)
-		local wanted: { [number]: number } = {}
-		for order, entity in shown do
-			wanted[entity.id] = order
-		end
-
-		for id, node in state.sprites do
-			if wanted[id] == nil then
-				node:Destroy()
-				state.sprites[id] = nil
-			end
-		end
-
-		for order, entity in shown do
-			local moved = entity.x + frame % 17
-			local position = moved * 8192 + entity.y + frame % 13
-			local level = levelAt(entity, frame)
-			local facing = facingAt(entity, order, frame)
-			local node = state.sprites[entity.id]
-			if node == nil then
-				node = state.Instance.new "ImageLabel"
-				node.Name = ("Sprite%d"):format(entity.id)
-				node.Depth = entity.depth
-				node.Parent = state.entityParent
-				state.sprites[entity.id] = node
-			end
-			node.Image = spriteOf(entity, facing)
-			node.Position = position
-			node.Level = level
-			node.LayoutOrder = order
-		end
-
-		for index = 1, PARTICLES do
-			local x, y, alive = particleAt(index, frame)
-			local node = state.shots[index]
-			node.Position = x * 8192 + y
-			node.Visible = alive
-		end
-		for index = 1, EFFECTS do
-			state.effects[index].Visible = (frame + index) % 9 < 3
-		end
-		state.scoreNode.Text = ("%d"):format(frame * 7)
-		state.waveNode.Text = ("wave %d"):format((frame // 120) + 1)
-	end,
-
-	burst = function(state: State2, _context: Types.PlainContext, round: number)
-		local cx, cy = cameraAt(round * 733)
-		local shown = visibleAt(state.all, cx, cy)
-		local wanted: { [number]: number } = {}
-		for order, entity in shown do
-			wanted[entity.id] = order
-		end
-		for id, node in state.sprites do
-			if wanted[id] == nil then
-				node:Destroy()
-				state.sprites[id] = nil
-			end
-		end
-		for order, entity in shown do
-			local node = state.sprites[entity.id]
-			if node == nil then
-				node = state.Instance.new "ImageLabel"
-				node.Name = ("Sprite%d"):format(entity.id)
-				node.Depth = entity.depth
-				node.Parent = state.entityParent
-				state.sprites[entity.id] = node
-			end
-			node.Image = spriteOf(entity, entity.facing)
-			node.Position = entity.x * 8192 + entity.y + round
-			node.Level = entity.level
-			node.LayoutOrder = order
-		end
-		for index = 1, EFFECTS do
-			state.effects[index].Visible = true
-		end
-		state.waveNode.Text = ("wave %d"):format(round + 100)
-	end,
-
-	teardown = function(state: State2, _context: Types.PlainContext)
-		for _, node in state.sprites do
-			node:Destroy()
-		end
-		state.sprites = {}
-		Support.destroyAll(state.made)
-	end,
-
-	snapshot = function(_state: State2, context: Types.PlainContext): string
-		return context.env.snapshot(context.container, PARITY_KEYS, "LayoutOrder")
-	end,
-}
-
-local scene2d: Scenario = {
+local scene2d: Helpers.Scenario = {
 	id = "scene-2d",
 	title = "A complete 2D scene, culled to a moving camera",
 	what = "Terrain, a large logical population culled to 120 visible sprites, particles spawning "
@@ -535,17 +352,9 @@ local scene2d: Scenario = {
 	steadyFrames = 180,
 	burstRounds = 8,
 	warmup = 2,
-	cases = {
-		compose = Types.compose(composeCase),
-		plain = Types.plain(plainCase),
-	},
+	keys = { "Name", "Image", "Position", "Depth", "Level", "Visible", "Text", "LayoutOrder" },
+	sortBy = "LayoutOrder",
+	cases = { compose = Helpers.compose(composeCase), plain = plainCase },
 }
 
-return {
-	scene2d = scene2d,
-	population = population,
-	cameraAt = cameraAt,
-	visibleAt = visibleAt,
-	spriteOf = spriteOf,
-	VISIBLE = VISIBLE,
-}
+return scene2d

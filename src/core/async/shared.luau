@@ -6,7 +6,6 @@ local Owner = require "../ownership/owner"
 local CoreTypes = require "../types"
 
 export type Factory<T> = () -> (T, (() -> ())?)
-
 export type Acquire<T> = CoreTypes.AcquireSharedResource<T>
 
 type State<T> = {

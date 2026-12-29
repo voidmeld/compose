@@ -42,13 +42,11 @@ describe("root scope", function()
 			Compose.__resetForTests()
 			local order: { string } = {}
 
-			local ok, err: unknown = pcall(function()
-				Compose.withRootOwner(function()
-					Support.recordCleanup(order, "first")
-					Support.recordCleanup(order, "second")
-					error("boot step failed", 0)
-				end)
-			end)
+			local ok, err: unknown = pcall(Compose.withRootOwner, function()
+				Support.recordCleanup(order, "first")
+				Support.recordCleanup(order, "second")
+				error("boot step failed", 0)
+			end, nil)
 
 			expect(ok):toBe(false)
 			expect(tostring(err)):toContain "boot step failed"
@@ -59,14 +57,12 @@ describe("root scope", function()
 		it("reports a disposer that raises while unwinding without losing the body's failure", function()
 			Compose.__resetForTests()
 
-			local ok, err: unknown = pcall(function()
-				Compose.withRootOwner(function()
-					Compose.cleanup(function()
-						error("teardown blew up", 0)
-					end)
-					error("boot step failed", 0)
+			local ok, err: unknown = pcall(Compose.withRootOwner, function()
+				Compose.cleanup(function()
+					error("teardown blew up", 0)
 				end)
-			end)
+				error("boot step failed", 0)
+			end, nil)
 
 			expect(ok):toBe(false)
 			expect(tostring(err)):toContain "boot step failed"
@@ -156,13 +152,11 @@ describe("root scope", function()
 			Compose.__resetForTests()
 			local order: { string } = {}
 
-			local ok, err: unknown = pcall(function()
-				Compose.createRootOwner(function()
-					Support.recordCleanup(order, "first")
-					Support.recordCleanup(order, "second")
-					error("service failed to start", 0)
-				end)
-			end)
+			local ok, err: unknown = pcall(Compose.createRootOwner, function(): ()
+				Support.recordCleanup(order, "first")
+				Support.recordCleanup(order, "second")
+				error("service failed to start", 0)
+			end, nil)
 
 			expect(ok):toBe(false)
 			expect(tostring(err)):toContain "service failed to start"
@@ -276,41 +270,39 @@ describe("root scope", function()
 			Compose.__resetForTests()
 			local order: { string } = {}
 
-			local ok = pcall(function()
-				Compose.withRootOwner(function()
-					local acquire = Compose.createSharedResource(function(): (string, () -> ())
-						return "connection", function()
-							table.insert(order, "shared")
-						end
-					end)
-					acquire()
-
-					Support.recordCleanup(order, "accumulator-marker")
-					local _ = Compose.accumulator {
-						from = Compose.cell(0),
-						reduce = function(previous: number): number
-							return previous
-						end,
-						initial = 0,
-					}
-
-					local _pool = Compose.createPool {
-						create = function(): boolean
-							return true
-						end,
-						destroy = function() end,
-						maxRetained = 1,
-					}
-					Support.recordCleanup(order, "pool-marker")
-
-					local _focus = Compose.createFocusScope {
-						from = Compose.cell { "a" },
-					}
-					Support.recordCleanup(order, "focus-marker")
-
-					error("startup aborted", 0)
+			local ok = pcall(Compose.withRootOwner, function()
+				local acquire = Compose.createSharedResource(function(): (string, () -> ())
+					return "connection", function()
+						table.insert(order, "shared")
+					end
 				end)
-			end)
+				acquire()
+
+				Support.recordCleanup(order, "accumulator-marker")
+				local _ = Compose.accumulator {
+					from = Compose.cell(0),
+					reduce = function(previous: number): number
+						return previous
+					end,
+					initial = 0,
+				}
+
+				local _pool = Compose.createPool {
+					create = function(): boolean
+						return true
+					end,
+					destroy = function() end,
+					maxRetained = 1,
+				}
+				Support.recordCleanup(order, "pool-marker")
+
+				local _focus = Compose.createFocusScope {
+					from = Compose.cell { "a" },
+				}
+				Support.recordCleanup(order, "focus-marker")
+
+				error("startup aborted", 0)
+			end, nil)
 
 			expect(ok):toBe(false)
 			expect(order):toEqual { "focus-marker", "pool-marker", "accumulator-marker", "shared" }

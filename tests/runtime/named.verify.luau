@@ -61,9 +61,7 @@ describe("named constructors", function()
 		local Host = world.runtime.constructors
 		expect({ Host.Text == Host.Text, Host.Text == Host.Panel }):toEqual { true, false }
 		expect(world.host.liveNodes()):toBe(1)
-		expect(function()
-			Host.Text {}
-		end):toThrow "owner/no-active-owner"
+		Support.invalidCall("owner/no-active-owner", Host.Text, {})
 	end)
 	it("binds constructor namespaces to separate hosts", function()
 		local world, other = Support.world(), TestScene.create()

@@ -4,132 +4,30 @@ local UI = require "./ui"
 
 local Compose = require "../src/core"
 local Design = require "../src/design"
+local Camera = require "./stage3d-camera"
 local Canvas = require "./canvas"
+local Commands = require "./editor-commands"
 local Devices = require "./devices"
+local Inspector = require "./inspector"
 local Layers = require "./layers"
 local LibraryPanel = require "./library-panel"
-local Inspector = require "./inspector"
 local Prompt = require "./prompt"
+local Shell = require "./editor-shell"
 local ThemePanel = require "./theme-panel"
-local Stage = require "./stage"
-local Stage3D = require "./stage3d"
-local RenderPreview = require "./render-preview"
+local Types = require "./editor-types"
 
-export type Command =
-	{ action: "Read" }
-	| { action: "Fit" }
-	| { action: "Undo" }
-	| { action: "Redo" }
-	| { action: "Duplicate" }
-	| { action: "Delete" }
-	| { action: "Copy" }
-	| { action: "Paste" }
-	| { action: "Wrap" }
-	| { action: "Unwrap" }
-	| { action: "Camera", preset: Stage3D.Preset }
-	| { action: "Orbit", yaw: number, pitch: number }
-	| { action: "Zoom", scale: number, around: UI.Point? }
-	| { action: "Select", ids: { string } }
-	| { action: "Change", field: string, value: Design.Value? }
-	| { action: "Insert", kind: string }
-	| { action: "Device", id: string }
-	| { action: "AllDevices", enabled: boolean }
-	| { action: "Preview", name: string, choice: string }
-	| { action: "ActualSize", enabled: boolean }
-	| { action: "Pan", x: number, y: number }
-	| { action: "SelectRelative", direction: "parent" | "child" | "next" | "previous" }
-	| { action: "ChangeMany", changes: { [string]: Design.Value } }
-	| { action: "Rename", name: string }
-	| { action: "Tag", tags: { string }? }
-	| { action: "Content", field: string, kind: string }
-	| { action: "Bind", binding: Design.Bind? }
-	| { action: "Move", id: string, destination: string, before: number? }
-	| { action: "Shift", step: number }
-	| { action: "Hide", id: string, hidden: boolean }
-	| { action: "Lock", id: string, locked: boolean }
-	| { action: "Contract", contract: Design.Contract }
-	| { action: "Replace", document: Design.Document }
-	| { action: "TextSize", size: number }
-	| { action: "Theme", opened: boolean }
-	| { action: "ThemeValue", id: string, value: ThemePanel.Value }
-	| { action: "Export" }
-	| { action: "Import" }
-	| { action: "Play", sequence: string }
-	| { action: "Guides", enabled: boolean }
-	| { action: "Prompt", text: string, count: number?, theme: boolean? }
-	| { action: "ChooseDraft", index: number }
-	| { action: "DiscardDrafts" }
-	| { action: "OpenDesign" }
-	| { action: "CloseDesign" }
-	| { action: "Capture", name: string }
-	| { action: "Close" }
-
-export type Result = {
-	ok: boolean,
-	action: string,
-	design: string,
-	target: string,
-	closed: boolean,
-	commit: string?,
-	path: string?,
-	files: { string },
-	selection: { string },
-	device: string,
-	previews: { [string]: string },
-	previewChoices: { [string]: { string } },
-	devices: { string },
-	allDevices: boolean,
-	actualSize: boolean,
-	zoom: number,
-	textSize: number,
-	source: string?,
-	prompt: { busy: boolean, drafts: boolean, status: string }?,
-	camera: Stage3D.CameraState?,
-	problem: string?,
-	next: string?,
-}
-
-export type Editor = {
-	root: Compose.Node,
-	session: Design.Session,
-	stage: Stage.Stage?,
-	scene: Stage3D.Scene?,
-	canvas: Canvas.Canvas,
-	execute: (Command) -> Result,
-	nested: () -> Editor?,
-	dispose: () -> (),
-}
-
-export type Device = Devices.Profile
-export type Preview = { name: string, choices: { string }, initial: string?, select: (choice: string) -> () }
-
-export type SharedOptions = {
-	renderPreview: RenderPreview.RenderPreview?,
-	identity: { commit: string, path: string }?,
-	scene: Stage3D.Target?,
-	devices: { Device }?,
-	device: string?,
-	frame: ((Device, Compose.ReadOnlyValue<number>) -> Canvas.Context)?,
-	bindings: { [string]: Design.Resolved }?,
-	outputs: { [string]: (args: { Design.Literal }) -> () }?,
-	backdrop: (() -> unknown)?,
-	previews: { Preview }?,
-	token: ((name: string) -> Design.Literal)?,
-	resolveToken: ((name: string) -> Design.Resolved)?,
-	tokens: { string }?,
-	slots: { [string]: () -> unknown }?,
-	slotSamples: { [string]: Canvas.SlotSample }?,
-	capture: ((name: string, frame: Canvas.Frame) -> { string })?,
-	prompt: Prompt.Options?,
-	theme: ThemePanel.Store?,
-	runtime: Compose.Runtime,
-}
-
-export type Options = SharedOptions & {
-	stageSize: UI.Point?,
-	onClose: (() -> ())?,
-	onExport: ((source: string) -> ())?,
-	link: Design.LinkStore?,
+local FIXED_CONTROLS = {
+	"OpenDesign",
+	"Device",
+	"AllDevices",
+	"ActualSize",
+	"Camera",
+	"Undo",
+	"Redo",
+	"Duplicate",
+	"Delete",
+	"TextSize",
+	"Close",
 }
 
 local CAMERA_NAMES: { [string]: string } = {
@@ -142,821 +40,379 @@ local CAMERA_NAMES: { [string]: string } = {
 	custom = "Custom",
 }
 
-return function(ui: UI.UI, open: (Design.Library, Design.Document, Compose.Node, Options) -> Editor)
-	local Theme = require "./theme"(ui)
-	local set, color, size = Theme.set, Theme.color, Theme.size
-	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
+return function(
+	ui: UI.UI,
+	open: Types.Open,
+	library: Design.Library,
+	initial: Design.Document,
+	parent: Compose.Node,
+	options: Types.Options
+): Types.Editor
+	local Chrome = require "./chrome"(ui)
+	local set, color = Chrome.set, Chrome.color
+	local udim2, enum = ui.values.udim2, ui.values.enum
 
-	local function chip(name: string, text: string, primary: boolean): Compose.Node
-		local button = set(Theme.button(name, text, if primary then color.white else color.text), {
+	local function divider(order: number): Compose.Node
+		return set(Chrome.frame("Divider", color.raised), { Size = udim2(0, 1, 0, 20), LayoutOrder = order })
+	end
+
+	local SYNC: { [Design.LinkStatus]: { text: string, color: unknown } } = {
+		synchronized = { text = "● Source synced", color = ui.rgb(80, 200, 120) },
+		conflict = { text = "▲ Source changed · Import", color = color.danger },
+		custom = { text = "○ Custom source · Import", color = color.tertiary },
+	}
+	for name in options.slotSamples or {} do
+		local input = Design.document.input(initial, name)
+		assert(input and input.type == "slot", "Unknown slot sample: " .. name .. "; declare a slot input")
+	end
+	local previews: { Types.Preview } = options.previews or {}
+	local named: { [string]: Types.Preview } = {}
+	local controls: { [string]: boolean } = {
+		Theme = options.theme ~= nil,
+		Export = options.onExport ~= nil,
+		Capture = options.capture ~= nil,
+	}
+	for _, name in FIXED_CONTROLS do
+		controls[name] = true
+	end
+	for _, preview in previews do
+		assert(preview.name ~= "" and not named[preview.name], "Preview names must be nonempty and unique")
+		assert(not controls[preview.name], "Preview name conflicts with an editor control: " .. preview.name)
+		named[preview.name] = preview
+		assert(#preview.choices > 0, "Preview requires choices")
+		local choices: { [string]: boolean } = {}
+		for _, choice in preview.choices do
+			assert(choice ~= "" and not choices[choice], "Preview choices must be nonempty and unique")
+			choices[choice] = true
+		end
+		assert(choices[preview.initial or preview.choices[1]], "Unknown initial Preview choice")
+	end
+	local previewValues: { [string]: string } = {}
+	local previewButtons: { [string]: Compose.Node } = {}
+	for _, preview in previews do
+		local choice = preview.initial or preview.choices[1]
+		preview.select(choice)
+		previewValues[preview.name] = choice
+	end
+	local remembered = ui.call(parent, "GetAttribute", "ComposeDesignTextSize")
+	local textSize = if type(remembered) == "number" and remembered == remembered
+		then math.clamp(remembered, 15, 19)
+		else 15
+	ui.setTextSize(textSize)
+	local session = Design.session(library, initial)
+	local transparent3D = options.scene ~= nil and library.space == "3d"
+	local shell = Shell(ui, parent, transparent3D)
+	local root, leftTools, rightTools = shell.root, shell.leftTools, shell.rightTools
+	local devices = if library.space == "3d"
+		then { Devices.custom("Scene", options.stageSize or { X = 1280, Y = 720 }) }
+		else options.devices or if options.stageSize
+			then { Devices.custom("Canvas", options.stageSize) }
+			else Devices.all
+	local view = Canvas(ui, session, shell.center, devices, options)
+	local context = ui.new "InputContext"
+	local nested: Types.Editor? = nil
+	local nestedFrame: Compose.Node? = nil
+	local nestedConnections = Chrome.connections()
+	local function closeDesign()
+		ui.set(context, "Enabled", true)
+		if nested then
+			nested.dispose()
+			nested = nil
+		end
+		nestedConnections.clear()
+		if nestedFrame then
+			ui.destroy(nestedFrame)
+			nestedFrame = nil
+		end
+	end
+	local function openDesign()
+		local node = Design.document.find(session.document:peek().root, session.selected:peek())
+		local imported = assert(assert(library.kinds[assert(node).kind]).design, "Select an imported Design")
+		local save = assert(imported.save, "This imported Design is read-only")
+		local document = Design.parse(imported.source:peek(), imported.library)
+		closeDesign()
+		local frame = set(Chrome.frame("NestedDesign", color.canvas), {
+			Size = udim2(1, 0, 1, 0),
+			Active = true,
+			ZIndex = 40,
+			Parent = root,
+		})
+		nestedFrame = frame
+		local button = Chrome.button("BackToAssembly", "Back to " .. session.document:peek().name)
+		Chrome.place(button, frame, udim2(1, 0, 0, 32))
+		nestedConnections.on(button, "Activated", closeDesign)
+		local body = Chrome.frame("NestedEditor", color.canvas)
+		Chrome.place(body, frame, udim2(1, 0, 1, -32), udim2(0, 0, 0, 32))
+		local store: Design.LinkStore = {
+			read = function(): string
+				return imported.source:peek()
+			end,
+			write = save,
+			watch = function(changed: () -> ()): () -> ()
+				local last = imported.source:peek()
+				return Compose.createRootOwner(function()
+					Compose.watch(function(use: Compose.Use)
+						local code = use(imported.source)
+						if code ~= last then
+							last = code
+							changed()
+						end
+					end)
+				end, ui.runtime.reactor).dispose
+			end,
+		}
+		local nestedOptions: Types.Options = {
+			runtime = ui.runtime,
+			link = store,
+			token = options.token,
+			resolveToken = options.resolveToken,
+			tokens = options.tokens,
+			stageSize = options.stageSize or { X = 1280, Y = 720 },
+		}
+		local ok, result = pcall(open, imported.library, document, body, nestedOptions)
+		if not ok then
+			closeDesign()
+			error(result, 0)
+		end
+		nested = result
+		ui.set(context, "Enabled", false)
+	end
+	local function currentNested(): Types.Editor?
+		return nested
+	end
+	local layers = Layers(ui, session, shell.layers)
+	local prompt: Prompt.Prompt? = nil
+	if options.prompt then
+		local function renderDraft(source: string, device: Devices.Profile, host: Compose.Node): () -> ()
+			return Compose.withOwner(ui.owner, function(): () -> ()
+				local draft = Design.session(library, Design.parse(source, library))
+				draft.selectMany {}
+				return Canvas(ui, draft, host, { device }, options, true).dispose
+			end)
+		end
+		prompt = Prompt.create(ui, session, view, shell.center, options.prompt, renderDraft)
+	end
+	local libraryPanel = LibraryPanel(ui, session, shell.library)
+	local theme = if options.theme then ThemePanel.create(ui, shell.library, options.theme) else nil
+	local function choosePreview(name: string, choice: string)
+		local preview = assert(named[name], "Unknown Preview; Read lists available previews")
+		assert(table.find(preview.choices, choice), "Unknown choice for " .. name .. "; Read returns current previews")
+		preview.select(choice)
+		previewValues[name] = choice
+		ui.set(previewButtons[name], "Text", choice)
+	end
+	local host: Commands.Host = {
+		settings = options,
+		view = view,
+		devices = devices,
+		previews = previews,
+		previewValues = previewValues,
+		choosePreview = choosePreview,
+		openDesign = openDesign,
+		closeDesign = closeDesign,
+		nested = currentNested,
+		prompt = prompt,
+		theme = theme,
+		libraryPanel = libraryPanel,
+		parent = parent,
+		textSize = textSize,
+	}
+	local commands = Commands(ui, session, host)
+	local execute = commands.execute
+	local inspector = Inspector(ui, session, shell.inspector, {
+		tokens = options.tokens,
+		play = function(sequence: string)
+			execute { action = "Play", sequence = sequence }
+		end,
+		measure = function(id: string, key: string): number?
+			local flat = view.current().stage
+			local instance: Compose.Node? = if flat then flat.nodes[id] else nil
+			if instance == nil then
+				return nil
+			end
+			local extent, scale = ui.xy(instance, "AbsoluteSize"), view.zoom:peek()
+			return if key == "width" then extent.X / scale elseif key == "height" then extent.Y / scale else nil
+		end,
+	})
+	local connections = Chrome.connections()
+	local function action(
+		name: string,
+		text: string,
+		order: number,
+		container: Compose.Node,
+		primary: boolean,
+		run: () -> ...unknown
+	): Compose.Node
+		local rest = if primary then color.accent else color.panel
+		local over = if primary then ui.rgb(56, 172, 255) else color.hover
+		local button = set(Chrome.button(name, text, if primary then color.white else color.text), {
 			AutomaticSize = enum("AutomaticSize", "X"),
 			Size = udim2(0, 0, 0, 30),
 			BackgroundTransparency = if primary then 0 else 1,
-			FontFace = if primary then Theme.font.bold else Theme.font.medium,
+			FontFace = if primary then Chrome.font.bold else Chrome.font.medium,
 		})
-		Theme.corner(button, 6)
-		Theme.pad(button, if primary then 14 else 10)
+		Chrome.corner(button, 6)
+		Chrome.pad(button, if primary then 14 else 10)
+		set(button, { LayoutOrder = order, BackgroundColor3 = rest, Parent = container })
+		connections.press(button, rest, over, if primary then 0 else 1, run)
 		return button
 	end
-
-	local function divider(order: number): Compose.Node
-		return set(Theme.frame("Divider", color.raised), { Size = udim2(0, 1, 0, 20), LayoutOrder = order })
+	local previewOrder = 9
+	local function nextOrder(): number
+		previewOrder += 1
+		return previewOrder
 	end
-
-	local function group(name: string, order: number, alignment: unknown): Compose.Node
-		local frame = set(Theme.frame(name), {
-			AutomaticSize = enum("AutomaticSize", "X"),
-			Size = udim2(0, 0, 0, size.toolbar / 2),
-			LayoutOrder = order,
-		})
-		ui.set(
-			Theme.list(frame, enum("FillDirection", "Horizontal"), 2, enum("VerticalAlignment", "Center")),
-			"HorizontalAlignment",
-			alignment
-		)
-		return frame
+	local editDesign = action("OpenDesign", "Edit Design", 9, leftTools, false, function()
+		execute { action = "OpenDesign" }
+	end)
+	local switches: { [string]: Compose.Node } = {}
+	local scene = view.current().scene
+	if scene then
+		switches.camera = action("Camera", "Camera", nextOrder(), leftTools, false, function()
+			execute {
+				action = "Camera",
+				preset = Chrome.cycle(Camera.presets, Camera.asPreset(scene.preset:peek()), 1),
+			}
+		end)
 	end
-
-	return function(library: Design.Library, initial: Design.Document, parent: Compose.Node, options: Options): Editor
-		for name in options.slotSamples or {} do
-			local input = Design.document.input(initial, name)
-			assert(input and input.type == "slot", "Unknown slot sample: " .. name .. "; declare a slot input")
-		end
-		local previewNames: { [string]: boolean } = {}
-		local controls: { [string]: boolean } = {
-			OpenDesign = true,
-			Device = true,
-			AllDevices = true,
-			ActualSize = true,
-			Camera = true,
-			Undo = true,
-			Redo = true,
-			Duplicate = true,
-			Delete = true,
-			TextSize = true,
-			Theme = options.theme ~= nil,
-			Export = options.onExport ~= nil,
-			Capture = options.capture ~= nil,
-			Close = true,
-		}
-		for _, preview in options.previews or {} do
-			assert(preview.name ~= "" and not previewNames[preview.name], "Preview names must be nonempty and unique")
-			assert(not controls[preview.name], "Preview name conflicts with an editor control: " .. preview.name)
-			previewNames[preview.name] = true
-			assert(#preview.choices > 0, "Preview requires choices")
-			local choices: { [string]: boolean } = {}
-			for _, choice in preview.choices do
-				assert(choice ~= "" and not choices[choice], "Preview choices must be nonempty and unique")
-				choices[choice] = true
+	if #devices > 1 then
+		ui.set(divider(nextOrder()), "Parent", leftTools)
+		switches.device = action("Device", view.current().device.name, nextOrder(), leftTools, false, function()
+			execute { action = "Device", id = Chrome.cycle(devices, view.device:peek(), 1).id }
+		end)
+		switches.grid = action("AllDevices", "All devices", nextOrder(), leftTools, false, function()
+			execute { action = "AllDevices", enabled = not view.all:peek() }
+		end)
+	end
+	if library.space ~= "3d" then
+		switches.actual = action("ActualSize", "Actual size", nextOrder(), leftTools, false, function()
+			execute { action = "ActualSize", enabled = not view.current().actualSize:peek() }
+		end)
+	end
+	for _, preview in previews do
+		local name = preview.name
+		local button = action(name, previewValues[name], nextOrder(), leftTools, false, function()
+			local choice = Chrome.cycle(preview.choices, previewValues[name], 1)
+			execute { action = "Preview", name = name, choice = choice }
+		end)
+		previewButtons[name] = button
+	end
+	local undo = action("Undo", "Undo", 1, rightTools, false, session.undo)
+	local redo = action("Redo", "Redo", 2, rightTools, false, session.redo)
+	if options.capture then
+		action("Capture", "Capture", 10, rightTools, false, function()
+			execute { action = "Capture", name = session.document:peek().name }
+		end)
+	end
+	action("Close", "Close", 11, rightTools, false, function()
+		execute { action = "Close" }
+	end)
+	ui.set(divider(3), "Parent", rightTools)
+	action("Duplicate", "Duplicate", 4, rightTools, false, session.duplicate)
+	action("Delete", "Delete", 5, rightTools, false, session.remove)
+	if theme then
+		action("Theme", "Theme", 9, rightTools, false, function()
+			execute { action = "Theme", opened = ui.get(theme.root, "Visible") ~= true }
+		end)
+	end
+	host.textControl = action("TextSize", `Text {textSize}`, 8, rightTools, false, function()
+		execute { action = "TextSize", size = if host.textSize < 17 then 17 elseif host.textSize < 19 then 19 else 15 }
+	end)
+	if options.onExport then
+		set(Chrome.frame "Spacer", { Size = udim2(0, 6, 0, 1), LayoutOrder = 6, Parent = rightTools })
+		action("Export", "Export", 7, rightTools, true, function()
+			execute { action = "Export" }
+		end)
+	end
+	commands.bindShortcuts(context, connections)
+	ui.set(context, "Parent", root)
+	connections.on(shell.zoom, "Activated", view.fit)
+	local unlink: (() -> ())? = nil
+	if options.link then
+		local active = Design.link(session, options.link)
+		host.link, unlink = active, Compose.owner.own(ui.owner, active.dispose)
+		connections.on(shell.sync, "Activated", function()
+			if active.status:peek() ~= "synchronized" then
+				execute { action = "Import" }
 			end
-			assert(choices[preview.initial or preview.choices[1]], "Unknown initial Preview choice")
-		end
-		for _, preview in options.previews or {} do
-			preview.select(preview.initial or preview.choices[1])
-		end
-		local remembered = ui.call(parent, "GetAttribute", "ComposeDesignTextSize")
-		local textSize = if type(remembered) == "number" and remembered == remembered
-			then math.clamp(remembered, 15, 19)
-			else 15
-		ui.setTextSize(textSize)
-		local session = Design.session(library, initial)
-		local transparent3D = options.scene ~= nil and library.space == "3d"
-		local root = set(Theme.frame("ComposeDesign", color.canvas), {
-			BackgroundTransparency = if transparent3D then 1 else nil,
-			Size = udim2(1, 0, 1, 0),
-		})
-		local toolbar = Theme.frame("Toolbar", color.panel)
-		Theme.place(toolbar, root, udim2(1, 0, 0, size.toolbar))
-		set(Theme.frame("Rule", color.divider), {
-			AnchorPoint = vec2(0, 1),
-			Size = udim2(1, 0, 0, 1),
-			Position = udim2(0, 0, 1, 0),
-			Parent = toolbar,
-		})
-		local leftTools = set(group("Insert", 1, enum("HorizontalAlignment", "Left")), {
-			Position = udim2(0, size.gutter, 0, size.toolbar / 2),
-			Parent = toolbar,
-		})
-		set(Theme.label("◆", color.accent, 18, Theme.font.bold), {
-			Name = "Brand",
-			Size = udim2(0, 24, 0, 30),
-			TextXAlignment = enum("TextXAlignment", "Center"),
-			LayoutOrder = 0,
-			Parent = leftTools,
-		})
-		local rightTools = set(group("Actions", 3, enum("HorizontalAlignment", "Right")), {
-			AnchorPoint = vec2(1, 0),
-			Position = udim2(1, -size.gutter, 0, 0),
-			Parent = toolbar,
-		})
-		local function side(name: string, title: string, anchor: number): (Compose.Node, Compose.Node)
-			local frame = set(Theme.frame(name, color.panel), {
-				AnchorPoint = vec2(anchor, 0),
-				Position = udim2(anchor, 0, 0, size.toolbar),
-				Size = udim2(0, size.side, 1, -size.toolbar - size.status),
-				Parent = root,
-			})
-			set(Theme.frame("Rule", color.divider), {
-				AnchorPoint = vec2(1 - anchor, 0),
-				Size = udim2(0, 1, 1, 0),
-				Position = udim2(1 - anchor, 0, 0, 0),
-				Parent = frame,
-			})
-			set(Theme.label(title, color.text, size.small, Theme.font.bold), {
-				Name = "Caption",
-				Position = udim2(0, size.gutter + 4, 0, 0),
-				Size = udim2(1, -2 * size.gutter, 0, size.header),
-				Parent = frame,
-			})
-			local body = Theme.frame "Body"
-			Theme.place(body, frame, udim2(1, -1, 1, -size.header), udim2(0, 0, 0, size.header))
-			return frame, body
-		end
-		local libraryFrame, libraryBody = side("LibraryPanel", "Library", 0)
-		ui.set(libraryFrame, "Size", udim2(0, size.side, 0.45, -size.toolbar))
-		local layersFrame, left = side("LayersPanel", "Layers", 0)
-		set(layersFrame, { Position = udim2(0, 0, 0.45, 0), Size = udim2(0, size.side, 0.55, -size.status) })
-		local _, right = side("InspectorPanel", "Design", 1)
-		local center = set(Theme.frame("StagePanel", color.canvas), {
-			BackgroundTransparency = if transparent3D then 1 else nil,
-			Position = udim2(0, size.side, 0, size.toolbar),
-			Size = udim2(1, -2 * size.side, 1, -size.toolbar - size.status),
-			ClipsDescendants = true,
-			Parent = root,
-		})
-		local status = set(Theme.frame("StatusBar", color.panel), {
-			AnchorPoint = vec2(0, 1),
-			Size = udim2(1, 0, 0, size.status),
-			Position = udim2(0, 0, 1, 0),
-			Parent = root,
-		})
-		Theme.place(Theme.frame("Rule", color.divider), status, udim2(1, 0, 0, 1))
-		local problem = set(Theme.label("", color.tertiary, size.small), {
-			Name = "Problem",
-			Position = udim2(0, size.gutter, 0, 0),
-			Size = udim2(0.5, -size.gutter - 40, 1, 0),
-			TextTruncate = enum("TextTruncate", "AtEnd"),
-			Parent = status,
-		})
-		local zoomLabel = set(Theme.button("Zoom", "", color.secondary, size.small), {
-			AnchorPoint = vec2(0.5, 0),
-			Position = udim2(0.5, 0, 0, 0),
-			Size = udim2(0, 64, 0, size.status),
-			FontFace = Theme.font.bold,
-			Parent = status,
-		})
-		local heading = set(Theme.label("", color.text, size.small, Theme.font.bold), {
-			Name = "DocumentTitle",
-			AnchorPoint = vec2(1, 0),
-			Position = udim2(1, -size.gutter, 0, 0),
-			Size = udim2(0.25, 0, 1, 0),
-			TextXAlignment = enum("TextXAlignment", "Right"),
-			RichText = true,
-			Parent = status,
-		})
-		local syncButton = set(Theme.button("Sync", "", nil, size.small), {
-			AnchorPoint = vec2(0, 0),
-			Position = udim2(0.5, 40, 0, 0),
-			Size = udim2(0, 160, 0, size.status),
-			FontFace = Theme.font.bold,
-			Parent = status,
-		})
-		ui.set(root, "Parent", parent)
-		local devices = if library.space == "3d"
-			then { Devices.custom("Scene", options.stageSize or { X = 1280, Y = 720 }) }
-			else options.devices or if options.stageSize
-				then { Devices.custom("Canvas", options.stageSize) }
-				else Devices.all
-		local canvasOptions: Canvas.Options = {
-			renderPreview = options.renderPreview,
-			scene = options.scene,
-			devices = devices,
-			device = options.device,
-			frame = options.frame,
-			bindings = options.bindings,
-			outputs = options.outputs,
-			backdrop = options.backdrop,
-			token = options.token,
-			resolveToken = options.resolveToken,
-			slots = options.slots,
-			slotSamples = options.slotSamples,
-		}
-		local view = Canvas(ui, session, center, canvasOptions)
-		local previewCommands: { [string]: (string) -> () } = {}
-		local previewValues: { [string]: string } = {}
-		local previewChoices: { [string]: { string } } = {}
-		local extraCommands: { [string]: (Command) -> () } = {}
-		local readPrompt: (() -> { busy: boolean, drafts: boolean, status: string })? = nil
-		local ordinary: { [string]: () -> ...unknown } = {
-			Read = function() end,
-			Fit = view.fit,
-			Undo = session.undo,
-			Redo = session.redo,
-			Duplicate = session.duplicate,
-			Delete = session.remove,
-			Copy = session.copy,
-			Paste = session.paste,
-			Wrap = session.wrap,
-			Unwrap = session.unwrap,
-		}
-		local nested: Editor? = nil
-		local context = ui.new "InputContext"
-		local nestedFrame: Compose.Node? = nil
-		local back: UI.Connection? = nil
-		local function closeDesign()
-			ui.set(context, "Enabled", true)
-			if nested then
-				nested.dispose()
-				nested = nil
-			end
-			if back then
-				back:Disconnect()
-				back = nil
-			end
-			if nestedFrame then
-				ui.destroy(nestedFrame)
-				nestedFrame = nil
-			end
-		end
-		ordinary.CloseDesign = closeDesign
-		ordinary.OpenDesign = function()
-			local node = Design.document.find(session.document:peek().root, session.selected:peek())
-			local imported = assert(assert(library.kinds[assert(node).kind]).design, "Select an imported Design")
-			local save = assert(imported.save, "This imported Design is read-only")
-			local document = Design.parse(imported.source:peek(), imported.library)
-			closeDesign()
-			local frame = set(Theme.frame("NestedDesign", color.canvas), {
-				Size = udim2(1, 0, 1, 0),
-				Active = true,
-				ZIndex = 40,
-				Parent = root,
-			})
-			nestedFrame = frame
-			local button = Theme.button("BackToAssembly", "Back to " .. session.document:peek().name)
-			Theme.place(button, frame, udim2(1, 0, 0, 32))
-			back = ui.connect(button, "Activated", closeDesign)
-			local body = Theme.frame("NestedEditor", color.canvas)
-			Theme.place(body, frame, udim2(1, 0, 1, -32), udim2(0, 0, 0, 32))
-			local store: Design.LinkStore = {
-				read = function(): string
-					return imported.source:peek()
-				end,
-				write = save,
-				watch = function(changed: () -> ()): () -> ()
-					local last = imported.source:peek()
-					local owner = Compose.createRootOwner(function()
-						Compose.watch(function(use: Compose.Use)
-							local code = use(imported.source)
-							if code ~= last then
-								last = code
-								changed()
-							end
-						end)
-					end, ui.runtime.reactor)
-					return owner.dispose
-				end,
-			}
-			local nestedOptions: Options = {
-				runtime = ui.runtime,
-				link = store,
-				token = options.token,
-				resolveToken = options.resolveToken,
-				tokens = options.tokens,
-				stageSize = options.stageSize or { X = 1280, Y = 720 },
-			}
-			local ok, result = pcall(open, imported.library, document, body, nestedOptions)
-			if not ok then
-				closeDesign()
-				error(result, 0)
-			end
-			nested = result
-			ui.set(context, "Enabled", false)
-		end
-		local closed: Result? = nil
-		local function execute(request: Command): Result
-			if closed then
-				local result = table.clone(closed)
-				result.action = request.action
-				result.ok = request.action == "Read" or request.action == "Close"
-				result.problem = if result.ok then nil else "Editor is closed; open the Design again"
-				result.next = if result.ok then nil else "Open the Design again"
-				return result
-			end
-			local source: string? = nil
-			local files: { string } = {}
-			if request.action ~= "Read" then
-				session.problem:set(nil)
-			end
-			local ok, failure = pcall(function()
-				local run = ordinary[request.action]
-				local cur = view.current()
-				if request.action == "Close" then
-					assert(options.onClose, "Close requires a host close handler")
-				elseif request.action == "Capture" then
-					assert(string.match(request.name, "%S"), "Capture requires a nonempty name")
-					files = table.clone(
-						assert(options.capture, "Capture requires a host capture callback")(request.name, cur)
-					)
-				elseif run then
-					run()
-				elseif request.action == "Camera" then
-					assert(cur.scene, "Open a 3D Design before Camera").setCamera(request.preset)
-				elseif request.action == "Orbit" then
-					assert(cur.scene, "Open a 3D Design before Orbit").orbit(request.yaw, request.pitch)
-				elseif request.action == "Zoom" then
-					assert(request.scale > 0 and request.scale < math.huge, "Zoom requires a finite positive scale")
-					view.zoomTo(request.scale, request.around)
-				elseif request.action == "Select" then
-					for _, id in request.ids do
-						assert(Design.document.find(session.document:peek().root, id), "Unknown Design node: " .. id)
-					end
-					session.selectMany(request.ids)
-				elseif request.action == "Change" then
-					session.change(request.field, request.value)
-				elseif request.action == "ChangeMany" then
-					session.changeMany(request.changes)
-				elseif request.action == "Rename" then
-					session.rename(request.name)
-				elseif request.action == "Tag" then
-					session.tag(request.tags)
-				elseif request.action == "Content" then
-					session.content(request.field, request.kind)
-				elseif request.action == "Bind" then
-					session.bind(request.binding)
-				elseif request.action == "Move" then
-					session.move(request.id, request.destination, request.before)
-				elseif request.action == "Shift" then
-					session.shift(request.step)
-				elseif request.action == "Hide" then
-					session.hide(request.id, request.hidden)
-				elseif request.action == "Lock" then
-					session.lock(request.id, request.locked)
-				elseif request.action == "Contract" then
-					session.setContract(request.contract)
-				elseif request.action == "Replace" then
-					session.replace(request.document)
-				elseif request.action == "SelectRelative" then
-					session.selectRelative(request.direction)
-				elseif request.action == "ActualSize" then
-					view.actualSize(request.enabled)
-				elseif request.action == "Pan" then
-					assert(cur.stage or cur.scene).pan { X = request.x, Y = request.y }
-				elseif request.action == "Play" then
-					assert(cur.stage or cur.scene).play(request.sequence)
-				elseif request.action == "Guides" then
-					assert(cur.scene, "Guides requires a 3D Design").guides(request.enabled)
-				elseif request.action == "Export" then
-					source = Design.emit(session.document:peek(), library)
-					if options.onExport then
-						options.onExport(source)
-					end
-				elseif request.action == "Insert" then
-					session.insert(request.kind)
-				elseif request.action == "Device" then
-					view.select(request.id)
-				elseif request.action == "AllDevices" then
-					view.showAll(request.enabled)
-				elseif request.action == "Preview" then
-					assert(previewCommands[request.name], "Unknown Preview; Read lists available previews")(
-						request.choice
-					)
-				elseif extraCommands[request.action] then
-					extraCommands[request.action](request)
-				else
-					error "Unknown editor action; use Read"
-				end
+		end)
+	end
+	local function follow(button: Compose.Node?, read: (Compose.Use) -> string)
+		if button then
+			Compose.watch(function(use: Compose.Use)
+				ui.set(button, "Text", read(use))
 			end)
-			local problemMsg = if ok then session.problem:peek() else tostring(failure)
-			ok = ok and (request.action == "Read" or problemMsg == nil)
-			if not ok then
-				session.problem:set(problemMsg)
-			end
-			local availableDevices: { string } = {}
-			for index, device in devices do
-				availableDevices[index] = device.id
-			end
-			local choices: { [string]: { string } } = {}
-			for name, values in previewChoices do
-				choices[name] = table.clone(values)
-			end
-			local cur = view.current()
-			local identity = options.identity
-			local docName = session.document:peek().name
-			local result: Result = {
-				ok = ok,
-				action = request.action,
-				design = docName,
-				target = if identity then identity.path else docName,
-				closed = false,
-				commit = if identity then identity.commit else nil,
-				path = if identity then identity.path else nil,
-				files = files,
-				selection = table.clone(session.selection:peek()),
-				device = view.device:peek().id,
-				previews = table.clone(previewValues),
-				previewChoices = choices,
-				devices = availableDevices,
-				allDevices = view.all:peek(),
-				actualSize = cur.actualSize:peek(),
-				zoom = view.zoom:peek(),
-				textSize = textSize,
-				source = source,
-				prompt = if readPrompt then readPrompt() else nil,
-				camera = if cur.scene then cur.scene.readCamera() else nil,
-				problem = problemMsg,
-				next = if ok then nil else 'execute({ action = "Read" })',
-			}
-			if ok and request.action == "Close" then
-				result.closed = true
-				closed = result
-				local released, closeFailure = pcall(assert(options.onClose))
-				if not released then
-					result.ok = false
-					result.problem = tostring(closeFailure)
-					result.next = "Check the host close handler"
-				end
-			end
-			return result
 		end
-		local layers = Layers(ui)(session, left)
-		local prompt = if options.prompt
-			then Prompt.create(
-				ui,
-				session,
-				view,
-				center,
-				options.prompt,
-				function(source: string, device: Device, host: Compose.Node): () -> ()
-					return Compose.withOwner(ui.owner, function(): () -> ()
-						local draft = Design.session(library, Design.parse(source, library))
-						draft.selectMany {}
-						local frame = table.clone(canvasOptions)
-						frame.devices, frame.device, frame.readOnly = { device }, device.id, true
-						return Canvas(ui, draft, host, frame).dispose
-					end)
-				end
+	end
+	local release = Chrome.watching(function()
+		Compose.watch(function(use: Compose.Use)
+			local node = Design.document.find(use(session.document).root, use(session.selected))
+			local kind = if node then library.kinds[node.kind] else nil
+			ui.set(editDesign, "Visible", kind ~= nil and kind.design ~= nil and kind.design.save ~= nil)
+		end)
+		follow(switches.grid, function(use: Compose.Use): string
+			return if use(view.all) then "Single device" else "All devices"
+		end)
+		follow(switches.actual, function(use: Compose.Use): string
+			use(view.device)
+			return if use(view.current().actualSize) then "Fit size" else "Actual size"
+		end)
+		follow(switches.camera, function(use: Compose.Use): string
+			local chosen = use(assert(scene).preset)
+			return "Camera · " .. (CAMERA_NAMES[chosen] or chosen)
+		end)
+		follow(switches.device, function(use: Compose.Use): string
+			return use(view.device).name
+		end)
+		local active = host.link
+		if active then
+			Compose.watch(function(use: Compose.Use)
+				local look = SYNC[use(active.status)]
+				set(shell.sync, { Text = look.text, TextColor3 = look.color })
+			end)
+		end
+		Compose.watch(function(use: Compose.Use)
+			local message = use(session.problem)
+			set(
+				shell.problem,
+				{ Text = message or "Ready", TextColor3 = if message then color.danger else color.tertiary }
 			)
-			else nil
-		if prompt then
-			readPrompt = prompt.read
-			extraCommands.Prompt = function(request: Command)
-				assert(request.action == "Prompt")
-				prompt.submit(request.text, request.count, request.theme)
-			end
-			extraCommands.ChooseDraft = function(request: Command)
-				assert(request.action == "ChooseDraft")
-				prompt.choose(request.index)
-			end
-			extraCommands.DiscardDrafts = prompt.discard
-		end
-		local libraryPanel = LibraryPanel(ui)(session, libraryBody)
-		local theme = if options.theme then ThemePanel.create(ui, libraryBody, options.theme) else nil
-		extraCommands.Theme = function(request: Command)
-			assert(request.action == "Theme")
-			ui.set(assert(theme, "Theme requires a theme store").root, "Visible", request.opened)
-			ui.set(libraryPanel.root, "Visible", not request.opened)
-		end
-		extraCommands.ThemeValue = function(request: Command)
-			assert(request.action == "ThemeValue")
-			assert(theme, "ThemeValue requires a theme store").write(request.id, request.value)
-		end
-		local inspector = Inspector(ui)(session, right, {
-			tokens = options.tokens,
-			play = function(sequence: string)
-				execute { action = "Play", sequence = sequence }
-			end,
-			measure = function(id: string, key: string): number?
-				local flat = view.current().stage
-				local instance: Compose.Node? = if flat then flat.nodes[id] else nil
-				if instance == nil then
-					return nil
-				end
-				local scale = view.zoom:peek()
-				if key == "width" then
-					return ui.xy(instance, "AbsoluteSize").X / scale
-				elseif key == "height" then
-					return ui.xy(instance, "AbsoluteSize").Y / scale
-				end
-				return nil
-			end,
-		})
-		local connections: { UI.Connection } = {}
-		local function action(
-			name: string,
-			text: string,
-			order: number,
-			container: Compose.Node,
-			primary: boolean,
-			run: () -> ...unknown
-		): Compose.Node
-			local rest = if primary then color.accent else color.panel
-			local over = if primary then ui.rgb(56, 172, 255) else color.hover
-			local button =
-				set(chip(name, text, primary), { LayoutOrder = order, BackgroundColor3 = rest, Parent = container })
-			for _, connection in Theme.hover(button, rest, over, if primary then 0 else 1) do
-				connections[#connections + 1] = connection
-			end
-			connections[#connections + 1] = ui.connect(button, "Activated", function()
-				run()
-			end)
-			return button
-		end
-		local previewOrder = 10
-		local editDesign = action("OpenDesign", "Edit Design", 9, leftTools, false, function()
-			execute { action = "OpenDesign" }
 		end)
-		local function cycling(
-			name: string,
-			choices: { string },
-			initialChoice: string?,
-			select: (choice: string) -> ()
-		)
-			if #choices == 0 then
-				return
-			end
-			previewValues[name] = initialChoice or choices[1]
-			previewChoices[name] = table.clone(choices)
-			local button: Compose.Node? = nil
-			previewCommands[name] = function(choice: string)
-				assert(table.find(choices, choice), "Unknown choice for " .. name .. "; Read returns current previews")
-				select(choice)
-				previewValues[name] = choice
-				ui.set(assert(button), "Text", choice)
-			end
-			button = action(name, previewValues[name], previewOrder, leftTools, false, function()
-				local at = table.find(choices, previewValues[name]) or 1
-				execute { action = "Preview", name = name, choice = choices[at % #choices + 1] }
-			end)
-			previewOrder += 1
-		end
-		local deviceButton: Compose.Node? = nil
-		local gridButton: Compose.Node? = nil
-		local actualButton: Compose.Node? = nil
-		local cameraButton: Compose.Node? = nil
-		local scene = view.current().scene
-		if scene then
-			local presets: { Stage3D.Preset } = { "fit", "eye-height", "approach-20", "close-up", "top-down" }
-			cameraButton = action("Camera", "Camera", previewOrder, leftTools, false, function()
-				local at = 1
-				for index, preset in presets do
-					if preset == scene.preset:peek() then
-						at = index
-						break
-					end
-				end
-				execute { action = "Camera", preset = presets[at % #presets + 1] }
-			end)
-			previewOrder += 1
-		end
-		if #devices > 1 then
-			ui.set(divider(previewOrder), "Parent", leftTools)
-			previewOrder += 1
-			deviceButton = action("Device", view.current().device.name, previewOrder, leftTools, false, function()
-				local at = table.find(devices, view.device:peek()) or 1
-				execute { action = "Device", id = devices[at % #devices + 1].id }
-			end)
-			previewOrder += 1
-			gridButton = action("AllDevices", "All devices", previewOrder, leftTools, false, function()
-				execute { action = "AllDevices", enabled = not view.all:peek() }
-			end)
-			previewOrder += 1
-		end
-		if library.space ~= "3d" then
-			actualButton = action("ActualSize", "Actual size", previewOrder, leftTools, false, function()
-				execute { action = "ActualSize", enabled = not view.current().actualSize:peek() }
-			end)
-			previewOrder += 1
-		end
-		for _, preview in options.previews or {} do
-			cycling(preview.name, preview.choices, preview.initial, preview.select)
-		end
-		local undo = action("Undo", "Undo", 1, rightTools, false, session.undo)
-		local redo = action("Redo", "Redo", 2, rightTools, false, session.redo)
-		if options.capture then
-			action("Capture", "Capture", 10, rightTools, false, function()
-				execute { action = "Capture", name = session.document:peek().name }
-			end)
-		end
-		action("Close", "Close", 11, rightTools, false, function()
-			execute { action = "Close" }
+		follow(shell.zoom, function(use: Compose.Use): string
+			return `{math.round(use(view.zoom) * 100)}%`
 		end)
-		ui.set(divider(3), "Parent", rightTools)
-		action("Duplicate", "Duplicate", 4, rightTools, false, session.duplicate)
-		action("Delete", "Delete", 5, rightTools, false, session.remove)
-		local textControl: Compose.Node? = nil
-		if theme then
-			action("Theme", "Theme", 9, rightTools, false, function()
-				execute { action = "Theme", opened = ui.get(theme.root, "Visible") ~= true }
-			end)
-		end
-		extraCommands.TextSize = function(request: Command)
-			assert(request.action == "TextSize")
-			local chosen = request.size
-			assert(chosen == 15 or chosen == 17 or chosen == 19, "TextSize requires 15, 17 or 19")
-			local changed =
-				assert(options.runtime.host.render.setAttribute, "Design text size requires host attributes")
-			local ok, failure = changed(parent, "ComposeDesignTextSize", chosen)
-			assert(ok, failure)
-			textSize = chosen
-			ui.setTextSize(chosen)
-			ui.set(assert(textControl), "Text", `Text {chosen}`)
-		end
-		textControl = action("TextSize", `Text {textSize}`, 8, rightTools, false, function()
-			execute { action = "TextSize", size = if textSize < 17 then 17 elseif textSize < 19 then 19 else 15 }
+		follow(shell.heading, function(use: Compose.Use): string
+			return `{use(session.document).name}  <font color="#78787E">· {library.name}</font>`
 		end)
-		if options.onExport then
-			set(Theme.frame "Spacer", { Size = udim2(0, 6, 0, 1), LayoutOrder = 6, Parent = rightTools })
-			action("Export", "Export", 7, rightTools, true, function()
-				execute { action = "Export" }
-			end)
-		end
-		set(context, { Name = "ComposeDesignShortcuts", Sink = true })
-		local function keyCode(name: string): unknown
-			return enum("KeyCode", name)
-		end
-		local function bind(name: string, run: () -> ...unknown, keys: { { unknown } })
-			local inputAction = set(ui.new "InputAction", { Name = name, Parent = context })
-			for _, combo in keys do
-				set(ui.new "InputBinding", {
-					KeyCode = combo[1],
-					PrimaryModifier = combo[2],
-					SecondaryModifier = combo[3],
-					Parent = inputAction,
-				})
+		Compose.watch(function(use: Compose.Use)
+			ui.set(undo, "TextColor3", if use(session.canUndo) then color.text else color.tertiary)
+			ui.set(redo, "TextColor3", if use(session.canRedo) then color.text else color.tertiary)
+		end)
+	end)
+	return {
+		root = root,
+		session = session,
+		canvas = view,
+		execute = execute,
+		nested = currentNested,
+		dispose = function()
+			closeDesign()
+			release()
+			if unlink then
+				unlink()
 			end
-			connections[#connections + 1] = ui.connect(inputAction, "Pressed", function()
-				local focused = ui.optionalNode(ui.call(ui.service "UserInputService", "GetFocusedTextBox"))
-				if nested == nil and not focused then
-					run()
-				end
-			end)
-		end
-		local function command(key: string, shifted: boolean?): { { unknown } }
-			local chords: { { unknown } } = {}
-			for _, modifier in { "LeftControl", "RightControl", "LeftMeta", "RightMeta", "LeftSuper", "RightSuper" } do
-				local k, m = keyCode(key), keyCode(modifier)
-				if shifted then
-					chords[#chords + 1] = { k, m, keyCode "RightShift" }
-					chords[#chords + 1] = { k, m, keyCode "LeftShift" }
-				else
-					chords[#chords + 1] = { k, m }
-				end
+			connections.clear()
+			if prompt then
+				prompt.dispose()
 			end
-			return chords
-		end
-		bind("Delete", session.remove, { { keyCode "Delete" }, { keyCode "Backspace" } })
-		bind("Duplicate", session.duplicate, command "D")
-		bind("Undo", session.undo, command "Z")
-		bind("Copy", session.copy, command "C")
-		bind("Paste", session.paste, command "V")
-		bind("Wrap", function()
-			if not ui.keyDown { "LeftShift", "RightShift" } then
-				session.wrap()
+			view.dispose()
+			layers.dispose()
+			libraryPanel.dispose()
+			if theme then
+				theme.dispose()
 			end
-		end, command "G")
-		bind("Unwrap", session.unwrap, command("G", true))
-		bind("MoveUp", function()
-			session.shift(-1)
-		end, { { keyCode "Up", keyCode "LeftAlt" } })
-		bind("MoveDown", function()
-			session.shift(1)
-		end, { { keyCode "Down", keyCode "LeftAlt" } })
-		local redoKeys = command("Z", true)
-		redoKeys[#redoKeys + 1] = { keyCode "Y", keyCode "LeftControl" }
-		bind("Redo", session.redo, redoKeys)
-		bind("Fit", view.fit, { { keyCode "One", keyCode "LeftShift" } })
-		bind("Actual", function()
-			execute { action = "ActualSize", enabled = true }
-		end, { { keyCode "Zero", keyCode "LeftShift" } })
-		bind("ZoomIn", function()
-			view.zoomTo(view.zoom:peek() * 1.25)
-		end, command "Equals")
-		bind("ZoomOut", function()
-			view.zoomTo(view.zoom:peek() / 1.25)
-		end, command "Minus")
-		bind("Parent", function()
-			session.selectMany {}
-		end, { { keyCode "Escape" } })
-		bind("Child", function()
-			session.selectRelative "child"
-		end, { { keyCode "Return" } })
-		bind("Next", function()
-			session.selectRelative "next"
-		end, { { keyCode "Tab" } })
-		bind("Previous", function()
-			session.selectRelative "previous"
-		end, { { keyCode "Tab", keyCode "LeftShift" } })
-		ui.set(context, "Parent", root)
-		connections[#connections + 1] = ui.connect(zoomLabel, "Activated", view.fit)
-		local link = if options.link then Design.link(session, options.link) else nil
-		extraCommands.Import = function()
-			assert(link, "Import requires a source link").import()
-		end
-		local unlink = if link then Compose.owner.own(ui.owner, link.dispose) else nil
-		if link then
-			local active = link
-			connections[#connections + 1] = ui.connect(syncButton, "Activated", function()
-				if active.status:peek() ~= "synchronized" then
-					execute { action = "Import" }
-				end
-			end)
-		end
-		local owner = Compose.createRootOwner(function()
-			Compose.watch(function(use: Compose.Use)
-				local node = Design.document.find(use(session.document).root, use(session.selected))
-				local kind = if node then library.kinds[node.kind] else nil
-				ui.set(editDesign, "Visible", kind ~= nil and kind.design ~= nil and kind.design.save ~= nil)
-			end)
-			if gridButton then
-				local button = gridButton
-				Compose.watch(function(use: Compose.Use)
-					ui.set(button, "Text", if use(view.all) then "Single device" else "All devices")
-				end)
-			end
-			if actualButton then
-				local button = actualButton
-				Compose.watch(function(use: Compose.Use)
-					use(view.device)
-					ui.set(button, "Text", if use(view.current().actualSize) then "Fit size" else "Actual size")
-				end)
-			end
-			if cameraButton and scene then
-				local button, activeScene = cameraButton, scene
-				Compose.watch(function(use: Compose.Use)
-					local chosen = use(activeScene.preset)
-					ui.set(button, "Text", "Camera · " .. (CAMERA_NAMES[chosen] or chosen))
-				end)
-			end
-			if deviceButton then
-				local button = deviceButton
-				Compose.watch(function(use: Compose.Use)
-					ui.set(button, "Text", use(view.device).name)
-				end)
-			end
-			if link then
-				local active = link
-				Compose.watch(function(use: Compose.Use)
-					local state = use(active.status)
-					set(syncButton, {
-						Text = if state == "synchronized"
-							then "● Source synced"
-							elseif state == "conflict" then "▲ Source changed · Import"
-							else "○ Custom source · Import",
-						TextColor3 = if state == "synchronized"
-							then ui.rgb(80, 200, 120)
-							elseif state == "conflict" then color.danger
-							else color.tertiary,
-					})
-				end)
-			end
-			Compose.watch(function(use: Compose.Use)
-				local message = use(session.problem)
-				set(
-					problem,
-					{ Text = message or "Ready", TextColor3 = if message then color.danger else color.tertiary }
-				)
-			end)
-			Compose.watch(function(use: Compose.Use)
-				ui.set(zoomLabel, "Text", `{math.round(use(view.zoom) * 100)}%`)
-			end)
-			Compose.watch(function(use: Compose.Use)
-				ui.set(heading, "Text", `{use(session.document).name}  <font color="#78787E">· {library.name}</font>`)
-			end)
-			Compose.watch(function(use: Compose.Use)
-				ui.set(undo, "TextColor3", if use(session.canUndo) then color.text else color.tertiary)
-				ui.set(redo, "TextColor3", if use(session.canRedo) then color.text else color.tertiary)
-			end)
-		end, ui.runtime.reactor)
-		local release = Compose.owner.own(ui.owner, owner.dispose)
-		return {
-			root = root,
-			session = session,
-			canvas = view,
-			execute = execute,
-			nested = function(): Editor?
-				return nested
-			end,
-			dispose = function()
-				closeDesign()
-				release()
-				if unlink then
-					unlink()
-				end
-				for _, connection in connections do
-					connection:Disconnect()
-				end
-				if prompt then
-					prompt.dispose()
-				end
-				view.dispose()
-				layers.dispose()
-				libraryPanel.dispose()
-				if theme then
-					theme.dispose()
-				end
-				inspector.dispose()
-				ui.destroy(root)
-			end,
-		}
-	end
+			inspector.dispose()
+			ui.destroy(root)
+		end,
+	}
 end

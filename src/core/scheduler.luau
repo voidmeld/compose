@@ -8,7 +8,6 @@ local Host = require "./host"
 local ownedFrame = require "./ownership/frame"
 
 export type Cancel = CoreTypes.Cancel
-
 export type Scheduler = CoreTypes.Scheduler
 
 type Entry = {

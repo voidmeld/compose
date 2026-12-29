@@ -26,12 +26,10 @@ describe("open Roblox constructors and external custody", function()
 	it("propagates an unsupported class failure without leaving nodes or an active owner", function()
 		local emulator, runtime = Support.emulatedRuntime()
 		local before = emulator.environment.liveObjects()
-		local ok = pcall(function()
-			Compose.withRootOwner(function()
-				runtime.constructors.Folder {}
-				runtime.constructors.NotACreatableClass {}
-			end, runtime.reactor)
-		end)
+		local ok = pcall(Compose.withRootOwner, function()
+			runtime.constructors.Folder {}
+			runtime.constructors.NotACreatableClass {}
+		end, runtime.reactor)
 		expect(ok):toBe(false)
 		expect(Compose.currentOwner()):toBe(nil)
 		expect(emulator.environment.liveObjects()):toBe(before)
@@ -60,24 +58,22 @@ describe("open Roblox constructors and external custody", function()
 		local emulator, runtime = Support.emulatedRuntime()
 		local owner = Compose.createOwner(runtime.reactor)
 		local title = Compose.cell "First"
-		local calls = 0
+		local calls, call = Support.tally()
 		local node = Compose.withOwner(owner, function()
 			return runtime.borrow(runtime.constructors.TextButton {
 				Text = title,
-				[Compose.event "Activated"] = function()
-					calls += 1
-				end,
+				[Compose.event "Activated"] = call,
 			})
 		end)
 		local instance = Support.instance(node)
 		emulator.environment.fire(instance, "Activated")
-		expect(calls):toBe(1)
+		expect(calls.count):toBe(1)
 		Compose.owner.dispose(owner)
 		local after = instance.Text
 		title:set "Later"
 		runtime:settle()
 		emulator.environment.fire(instance, "Activated")
-		expect(calls):toBe(1)
+		expect(calls.count):toBe(1)
 		expect(instance.Text):toBe(after)
 		expect(emulator.environment.isAlive(instance)):toBe(true)
 		instance:Destroy()
@@ -86,11 +82,9 @@ describe("open Roblox constructors and external custody", function()
 	it("unwinds an owned constructor before a failed build can transfer custody", function()
 		local emulator, runtime = Support.emulatedRuntime()
 		local before = emulator.environment.liveObjects()
-		local ok = pcall(function()
-			Compose.withRootOwner(function()
-				return runtime.borrow(runtime.constructors.Folder { false })
-			end, runtime.reactor)
-		end)
+		local ok = pcall(Compose.withRootOwner, function()
+			return runtime.borrow(runtime.constructors.Folder { false })
+		end, runtime.reactor)
 		expect(ok):toBe(false)
 		expect(emulator.environment.liveObjects()):toBe(before)
 	end)

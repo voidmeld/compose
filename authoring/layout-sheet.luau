@@ -69,52 +69,41 @@ local function requirePositive(v: unknown, key: string, set: string?, id: string
 end
 
 local function requirePoints(v: unknown, set: string, id: string): { Point }
-	if type(v) ~= "table" then
-		return fail("invalid-polyline", ("polyline %q has no points array"):format(id), {
+	local array = "an array of at least two { x, y } points"
+	local function refuse(code: string, summary: string, expected: string, actual: string?, index: number?): never
+		return fail(code, `polyline {("%q"):format(id)} {summary}`, {
 			set = set,
 			entryId = id,
 			key = "points",
-			actual = desc(v),
-			expected = "an array of at least two { x, y } points",
+			index = index,
+			actual = actual,
+			expected = expected,
 		})
 	end
-	local source, count = assert(Diagnostics.fields(v)), 0
+	local source, count = Diagnostics.fields(v), 0
+	if source == nil then
+		return refuse("invalid-polyline", "has no points array", array, desc(v))
+	end
 	for key in source do
 		if type(key) ~= "number" or key < 1 or key ~= math.floor(key) then
-			return fail(
-				"invalid-polyline",
-				("polyline %q points are not an array"):format(id),
-				{ set = set, entryId = id, key = "points", expected = "an array of at least two { x, y } points" }
-			)
+			return refuse("invalid-polyline", "points are not an array", array)
 		end
 		count += 1
 	end
 	if count ~= #source or count < 2 then
-		return fail("short-polyline", ("polyline %q needs at least two points"):format(id), {
-			set = set,
-			entryId = id,
-			key = "points",
-			actual = ("%d point(s)"):format(count),
-			expected = "at least two points",
-		})
+		return refuse("short-polyline", "needs at least two points", "at least two points", `{count} point(s)`)
 	end
 	local points: { Point } = {}
 	for i = 1, count do
 		local pt = source[i]
-		if type(pt) ~= "table" then
-			return fail("invalid-polyline", ("polyline %q point %d is not a point"):format(id, i), {
-				set = set,
-				entryId = id,
-				key = "points",
-				index = i,
-				actual = desc(pt),
-				expected = "a table with finite x and y numbers",
-			})
+		local c = Diagnostics.fields(pt)
+		if c == nil then
+			local expected = "a table with finite x and y numbers"
+			return refuse("invalid-polyline", `point {i} is not a point`, expected, desc(pt), i)
 		end
-		local c = assert(Diagnostics.fields(pt))
 		points[i] = {
-			x = requireFinite(c.x, ("points[%d].x"):format(i), set, id),
-			y = requireFinite(c.y, ("points[%d].y"):format(i), set, id),
+			x = requireFinite(c.x, `points[{i}].x`, set, id),
+			y = requireFinite(c.y, `points[{i}].y`, set, id),
 		}
 	end
 	return points
@@ -215,35 +204,28 @@ local function layoutSheet(spec: LayoutSheetSpec): LayoutSheet
 		local kind = entry.kind
 		put(('<g id="%s" data-kind="%s">'):format(esc(id), esc(tostring(kind))))
 		local lx, ly = 0, 0
+		if kind == "rect" or kind == "point" then
+			lx = fin(f(entry.x, "x") * scale + offsetX, "x")
+			ly = fin(f(entry.y, "y") * scale + offsetY, "y")
+		end
 		if kind == "rect" then
-			local sx, sy = fin(f(entry.x, "x") * scale + offsetX, "x"), fin(f(entry.y, "y") * scale + offsetY, "y")
-			local sw, sh =
-				fin(p(entry.width, "width") * scale, "width"), fin(p(entry.height, "height") * scale, "height")
-			local rot = if entry.rotationDegrees == nil then nil else f(entry.rotationDegrees, "rotationDegrees")
-			local rotAttr = if rot ~= nil and rot ~= 0
-				then (' transform="rotate(%s %s %s)"'):format(
-					num(rot),
-					num(fin(sx + sw / 2, "centerX")),
-					num(fin(sy + sh / 2, "centerY"))
-				)
-				else ""
-			put(
-				('<rect class="shape" x="%s" y="%s" width="%s" height="%s"%s/>'):format(
-					num(sx),
-					num(sy),
-					num(sw),
-					num(sh),
-					rotAttr
-				)
-			)
+			local sx, sy = lx, ly
+			local sw = fin(p(entry.width, "width") * scale, "width")
+			local sh = fin(p(entry.height, "height") * scale, "height")
+			local rot = if entry.rotationDegrees == nil then 0 else f(entry.rotationDegrees, "rotationDegrees")
+			local rotAttr = ""
+			if rot ~= 0 then
+				local cx, cy = fin(sx + sw / 2, "centerX"), fin(sy + sh / 2, "centerY")
+				rotAttr = ` transform="rotate({num(rot)} {num(cx)} {num(cy)})"`
+			end
+			local position = `x="{num(sx)}" y="{num(sy)}" width="{num(sw)}" height="{num(sh)}"`
+			put(`<rect class="shape" {position}{rotAttr}/>`)
 			if label ~= nil then
 				lx = fin(sx + sw / 2, "labelX")
 				ly = fin(sy + sh / 2, "labelY")
 			end
 		elseif kind == "point" then
-			lx = fin(f(entry.x, "x") * scale + offsetX, "x")
-			ly = fin(f(entry.y, "y") * scale + offsetY, "y")
-			put(('<circle class="point" cx="%s" cy="%s" r="4"/>'):format(num(lx), num(ly)))
+			put(`<circle class="point" cx="{num(lx)}" cy="{num(ly)}" r="4"/>`)
 		elseif kind == "polyline" then
 			local rendered: { string } = {}
 			for i, pt in ipairs(requirePoints(entry.points, setName, id)) do
@@ -273,20 +255,11 @@ local function layoutSheet(spec: LayoutSheetSpec): LayoutSheet
 	local legendX = num(gw + LEGEND_INSET)
 	for i, a in ipairs(annotations) do
 		local ax, ay = num(a.x), num(a.y)
-		put(
-			('<g class="annotation" data-for="%s">\n<circle class="mark" cx="%s" cy="%s" r="8"/>\n<text class="mark-text" x="%s" y="%s">%d</text>\n</g>\n<text class="legend-label" x="%s" y="%s">%d. %s</text>'):format(
-				esc(a.id),
-				ax,
-				ay,
-				ax,
-				ay,
-				i,
-				legendX,
-				num(HEADER_HEIGHT + i * LEGEND_ROW_HEIGHT),
-				i,
-				esc(a.label)
-			)
-		)
+		put(`<g class="annotation" data-for="{esc(a.id)}">`)
+		put(`<circle class="mark" cx="{ax}" cy="{ay}" r="8"/>`)
+		put(`<text class="mark-text" x="{ax}" y="{ay}">{i}</text>\n</g>`)
+		local legendY = num(HEADER_HEIGHT + i * LEGEND_ROW_HEIGHT)
+		put(`<text class="legend-label" x="{legendX}" y="{legendY}">{i}. {esc(a.label)}</text>`)
 	end
 	put "</g>\n</svg>\n"
 	return {

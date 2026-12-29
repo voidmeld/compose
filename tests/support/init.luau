@@ -97,6 +97,26 @@ return {
 			table.insert(order, name)
 		end)
 	end,
+	tally = function(): ({ count: number }, (...unknown) -> ())
+		local total = { count = 0 }
+		return total, function(...: unknown)
+			total.count += 1
+		end
+	end,
+	listeners = function(world: World): number
+		return world.host.counts().frameListeners
+	end,
+	advance = function(world: World, dt: number, count: number)
+		for _ = 1, count do
+			world.host.step(dt)
+		end
+	end,
+	stepSeconds = function(scene: World, seconds: number)
+		for _ = 1, math.round(seconds * 60) do
+			scene.host.step(1 / 60)
+		end
+		scene.settle()
+	end,
 	stepFrames = function(scene: World, count: number?)
 		for _ = 1, count or 1 do
 			scene.host.step(1 / 60)

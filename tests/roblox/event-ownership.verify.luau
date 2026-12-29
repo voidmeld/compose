@@ -56,10 +56,8 @@ end
 
 describe("constructor event ownership", function()
 	owning("keeps fresh explicit events in the node cleanup batch", function(fixture)
-		local env, owner, calls = fixture.env, fixture.owner, 0
-		local function count()
-			calls += 1
-		end
+		local env, owner = fixture.env, fixture.owner
+		local calls, count = Support.tally()
 		local buttons = Compose.withOwner(owner, function()
 			return { fixture.host.TextButton { [activated] = count }, fixture.host.TextButton { [activated] = count } }
 		end)
@@ -68,7 +66,7 @@ describe("constructor event ownership", function()
 			fixture.press(node)
 			fixture.runtime.borrow(node)
 		end
-		expect(calls):toBe(2)
+		expect(calls.count):toBe(2)
 		Compose.owner.dispose(owner)
 		Compose.owner.dispose(owner)
 		expect(env.liveConnections()):toBe(0)
@@ -77,7 +75,7 @@ describe("constructor event ownership", function()
 			expect(fixture.alive(node)):toBe(true)
 			Support.instance(node):Destroy()
 		end
-		expect(calls):toBe(2)
+		expect(calls.count):toBe(2)
 	end)
 	owning("keeps event children in their creating owner's static node batch", function(fixture)
 		local owner = fixture.owner
@@ -196,10 +194,8 @@ describe("constructor event ownership", function()
 		Support.instance(node):Destroy()
 	end)
 	owning("releases multiple fast events on a borrowed constructor node", function(fixture)
-		local env, owner, calls = fixture.env, fixture.owner, 0
-		local function count()
-			calls += 1
-		end
+		local env, owner = fixture.env, fixture.owner
+		local calls, count = Support.tally()
 		local node = Compose.withOwner(owner, function()
 			return fixture.host.TextButton { [activated] = count, [destroying] = count }
 		end)
@@ -211,26 +207,24 @@ describe("constructor event ownership", function()
 		fixture.runtime:dispose()
 		expect(fixture.alive(node)):toBe(true)
 		Support.instance(node):Destroy()
-		expect(calls):toBe(0)
+		expect(calls.count):toBe(0)
 	end)
 	owning("preserves event cleanup when decoration retires the last fast binding", function(fixture)
-		local title, calls = Compose.cell "First", 0
-		local function count()
-			calls += 1
-		end
+		local title = Compose.cell "First"
+		local calls, count = Support.tally()
 		local node = Compose.withOwner(fixture.owner, function()
 			local button = fixture.host.TextButton { Text = title, [activated] = count }
 			fixture.runtime.decorate(button, { Text = "Replaced" })
 			return fixture.runtime.borrow(button)
 		end)
 		fixture.press(node)
-		expect(calls):toBe(1)
+		expect(calls.count):toBe(1)
 		Compose.owner.dispose(fixture.owner)
 		expect(fixture.env.liveConnections()):toBe(0)
 		title:set "Later"
 		fixture.runtime:settle()
 		fixture.press(node)
-		expect({ calls, Support.instance(node).Text, fixture.alive(node) }):toEqual { 1, "Replaced", true }
+		expect({ calls.count, Support.instance(node).Text, fixture.alive(node) }):toEqual { 1, "Replaced", true }
 		Support.instance(node):Destroy()
 	end)
 	it("preserves opaque non-reference event tokens alongside reference connections", function()

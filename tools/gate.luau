@@ -6,25 +6,9 @@ local system = require "@lute/system"
 
 local DIRECTORY = ".lute/tmp/compose-gate"
 
-local SOURCE_TREES = {
-	"pkg.luau",
-	".config.luau",
-	"src",
-	"authoring",
-	"checks",
-	"design-editor",
-	"test-scene",
-	"tests",
-	"tools",
-	"bench",
-	"examples",
-	"verification",
-}
-
 local TYPED_TREES = {
 	"pkg.luau",
 	".config.luau",
-	"lint.config.luau",
 	"src",
 	"authoring",
 	"checks",
@@ -35,6 +19,9 @@ local TYPED_TREES = {
 	"bench",
 	"examples",
 }
+local SOURCE_TREES = table.clone(TYPED_TREES)
+table.insert(SOURCE_TREES, "verification")
+table.insert(TYPED_TREES, "lint.config.luau")
 
 local USAGE =
 	"usage: lute run tools/gate.luau [--native] [--only producer]... [--tier name]... [--case id]... [--file spec]... [--name text] [--rerun] [--explain id] [--list]"
@@ -99,6 +86,24 @@ local function slow(producer: Gate.ProducerDraft): Gate.ProducerDraft
 	producer.deadlineSeconds = 1800
 	producer.exclusive = true
 	return producer
+end
+
+local function engine(id: string, why: string, context: string, ...: string): Gate.ProducerDraft
+	local argv = { "lute", "run", VERIFY_ROOT .. "/tools/run.luau", "--entry", "verification/roblox/entry.luau" }
+	for _, argument in { "--host", "studio", "--context", context, ... } do
+		table.insert(argv, argument)
+	end
+	table.insert(argv, "--deadline")
+	table.insert(argv, "300")
+	return {
+		id = id,
+		kind = "native",
+		exclusive = true,
+		argv = argv,
+		requires = { "native-studio" },
+		tier = "native",
+		why = why,
+	}
 end
 
 local ANALYZE = {
@@ -219,50 +224,18 @@ local draft: Gate.Draft = {
 			"no Verify framework, specification or test-harness source reaches a built production artefact",
 			"tools/check-production-surface.luau"
 		),
-		{
-			id = "roblox-engine",
-			kind = "native",
-			exclusive = true,
-			argv = {
-				"lute",
-				"run",
-				VERIFY_ROOT .. "/tools/run.luau",
-				"--entry",
-				"verification/roblox/entry.luau",
-				"--host",
-				"studio",
-				"--context",
-				"Client",
-				"--deadline",
-				"300",
-			},
-			requires = { "native-studio" },
-			tier = "native",
-			why = "the engine checks run in a launched Studio Play client and report through the standard report",
-		},
-		{
-			id = "roblox-heartbeat",
-			kind = "native",
-			exclusive = true,
-			argv = {
-				"lute",
-				"run",
-				VERIFY_ROOT .. "/tools/run.luau",
-				"--entry",
-				"verification/roblox/entry.luau",
-				"--host",
-				"studio",
-				"--context",
-				"Server",
-				"--case",
-				"spring-heartbeat",
-				"--deadline",
-				"300",
-			},
-			requires = { "native-studio" },
-			tier = "native",
-			why = "the server frame source still settles springs on Heartbeat",
-		},
+		engine(
+			"roblox-engine",
+			"the engine checks run in a launched Studio Play client and report through the standard report",
+			"Client"
+		),
+		engine(
+			"roblox-heartbeat",
+			"the server frame source still settles springs on Heartbeat",
+			"Server",
+			"--case",
+			"spring-heartbeat"
+		),
 		{
 			id = "clean-clone",
 			exclusive = true,

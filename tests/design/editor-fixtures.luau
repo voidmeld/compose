@@ -3,6 +3,7 @@
 local Compose = require "../../src/core"
 local Design = require "../../src/design"
 local DesignEditor = require "../../design-editor"
+local Fixture = require "./design-support"
 local Support = require "./editor-support"
 local Test = require "../harness"
 local VerifyRoblox = require "@verify/src/roblox"
@@ -12,61 +13,19 @@ local Doc, expect = Design.document, Test.expect
 type World = Support.World
 type Editor = DesignEditor.Editor
 export type Literals = { [string]: Design.Literal }
-export type Props = { [string]: Design.Value }
+export type Props = Fixture.Values
 type Build = (props: { [string]: Design.Resolved }, children: { unknown }, name: string) -> unknown
 type SceneView = { read world: unknown, read camera: unknown, read viewport: unknown }
-export type Draft = {
-	value: Design.Document,
-	insert: (parent: string, kind: string, name: string?, literals: Literals?, props: Props?, at: number?) -> string,
-	set: (id: string, literals: Literals, props: Props?) -> (),
-	bind: (id: string, props: Props) -> (),
-	contract: (inputs: { Design.Input }, outputs: { Design.Output }?) -> (),
-	apply: (change: (Design.Document) -> Design.Document) -> (),
-}
-
-local function draft(library: Design.Library, base: string | Design.Document, root: string?): Draft
-	local self: Draft
-	local function set(id: string, literals: Literals, props: Props?)
-		self.value = Support.setLiterals(self.value, library, id, literals)
-		for key, prop in props or {} do
-			self.value = Doc.change(self.value, library, id, key, prop)
-		end
-	end
-	self = {
-		value = if type(base) == "string" then Doc.new(base, library, root or "Stack") else base,
-		set = set,
-		bind = function(id: string, props: Props)
-			set(id, {}, props)
-		end,
-		insert = function(
-			parent: string,
-			kind: string,
-			name: string?,
-			literals: Literals?,
-			props: Props?,
-			at: number?
-		): string
-			local id
-			self.value, id = Doc.insert(self.value, library, parent, kind, at)
-			if name then
-				self.value = Doc.rename(self.value, library, id, name)
-			end
-			set(id, literals or {}, props)
-			return id
-		end,
-		contract = function(inputs: { Design.Input }, outputs: { Design.Output }?)
-			self.value = Doc.setContract(self.value, library, { inputs = inputs, outputs = outputs or {} })
-		end,
-		apply = function(change: (Design.Document) -> Design.Document)
-			self.value = change(self.value)
-		end,
-	}
-	return self
-end
+local BODY_SLOT: Design.Input = { id = "body", kind = "value", type = "slot", required = true }
+local NAME_INPUT: Design.Input = { id = "name", kind = "value", type = "string", required = true }
 
 local function current(editor: Editor)
 	local frame = editor.canvas.current()
 	return assert(frame.stage or frame.scene)
+end
+
+local function sceneOf(editor: Editor)
+	return assert(editor.canvas.current().scene)
 end
 
 local function rootOf(editor: Editor): Design.Node
@@ -77,8 +36,54 @@ local function child(editor: Editor, id: string): Design.Node
 	return assert((Doc.find(rootOf(editor), id)))
 end
 
+local function bench(define: typeof(Test.it), spaces: { string }, geometry: boolean?)
+	return function(name: string, body: (World, string) -> ())
+		define(name, function()
+			for _, space in spaces do
+				local w = Support.world(space, geometry)
+				body(w, space)
+				Support.finish(w)
+			end
+		end)
+	end
+end
+
 return {
-	draft = draft,
+	FIRST_TWO = { DesignEditor.devices.all[1], DesignEditor.devices.all[2] },
+	BODY_SLOT = BODY_SLOT,
+	NAME_INPUT = NAME_INPUT,
+	bench = function(define: typeof(Test.it))
+		return {
+			flat = bench(define, { "2d" }),
+			fixed = bench(define, { "2d" }, true),
+			solid = bench(define, { "3d" }),
+			both = bench(define, { "2d", "3d" }),
+		}
+	end,
+	extend = function(w: World, kinds: { [string]: Design.Kind }): Design.Library
+		return Design.extend(w.library, { kinds = kinds })
+	end,
+	shortcut = function(w: World, editor: Editor, name: string)
+		w.click(w.find(editor.root, "ComposeDesignShortcuts"), name, "Pressed")
+	end,
+	textOf = function(w: World, editor: Editor, name: string): unknown
+		return w.find(editor.root, name).Text
+	end,
+	pickCenter = function(w: World, editor: Editor): string?
+		local scene = sceneOf(editor)
+		local x, y = w.center(scene.viewport)
+		return scene.pick { X = x, Y = y }
+	end,
+	draft = function(library: Design.Library, base: string | Design.Document, root: string?): Fixture.Draft
+		return Fixture.edit(if type(base) == "string" then Doc.new(base, library, root or "Stack") else base, library)
+	end,
+	authored = function(literals: Literals, props: Props?): Props
+		local values = if props then table.clone(props) else {}
+		for key, value in literals do
+			values[key] = { literal = value }
+		end
+		return values
+	end,
 	rootOf = rootOf,
 	child = child,
 	literal = function(editor: Editor, key: string, id: string?): Design.Literal?
@@ -87,9 +92,7 @@ return {
 	stageOf = function(editor: Editor)
 		return assert(editor.canvas.current().stage)
 	end,
-	sceneOf = function(editor: Editor)
-		return assert(editor.canvas.current().scene)
-	end,
+	sceneOf = sceneOf,
 	built = function(editor: Editor, id: string): VerifyRoblox.Instance
 		return Support.instance(current(editor).nodes[id])
 	end,
@@ -104,9 +107,7 @@ return {
 		return result
 	end,
 	roundTrip = function(document: Design.Document, library: Design.Library): string
-		local source = Design.emit(document, library)
-		expect(Design.emit(Design.parse(source, library), library)):toBe(source)
-		return source
+		return (Fixture.roundTrip(document, library))
 	end,
 	changeAll = function(session: Design.Session, literals: Literals)
 		for key, value in literals do
@@ -144,39 +145,6 @@ return {
 						end,
 					},
 				}
-			end,
-		}
-	end,
-	makeLink = function(initial: string, allowWrite: boolean?)
-		local notify: (() -> ())? = nil
-		local state = { source = initial, writes = 0, conflicts = 0, stops = 0 }
-		local store: Design.LinkStore = {
-			read = function(): string
-				return state.source
-			end,
-			write = function(expected: string, generated: string): boolean
-				state.writes += 1
-				state.conflicts += if state.source == expected then 0 else 1
-				if allowWrite == false or state.source ~= expected then
-					return false
-				end
-				state.source = generated
-				return true
-			end,
-			watch = function(changed: () -> ()): () -> ()
-				notify = changed
-				return function()
-					state.stops += 1
-					notify = nil
-				end
-			end,
-		}
-		return {
-			store = store,
-			state = state,
-			announce = function(source: string)
-				state.source = source
-				assert(notify)()
 			end,
 		}
 	end,

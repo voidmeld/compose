@@ -5,15 +5,9 @@ local Reactors = require "../reactive/reactor"
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require("./codec").diagnostics
 
 export type Options = CoreTypes.RampOptions
-
 export type Ramp<T> = CoreTypes.Ramp<T>
 
 local DEFAULT_SECONDS = 0.25

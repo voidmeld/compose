@@ -22,7 +22,7 @@ describe("MountBudget", function()
 		}
 		expect({ Budget.ids(world, root), status:peek().pending }):toEqual { { 2, 3 }, 2 }
 		Support.stepFrames(world)
-		expect({ #world.host.childrenOf(root), world.host.counts().frameListeners }):toEqual { 4, 0 }
+		expect({ #world.host.childrenOf(root), Support.listeners(world) }):toEqual { 4, 0 }
 		dispose()
 	end)
 	it("budgets a full replacement instead of mounting it in one spike", function()
@@ -51,7 +51,7 @@ describe("MountBudget", function()
 				return world.create "Item" {}
 			end)
 		end):toThrow "mount failed"
-		expect({ world.host.liveNodes(), world.host.counts().frameListeners }):toEqual { 1, 0 }
+		expect({ world.host.liveNodes(), Support.listeners(world) }):toEqual { 1, 0 }
 	end)
 end)
 

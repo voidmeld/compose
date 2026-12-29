@@ -1,6 +1,6 @@
 # Engine verification
 
-[`checks.luau`](checks.luau) lists runtime checks and adds the [scene checks](checks-scenes.luau) in order.
+[`checks.luau`](checks.luau) lists runtime checks and joins the property, runtime, [scene](checks-scenes.luau) and [design](checks-design.luau) checks in order.
 [`entry.luau`](entry.luau) converts each check into a Verify case.
 Cases test native property rejection, failed construction, class defaults, layout, animation, scene updates and disposal.
 

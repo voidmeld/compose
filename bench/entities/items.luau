@@ -1,7 +1,8 @@
 --!strict
 
-local Trace = require "./trace"
 local Compose = require "../../src/core"
+local Helpers = require "../helpers"
+local Trace = require "./trace"
 
 export type Item = {
 	id: number,
@@ -16,84 +17,65 @@ export type Item = {
 	group: Compose.Value<number>,
 }
 
-local function sparse(entities: { Trace.Entity }, cell: typeof(Compose.cell)): { Item }
-	local createItems: (number, Item?) -> { Item } = table.create
-	local items: { Item } = createItems(#entities)
-	for index, entity in entities do
-		items[index] = {
-			id = entity.id,
-			name = entity.name,
-			level = cell(entity.level),
-			maximum = entity.maximum,
-			state = cell(entity.state),
-			status = cell(entity.status),
-			distance = cell(entity.distance),
-			visible = cell(entity.visible),
-			category = cell(entity.category),
-			group = cell(entity.group),
-		}
+local function sparseItem(entity: Trace.Entity): Item
+	return {
+		id = entity.id,
+		name = entity.name,
+		level = Compose.cell(entity.level),
+		maximum = entity.maximum,
+		state = Compose.cell(entity.state),
+		status = Compose.cell(entity.status),
+		distance = Compose.cell(entity.distance),
+		visible = Compose.cell(entity.visible),
+		category = Compose.cell(entity.category),
+		group = Compose.cell(entity.group),
+	}
+end
+
+local function sparse(count: number): { Item }
+	local items = table.create<<Item>>(count)
+	for index, entity in Trace.entities(count) do
+		items[index] = sparseItem(entity)
 	end
 	return items
 end
 
-local function copy(entities: { Trace.Entity }): { Trace.Entity }
-	local createOut: (number, Trace.Entity?) -> { Trace.Entity } = table.create
-	local out: { Trace.Entity } = createOut(#entities)
-	for index, entity in entities do
-		out[index] = {
-			id = entity.id,
-			name = entity.name,
-			category = entity.category,
-			group = entity.group,
-			level = entity.level,
-			maximum = entity.maximum,
-			state = entity.state,
-			status = entity.status,
-			distance = entity.distance,
-			visible = entity.visible,
-		}
+local function copy(count: number): { Trace.Entity }
+	local items = table.create<<Trace.Entity>>(count)
+	for index, entity in Trace.entities(count) do
+		items[index] = table.clone(entity)
 	end
-	return out
+	return items
 end
 
-local function applyChanges(entities: { Trace.Entity }, tick: Trace.Tick)
-	for _, change in tick.changes do
-		local entity = entities[change.index]
-		if entity ~= nil then
-			entity.level = change.level
-			entity.state = change.state
-			entity.status = change.status
-		end
-	end
-	for _, change in tick.visibility do
-		local entity = entities[change.index]
-		if entity ~= nil then
-			entity.visible = change.visible
-			entity.distance = change.distance
-		end
-	end
+local function recruit(id: number, category: number, group: number): Trace.Entity
+	return {
+		id = id,
+		name = ("Recruit %d"):format(id),
+		category = category,
+		group = group,
+		level = 1000,
+		maximum = 1000,
+		state = 1,
+		status = 0,
+		distance = 100,
+		visible = true,
+	}
 end
 
 local function applySparse(items: { Item }, tick: Trace.Tick): number
-	local written = 0
 	for _, change in tick.changes do
 		local item = items[change.index]
-		if item ~= nil then
-			item.level:set(change.level)
-			item.state:set(change.state)
-			item.status:set(change.status)
-			written += 3
-		end
+		item.level:set(change.level)
+		item.state:set(change.state)
+		item.status:set(change.status)
 	end
 	for _, change in tick.visibility do
 		local item = items[change.index]
-		if item ~= nil then
-			item.visible:set(change.visible)
-			item.distance:set(change.distance)
-			written += 2
-		end
+		item.visible:set(change.visible)
+		item.distance:set(change.distance)
 	end
-	return written
+	return #tick.changes * 3 + #tick.visibility * 2
 end
 
 local function labelText(name: string, level: number, maximum: number, status: number, tier: number): string
@@ -114,11 +96,31 @@ local function summaryText(name: string, level: number, maximum: number, state: 
 	return ("%s %d/%d"):format(name, level, maximum)
 end
 
+local function label(runtime: Compose.Runtime, value: Helpers.Readable<Item>): Compose.Directive
+	return Compose.show(function(use)
+		return use(use(value).visible)
+	end, function()
+		return runtime.constructors.BillboardGui {
+			Name = ("Label%d"):format(value:peek().id),
+			Text = function(use: Helpers.Use): string
+				local item = use(value)
+				local tier = Trace.tierOf(use(item.distance))
+				return labelText(item.name, use(item.level), item.maximum, use(item.status), tier)
+			end,
+			Tier = function(use: Helpers.Use): number
+				return Trace.tierOf(use(use(value).distance))
+			end,
+		}
+	end)
+end
+
 return {
+	sparseItem = sparseItem,
 	sparse = sparse,
 	copy = copy,
-	applyChanges = applyChanges,
+	recruit = recruit,
 	applySparse = applySparse,
 	labelText = labelText,
 	summaryText = summaryText,
+	label = label,
 }

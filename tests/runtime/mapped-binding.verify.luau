@@ -4,17 +4,7 @@ local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
-local publish = Spec.publish
-
-local function created(world: Support.World, owner: Compose.Owner, props: Compose.Props, replacement: Compose.Props?)
-	return Compose.withOwner(owner, function()
-		local node = world.create "Frame"(props)
-		if replacement ~= nil then
-			world.runtime.decorate(node, replacement)
-		end
-		return node
-	end)
-end
+local created, decorate, publish = Spec.created, Spec.decorate, Spec.publish
 
 describe("mapped bindings", function()
 	it("retains mapped attribute failure recovery, replacement and borrowed cleanup", function(own)
@@ -38,15 +28,11 @@ describe("mapped bindings", function()
 			})
 		end)
 		expectValue(2)
-		expect(function()
-			publish(world, source, 2)
-		end):toThrow "mapped attribute rejected"
+		Support.invalidCall("mapped attribute rejected", publish, world, source, 2)
 		expectValue(2)
 		publish(world, source, 3)
 		expectValue(6)
-		Compose.withOwner(owner, function()
-			world.runtime.decorate(borrowed, { Attributes = { Value = Compose.map(replacement, tostring) } })
-		end)
+		decorate(world, owner, borrowed, { Attributes = { Value = Compose.map(replacement, tostring) } })
 		source:set(4)
 		publish(world, replacement, 11)
 		expectValue "11"

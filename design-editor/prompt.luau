@@ -4,9 +4,11 @@ local Compose = require "../src/core"
 local Design = require "../src/design"
 local Devices = require "./devices"
 local Canvas = require "./canvas"
-local Drafts = require "./drafts"
 local UI = require "./ui"
 
+export type Variant = { title: string, source: string }
+export type Draft = { message: string, variants: { Variant }, pick: (number) -> string, discard: (() -> ())? }
+export type Render = (string, Devices.Profile, Compose.Node) -> () -> ()
 export type Segment = { id: string, name: string, kind: string }
 export type Request = {
 	designPath: string,
@@ -18,7 +20,7 @@ export type Request = {
 	request: string,
 	count: number,
 }
-export type Result = string | Drafts.Draft
+export type Result = string | Draft
 export type Options = { designPath: string, submit: (Request) -> Result, theme: ((Request) -> string)? }
 
 local function snapshot(session: Design.Session, device: Devices.Profile, path: string, text: string): Request
@@ -43,29 +45,22 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	assert(visit(document.root), "Select a Design node first")
 	local props = assert(target).props
 	local tokens: { string } = {}
-	local function token(name: string)
-		if not table.find(tokens, name) then
+	local function token(name: Design.Literal?)
+		if type(name) == "string" and not table.find(tokens, name) then
 			tokens[#tokens + 1] = name
 		end
 	end
-	local function literal(value: Design.Literal)
-		if type(value) ~= "table" then
-			return
-		end
-		if type(value.token) == "string" then
+	local function literal(value: Design.Literal?)
+		if type(value) == "table" then
 			token(value.token)
-		end
-		for _, child in value do
-			literal(child)
+			for _, child in value do
+				literal(child)
+			end
 		end
 	end
 	for _, value in props do
-		if value.token then
-			token(value.token)
-		end
-		if value.literal ~= nil then
-			literal(value.literal)
-		end
+		token(value.token)
+		literal(value.literal)
 	end
 	table.sort(tokens)
 	local counted = string.gsub(string.gsub(string.lower(text), "%f[%a]two%f[%A]", "2"), "%f[%a]three%f[%A]", "3")
@@ -81,31 +76,145 @@ local function snapshot(session: Design.Session, device: Devices.Profile, path: 
 	}
 end
 
+export type Prompt = {
+	submit: (text: string, requestedCount: number?, theme: boolean?) -> (),
+	choose: (index: number) -> (),
+	discard: () -> (),
+	read: () -> { busy: boolean, drafts: boolean, status: string },
+	dispose: () -> (),
+}
+
+local function compare(
+	ui: UI.UI,
+	parent: Compose.Node,
+	device: Devices.Profile,
+	draft: Draft,
+	render: Render,
+	close: () -> ()
+)
+	assert(#draft.variants == 2 or #draft.variants == 3, "Compare two or three Design drafts")
+	local Chrome = require "./chrome"(ui)
+	local set, udim2 = Chrome.set, ui.values.udim2
+	local root = Chrome.frame("DesignDrafts", Chrome.color.canvas)
+	Chrome.place(root, parent, udim2(1, 0, 1, -140))
+	local status = set(Chrome.label("Drafts · Choose one to save", Chrome.color.secondary, Chrome.size.small), {
+		Name = "DraftStatus",
+		Size = udim2(1, -152, 0, 32),
+		Parent = root,
+	})
+	local discard = Chrome.button("DiscardDrafts", "Discard drafts")
+	Chrome.place(discard, root, udim2(0, 140, 0, 32), udim2(1, -140, 0, 0))
+	local body = Chrome.frame "DraftComparison"
+	Chrome.place(body, root, udim2(1, 0, 1, -40), udim2(0, 0, 0, 40))
+	Chrome.list(body, ui.values.enum("FillDirection", "Horizontal"), 12)
+	local releases: { () -> () } = {}
+	local connections = Chrome.connections()
+	local disposed, busy = false, false
+	local function choose(index: number)
+		assert(not disposed and not busy, "Drafts are unavailable")
+		assert(draft.variants[index], "Unknown draft index")
+		busy = true
+		ui.set(status, "Text", "Saving selected variant...")
+		ui.runtime.scheduler(ui.owner).after(0, function()
+			if disposed then
+				return
+			end
+			local chosen = pcall(draft.pick, index)
+			if disposed then
+				return
+			end
+			busy = false
+			if chosen then
+				close()
+			else
+				ui.set(status, "Text", "Variant request failed; check source sync")
+			end
+		end)
+	end
+	connections.on(discard, "Activated", function()
+		if not busy then
+			close()
+		end
+	end)
+	local function dispose()
+		if disposed then
+			return
+		end
+		disposed = true
+		local onDiscard = draft.discard
+		if onDiscard then
+			ui.runtime.scheduler(ui.owner).after(0, function()
+				pcall(onDiscard)
+			end)
+		end
+		connections.clear()
+		for _, release in releases do
+			release()
+		end
+		ui.destroy(root)
+	end
+	local ok, failure = pcall(function()
+		local count = #draft.variants
+		for index, variant in draft.variants do
+			local card = set(Chrome.frame("Draft" .. index, Chrome.color.panel), {
+				LayoutOrder = index,
+				Size = udim2(1 / count, -12 * (count - 1) / count, 1, 0),
+				Parent = body,
+			})
+			Chrome.place(
+				Chrome.label(variant.title, Chrome.color.text, Chrome.size.text, Chrome.font.bold),
+				card,
+				udim2(1, 0, 0, 28)
+			)
+			local preview = Chrome.frame "DraftPreview"
+			Chrome.place(preview, card, udim2(1, 0, 1, -76), udim2(0, 0, 0, 32))
+			releases[#releases + 1] = render(variant.source, device, preview)
+			local pick = set(Chrome.button("ChooseVariant", "Choose this variant", Chrome.color.white), {
+				BackgroundTransparency = 0,
+				BackgroundColor3 = Chrome.color.accent,
+				Size = udim2(1, -16, 0, 32),
+				Position = udim2(0, 8, 1, -36),
+				Parent = card,
+			})
+			connections.on(pick, "Activated", function()
+				if not busy then
+					choose(index)
+				end
+			end)
+		end
+	end)
+	if not ok then
+		dispose()
+		error(failure, 0)
+	end
+	return { dispose = dispose, choose = choose }
+end
+
 local function create(
 	ui: UI.UI,
 	session: Design.Session,
 	canvas: Canvas.Canvas,
 	parent: Compose.Node,
 	options: Options,
-	render: Drafts.Render
-)
-	local Theme = require "./theme"(ui)
-	local set = Theme.set
+	render: Render
+): Prompt
+	local Chrome = require "./chrome"(ui)
+	local set = Chrome.set
 	local udim2, vec2, enum = ui.values.udim2, ui.values.vector2, ui.values.enum
-	local panel = set(Theme.frame("DesignPrompt", Theme.color.panel), {
+	local panel = set(Chrome.frame("DesignPrompt", Chrome.color.panel), {
 		AnchorPoint = vec2(0, 1),
 		Size = udim2(1, 0, 0, 140),
 		Position = udim2(0, 0, 1, 0),
 		Parent = parent,
 	})
 	ui.set(canvas.root, "Size", udim2(1, 0, 1, -140))
-	local caption = set(Theme.label("", Theme.color.secondary, Theme.size.small), {
+	local caption = set(Chrome.label("", Chrome.color.secondary, Chrome.size.small), {
 		Name = "PromptTarget",
 		Size = udim2(1, -24, 0, 24),
 		Position = udim2(0, 12, 0, 4),
 		Parent = panel,
 	})
-	local field = set(Theme.field "", {
+	local field = set(Chrome.field "", {
 		Name = "PromptRequest",
 		PlaceholderText = "Describe a change to the selected node",
 		MultiLine = true,
@@ -115,15 +224,15 @@ local function create(
 		Position = udim2(0, 12, 0, 32),
 		Parent = panel,
 	})
-	local send = set(Theme.button("SendPrompt", "Apply prompt", Theme.color.white), {
+	local send = set(Chrome.button("SendPrompt", "Apply prompt", Chrome.color.white), {
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Theme.color.accent,
+		BackgroundColor3 = Chrome.color.accent,
 		Size = udim2(0, 140, 0, 32),
 		Position = udim2(1, -152, 0, 100),
 		Parent = panel,
 	})
-	Theme.corner(send, 6)
-	local status = set(Theme.label("", Theme.color.secondary, Theme.size.small), {
+	Chrome.corner(send, 6)
+	local status = set(Chrome.label("", Chrome.color.secondary, Chrome.size.small), {
 		Name = "PromptStatus",
 		Size = udim2(1, if options.theme then -384 else -280, 0, 32),
 		Position = udim2(0, 12, 0, 100),
@@ -138,23 +247,22 @@ local function create(
 		end
 		ui.set(canvas.root, "Visible", true)
 	end
-	local variants = set(Theme.button("PromptVariants", "1 variant"), {
+	local variants = set(Chrome.button("PromptVariants", "1 variant"), {
 		Position = udim2(1, if options.theme then -360 else -256, 0, 100),
 		Size = udim2(0, 96, 0, 32),
 		Parent = panel,
 	})
-	local connections: { UI.Connection } = {
-		ui.connect(variants, "Activated", function()
-			if not busy then
-				count = count % 3 + 1
-				ui.set(variants, "Text", if count == 1 then "1 variant" else `{count} variants`)
-			end
-		end),
-	}
+	local connections = Chrome.connections()
+	connections.on(variants, "Activated", function()
+		if not busy then
+			count = count % 3 + 1
+			ui.set(variants, "Text", if count == 1 then "1 variant" else `{count} variants`)
+		end
+	end)
 	if options.theme then
-		local scope = Theme.button("PromptScope", "Design")
-		Theme.place(scope, panel, udim2(0, 96, 0, 32), udim2(1, -256, 0, 100))
-		connections[#connections + 1] = ui.connect(scope, "Activated", function()
+		local scope = Chrome.button("PromptScope", "Design")
+		Chrome.place(scope, panel, udim2(0, 96, 0, 32), udim2(1, -256, 0, 100))
+		connections.on(scope, "Activated", function()
 			if not busy then
 				theming = not theming
 				ui.set(scope, "Text", if theming then "Theme" else "Design")
@@ -167,10 +275,7 @@ local function create(
 	local function submit(text: string, requestedCount: number?, theme: boolean?)
 		assert(not disposed and not busy, "Prompt is busy or closed")
 		assert(string.find(text, "%S") and #text <= 8000, "Enter a request of up to 8000 characters")
-		assert(
-			requestedCount == nil or requestedCount == 1 or requestedCount == 2 or requestedCount == 3,
-			"Choose one, two or three variants"
-		)
+		assert(requestedCount == nil or table.find({ 1, 2, 3 }, requestedCount), "Choose one, two or three variants")
 		local request = snapshot(session, canvas.current().device, options.designPath, text)
 		local themeRequest = if theme == nil then theming else theme
 		local sendRequest: (Request) -> Result = if themeRequest
@@ -196,7 +301,7 @@ local function create(
 			busy = false
 			ui.set(send, "Text", if theming then "Apply theme" else "Apply prompt")
 			if submitted and type(message) == "table" then
-				local ok, result = pcall(Drafts, ui, parent, request.frame, message, render, clear)
+				local ok, result = pcall(compare, ui, parent, request.frame, message, render, clear)
 				if ok then
 					draft = result
 					ui.set(canvas.root, "Visible", false)
@@ -207,7 +312,7 @@ local function create(
 			end
 		end)
 	end
-	connections[#connections + 1] = ui.connect(send, "Activated", function()
+	connections.on(send, "Activated", function()
 		if busy then
 			return
 		end
@@ -216,17 +321,13 @@ local function create(
 			ui.set(status, "Text", tostring(failure))
 		end
 	end)
-	local owner = Compose.createRootOwner(function()
+	local release = Chrome.watching(function()
 		Compose.watch(function(use: Compose.Use)
 			local node = Design.document.find(use(session.document).root, use(session.selected))
-			ui.set(
-				caption,
-				"Text",
-				if node then `Selected: {node.name} · {node.kind}` else "Select a node on the canvas"
-			)
+			local target = if node then `Selected: {node.name} · {node.kind}` else "Select a node on the canvas"
+			ui.set(caption, "Text", target)
 		end)
-	end, ui.runtime.reactor)
-	local release = Compose.owner.own(ui.owner, owner.dispose)
+	end)
 	return {
 		submit = submit,
 		choose = function(index: number)
@@ -239,9 +340,7 @@ local function create(
 		dispose = function()
 			disposed = true
 			clear()
-			for _, connection in connections do
-				connection:Disconnect()
-			end
+			connections.clear()
 			release()
 			ui.destroy(panel)
 		end,

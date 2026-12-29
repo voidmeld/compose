@@ -14,6 +14,8 @@ export type Field = {
 }
 export type Store = { fields: { Field }, write: (string, Value) -> boolean }
 
+local INVALID = "Enter #RRGGBB or a value within the token's range"
+
 local function isValid(field: Field, value: Value?): boolean
 	return if field.kind == "color"
 		then type(value) == "string" and string.match(value, "^#%x%x%x%x%x%x$") ~= nil
@@ -24,38 +26,35 @@ local function isValid(field: Field, value: Value?): boolean
 end
 
 local function create(ui: UI.UI, parent: Compose.Node, store: Store)
-	local Theme = require "./theme"(ui)
-	local set, udim2 = Theme.set, ui.values.udim2
-	local root = set(Theme.scroller "DesignTheme", { Size = udim2(1, 0, 1, 0), Visible = false, Parent = parent })
-	Theme.pad(root, 12, 12, 4, 12)
-	Theme.list(root, ui.values.enum("FillDirection", "Vertical"), 8)
-	local status = set(Theme.label("Shared tokens", Theme.color.secondary, Theme.size.small), {
+	local Chrome = require "./chrome"(ui)
+	local set, udim2 = Chrome.set, ui.values.udim2
+	local root = set(Chrome.scroller "DesignTheme", { Size = udim2(1, 0, 1, 0), Visible = false, Parent = parent })
+	Chrome.pad(root, 12, 12, 4, 12)
+	Chrome.list(root, ui.values.enum("FillDirection", "Vertical"), 8)
+	local status = set(Chrome.label("Shared tokens", Chrome.color.secondary, Chrome.size.small), {
 		Name = "ThemeStatus",
 		Size = udim2(1, 0, 0, 24),
 		LayoutOrder = 0,
 		Parent = root,
 	})
-	local connections: { UI.Connection } = {}
+	local connections = Chrome.connections()
 	local disposed = false
 	local function write(id: string, value: Value)
 		assert(not disposed, "Theme is closed")
 		local selected: Field? = nil
 		for _, field in store.fields do
-			if field.id == id then
-				selected = field
-				break
-			end
+			selected = selected or (if field.id == id then field else nil)
 		end
 		local field = assert(selected, "Unknown theme token: " .. id)
-		assert(isValid(field, value), "Enter #RRGGBB or a value within the token's range")
+		assert(isValid(field, value), INVALID)
 		assert(store.write(id, value), "Token change failed; source preserved")
 		ui.set(status, "Text", "Shared tokens saved")
 	end
-	local owner = Compose.createRootOwner(function()
+	local release = Chrome.watching(function()
 		for index, field in store.fields do
-			local row = set(Theme.frame(field.id), { Size = udim2(1, 0, 0, 60), LayoutOrder = index, Parent = root })
-			Theme.place(Theme.label(field.label, Theme.color.secondary, Theme.size.small), row, udim2(1, 0, 0, 24))
-			local input = set(Theme.field "", {
+			local row = set(Chrome.frame(field.id), { Size = udim2(1, 0, 0, 60), LayoutOrder = index, Parent = root })
+			Chrome.place(Chrome.label(field.label, Chrome.color.secondary, Chrome.size.small), row, udim2(1, 0, 0, 24))
+			local input = set(Chrome.field "", {
 				Name = "TokenValue",
 				Size = udim2(1, 0, 0, 32),
 				Position = udim2(0, 0, 0, 26),
@@ -64,11 +63,11 @@ local function create(ui: UI.UI, parent: Compose.Node, store: Store)
 			Compose.watch(function(use: Compose.Use)
 				ui.set(input, "Text", tostring(field.read(use)))
 			end)
-			connections[#connections + 1] = ui.connect(input, "FocusLost", function()
+			connections.on(input, "FocusLost", function()
 				local text = ui.text(input, "Text")
 				local value: Value? = if field.kind == "color" then string.upper(text) else tonumber(text)
 				if not isValid(field, value) or value == nil then
-					ui.set(status, "Text", "Enter #RRGGBB or a value within the token's range")
+					ui.set(status, "Text", INVALID)
 					return
 				end
 				local chosen = value
@@ -83,17 +82,14 @@ local function create(ui: UI.UI, parent: Compose.Node, store: Store)
 				end)
 			end)
 		end
-	end, ui.runtime.reactor)
-	local release = Compose.owner.own(ui.owner, owner.dispose)
+	end)
 	return {
 		root = root,
 		write = write,
 		dispose = function()
 			disposed = true
 			release()
-			for _, connection in connections do
-				connection:Disconnect()
-			end
+			connections.clear()
 			ui.destroy(root)
 		end,
 	}

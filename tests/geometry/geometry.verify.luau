@@ -69,9 +69,7 @@ describe("geometry fit", function()
 	end)
 	it("refuses degenerate rects, sizes, limits and anchors", function()
 		local unit = size(1, 1)
-		expect(function()
-			geometry.fit({ left = 0, top = 0, right = -1, bottom = 5 }, unit)
-		end):toThrow "geometry/invalid-rect"
+		Support.invalidCall("geometry/invalid-rect", geometry.fit, { left = 0, top = 0, right = -1, bottom = 5 }, unit)
 		refuses("geometry/invalid-number", geometry.fit, { left = 0, top = 0, right = NAN, bottom = 5 }, unit)
 		refuses("geometry/invalid-number", geometry.fit, { left = 0, top = 0, right = 5 }, unit)
 		refuses("geometry/invalid-rect", geometry.fit, nil, unit)
@@ -124,15 +122,14 @@ describe("geometry overlap and clear placement", function()
 	it("refuses malformed candidates, bounds and reserved regions", function()
 		local one = rect(0, 0, 1, 1)
 		refuses("geometry/invalid-candidates", geometry.firstClear, nil)
-		expect(function()
-			geometry.firstClear { { left = 0, top = 0, right = 1 } }
-		end):toThrow "geometry/invalid-number"
-		expect(function()
-			geometry.firstClear({ one }, { reserved = { { left = 0, top = 0, right = -3, bottom = 1 } } })
-		end):toThrow "geometry/invalid-rect"
-		expect(function()
-			geometry.firstClear({ one }, { within = 5 })
-		end):toThrow "geometry/invalid-rect"
+		Support.invalidCall("geometry/invalid-number", geometry.firstClear, { { left = 0, top = 0, right = 1 } })
+		Support.invalidCall(
+			"geometry/invalid-rect",
+			geometry.firstClear,
+			{ one },
+			{ reserved = { { left = 0, top = 0, right = -3, bottom = 1 } } }
+		)
+		Support.invalidCall("geometry/invalid-rect", geometry.firstClear, { one }, { within = 5 })
 		refuses("geometry/invalid-rect", geometry.overlaps, one, nil)
 	end)
 end)

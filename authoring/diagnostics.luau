@@ -12,25 +12,20 @@ export type Fields = {
 	read detail: string?,
 }
 
+local FIELD_ORDER = { "set", "entryId", "key", "index", "expected", "actual", "contract", "fix", "detail" }
+
 export type RojoValue = string | number | boolean | { number } | { [string]: RojoValue }
 
 local function format(code: string, summary: string, fields: Fields?): string
 	local lines = { ("Authoring[%s]: %s"):format(code, summary) }
-	if fields ~= nil then
-		local function line(name: string, value: (string | number)?)
-			if value ~= nil then
-				table.insert(lines, ("  %s: %s"):format(name, tostring(value)))
-			end
+	local supplied: { [string]: unknown } = {}
+	for name, value in fields or {} do
+		supplied[name] = value
+	end
+	for _, name in FIELD_ORDER do
+		if supplied[name] ~= nil then
+			table.insert(lines, ("  %s: %s"):format(name, tostring(supplied[name])))
 		end
-		line("set", fields.set)
-		line("entryId", fields.entryId)
-		line("key", fields.key)
-		line("index", fields.index)
-		line("expected", fields.expected)
-		line("actual", fields.actual)
-		line("contract", fields.contract)
-		line("fix", fields.fix)
-		line("detail", fields.detail)
 	end
 	return table.concat(lines, "\n")
 end
@@ -110,6 +105,14 @@ local function indexById<T>(
 	return ids, byId
 end
 
+local function isList(value: { [unknown]: unknown }): boolean
+	local count = 0
+	for _ in value do
+		count += 1
+	end
+	return count == #value
+end
+
 local function isFiniteNumberArray(value: unknown): boolean
 	if type(value) ~= "table" then
 		return false
@@ -174,6 +177,7 @@ return {
 	fields = fields,
 	indexById = indexById,
 	isFinite = isFinite,
+	isList = isList,
 	isScalar = isScalar,
 	renderScalar = renderScalar,
 	isRojoValue = isRojoValue,

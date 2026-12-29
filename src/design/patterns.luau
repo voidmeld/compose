@@ -13,6 +13,8 @@ export type Row = {
 type Vector = { x: number, y: number, z: number }
 type Record = { [string | number]: unknown }
 local ZERO: Vector = { x = 0, y = 0, z = 0 }
+local VARIANT_KEYS: { [string | number]: true } =
+	{ position = true, rotation = true, size = true, color = true, name = true, visible = true }
 
 local fields: { { id: string, type: "string" | "vector3" | "color" | "boolean", luauType: string? } } = {
 	{ id = "id", type = "string" },
@@ -127,22 +129,11 @@ local function rows(props: { [string | number]: unknown }): { Row }
 		local variantIndex = if bySum then column + row else index
 		local variant: Record = if #variants > 0 then variants[variantIndex % #variants + 1] else {}
 		for key in variant do
-			assert(
-				key == "position"
-					or key == "rotation"
-					or key == "size"
-					or key == "color"
-					or key == "name"
-					or key == "visible",
-				"A pattern variant has position, rotation, size, color, name or visibility"
-			)
+			assert(VARIANT_KEYS[key], "A pattern variant has position, rotation, size, color, name or visibility")
 		end
 		local offset = triple(variant.position, ZERO)
 		local turn = triple(variant.rotation, ZERO)
-		local x: number = offset.x
-		local y: number = offset.y
-		local z: number = offset.z
-		local yaw: number = 0
+		local x, y, z, yaw = offset.x, offset.y, offset.z, 0
 		if mode == "radial" then
 			local angle = if phase ~= nil then phase + index * (math.pi * 2 / count) else index / count * math.pi * 2
 			x = math.sin(angle) * radius + x

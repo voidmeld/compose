@@ -161,13 +161,11 @@ describe("TileCollection", function()
 		finish(tiles.dispose)
 	end)
 	it("unwinds a failed tile build and releases owned resources exactly once", function()
-		local released = 0
+		local released, release = Support.tally()
 		expect(function()
 			List.frame(world, function()
 				return directive(SQUARE, ground, function(_value, placement)
-					Compose.cleanup(function()
-						released += 1
-					end)
+					Compose.cleanup(release)
 					local node = world.create "Tile" {}
 					if placement.column == 1 then
 						error("tile build failed", 0)
@@ -176,7 +174,7 @@ describe("TileCollection", function()
 				end)
 			end)
 		end):toThrow "tile build failed"
-		expect({ released, world.host.liveNodes() }):toEqual { 2, 1 }
+		expect({ released.count, world.host.liveNodes() }):toEqual { 2, 1 }
 	end)
 	it("keeps survivors after a failed admission and retries without rebuilding them", function()
 		local tiles = mount(view(0, 0, 10, 20), ground)

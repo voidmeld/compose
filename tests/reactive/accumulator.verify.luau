@@ -39,9 +39,7 @@ end
 
 describe("accumulators", function()
 	it("refuses to run with no owner", function()
-		expect(function()
-			Compose.accumulator { from = cell(0), reduce = keepPrevious, initial = 0 }
-		end):toThrow "owner"
+		Support.invalidCall("owner", Compose.accumulator, { from = cell(0), reduce = keepPrevious, initial = 0 })
 	end)
 	local function refuses(name: string, message: string, options: { [string]: unknown })
 		domainIt(name, function(_, owner)

@@ -3,7 +3,6 @@
 local Engine = require "./engine"
 
 export type Class = Engine.PreferredInputClass
-
 export type Spec = Engine.PreferredInputSpec
 
 local touch: Spec = { class = "Touch", token = "touch" }

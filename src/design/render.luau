@@ -1,10 +1,10 @@
 --!strict
 
 local Core = require "../core"
+local Document = require "./document"
+local Resolve = require "./render-resolve"
 local Tree = require "./tree"
 local Types = require "./types"
-local Document = require "./document"
-local Datatype = require "./datatype"
 
 local importsModule: typeof(require "./imports")? = nil
 
@@ -15,12 +15,6 @@ type Row = Types.Row
 type Resolved = Types.Resolved
 
 export type Context = Types.RenderContext
-
-local function itemField(current: ReadOnlyValue<Row>, field: string): ReadOnlyValue<Literal?>
-	return Core.formula(function(use: Use): Literal?
-		return use(current)[field]
-	end)
-end
 
 local function rowsOf(value: Literal?): { Row }
 	local rows: { Row } = {}
@@ -34,14 +28,24 @@ local function rowsOf(value: Literal?): { Row }
 	return rows
 end
 
-local function readCell<T>(cell: ReadOnlyValue<T>, use: Use?): T
-	return if use then use(cell) else cell:peek()
-end
-
 local render: (Types.Document, Types.Library, Context?) -> unknown
 render = function(value: Types.Document, library: Types.Library, context: Context?): unknown
-	local supplied: { [string]: Literal } = if context and context.inputs then context.inputs else {}
-	local bindings: { [string]: Resolved } = if context and context.bindings then context.bindings else {}
+	local options: Context = context or {}
+	local supplied: { [string]: Literal } = options.inputs or {}
+	local scope: Resolve.Scope = {
+		bindings = options.bindings or {},
+		inputs = {},
+		outputs = options.outputs or {},
+		slots = options.slots or {},
+		states = {},
+		players = {},
+		references = {},
+		names = {},
+		token = options.token,
+		resolveToken = options.resolveToken,
+	}
+	local bindings, inputs, states = scope.bindings, scope.inputs, scope.states
+	local players, references = scope.players, scope.references
 	local variant = value.rootVariant
 	if variant then
 		local declared = assert(Document.input(value, variant.input))
@@ -70,70 +74,43 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 				variant.kind, variant.props, variant.children or value.root.children
 		end
 	end
-	local live = context ~= nil and context.bindings ~= nil
-	local outputs: { [string]: (args: { Literal }) -> () } = if context and context.outputs then context.outputs else {}
-	local slots: { [string]: () -> unknown } = if context and context.slots then context.slots else {}
-	local token = if context then context.token else nil
-	local resolveToken = if context then context.resolveToken else nil
-	local decorate = if context then context.decorate else nil
-	local inputs: { [string]: Literal } = {}
+	local live = options.bindings ~= nil
 	for _, input in value.contract.inputs do
 		local override = supplied[input.id]
-		local preview = input.preview
-		if override ~= nil then
-			inputs[input.id] = override
-		elseif preview ~= nil then
-			inputs[input.id] = preview
-		end
+		inputs[input.id] = if override ~= nil then override else input.preview
 	end
-	local states: { [string]: Core.Value<Literal?> } = {}
-	local declared = value.state
-	if declared then
-		for _, entry in declared do
-			states[entry.id] = Core.cell<<Literal?>>(entry.initial)
-		end
+	for _, entry in value.state or {} do
+		states[entry.id] = Core.cell<<Literal?>>(entry.initial)
 	end
-	local players: { [string]: Types.Player } = {}
 	local sequences, sequencing = value.sequences, library.sequence
 	local playing = if sequencing then sequencing.build else nil
 	if sequences ~= nil and playing ~= nil then
 		local called: { [string]: () -> () } = {}
 		for _, output in value.contract.outputs do
 			called[output.id] = function()
-				local handler = outputs[output.id]
-				if handler then
-					handler {}
-				end
+				Resolve.call(scope, output.id, {})
 			end
 		end
 		for _, sequence in sequences do
 			players[sequence.id] = playing(sequence, states, called)
 		end
 	end
-	local shared = if context then context.players else nil
-	if shared then
-		shared(players)
-	end
-	local function inputValue(id: string, use: Use?): Literal?
-		local binding = bindings[id]
-		if binding ~= nil then
-			return if binding.readable ~= nil then readCell(binding.readable, use) else binding.literal
-		end
-		return inputs[id]
+	if options.players then
+		options.players(players)
 	end
 	local function conditionValue(id: string, item: ReadOnlyValue<Row>?, use: Use?): Literal?
-		local row = if item then readCell(item, use) else nil
+		local row = if item then Resolve.readCell(item, use) else nil
 		if Document.input(value, id) == nil and row ~= nil and row[id] ~= nil then
 			return row[id]
 		end
 		local held = states[id]
-		return if held ~= nil then readCell(held, use) else inputValue(id, use)
+		return if held ~= nil then Resolve.readCell(held, use) else Resolve.inputValue(scope, id, use)
 	end
 	local function truthy(node: Types.Node, id: string, item: ReadOnlyValue<Row>?, use: Use?): boolean
 		local current = conditionValue(id, item, use)
-		local options = node.whenIs
-		if options ~= nil then
-			return type(current) == "string" and table.find(options, current) ~= nil
+		local chosen = node.whenIs
+		if chosen ~= nil then
+			return type(current) == "string" and table.find(chosen, current) ~= nil
 		end
 		return current == true
 	end
@@ -141,325 +118,36 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		local binding = bindings[from]
 		local rows = if binding then binding.rows else nil
 		if rows ~= nil then
-			return readCell(rows, use)
+			return Resolve.readCell(rows, use)
 		end
 		if Document.input(value, from) == nil and item ~= nil then
 			local selected = string.match(from, "^[%w]+%.([%w_]+)$") or from
-			return rowsOf(readCell(item, use)[selected])
+			return rowsOf(Resolve.readCell(item, use)[selected])
 		end
-		return rowsOf(inputValue(from, use))
+		return rowsOf(Resolve.inputValue(scope, from, use))
 	end
-	local references: { [string]: Core.Value<unknown> } = {}
-	local names: { [string]: string } = {}
 	local function ensureRef(id: string)
 		if references[id] == nil then
 			references[id] = Core.cell<<unknown>>(nil)
 		end
 	end
-	Tree.references(value.root, ensureRef, names)
-	local function carriesOutput(current: Literal): boolean
-		if type(current) ~= "table" then
-			return false
-		end
-		if current["$output"] ~= nil or current["$template"] ~= nil or current["$input"] ~= nil then
-			return true
-		end
-		for _, item in current do
-			if carriesOutput(item) then
-				return true
-			end
-		end
-		return false
-	end
+	Tree.references(value.root, ensureRef, scope.names)
 	local build: (node: Types.Node, item: ReadOnlyValue<Row>?) -> unknown
+	local resolve = Resolve.create(scope, function(node: Types.Node, item: ReadOnlyValue<Row>?): unknown
+		return build(node, item)
+	end)
 	local function structuralBuild(node: Types.Node, item: ReadOnlyValue<Row>?): Core.Node
 		local built = build(node, item)
 		assert(type(built) == "table" or type(built) == "userdata", `Design kind {node.kind} did not build a node`)
 		return built
 	end
-	local function withCallbacks(current: Literal, row: ReadOnlyValue<Row>?, owner: Types.Node): unknown
-		if type(current) ~= "table" then
-			return current
-		end
-		local input = current["$input"]
-		if type(input) == "string" then
-			local binding = bindings[input]
-			if binding then
-				if binding.value ~= nil then
-					return binding.value
-				elseif binding.readable ~= nil then
-					return binding.readable
-				end
-			end
-			return inputValue(input, nil)
-		end
-		local template = current["$template"]
-		if type(template) == "string" then
-			local found = Document.find(owner, template)
-			local cell = assert(found, `{owner.name} renders unknown cell {template}`)
-			local repeated = owner.bind ~= nil
-			return function(each: ReadOnlyValue<Row>?): unknown
-				return build(cell, if repeated then each else row)
-			end
-		end
-		local output = current["$output"]
-		if type(output) == "string" then
-			local passesRow = current["$row"] == true
-			return function(...: Literal)
-				local handler = outputs[output]
-				if handler then
-					handler(if passesRow then { assert(row, "Row outputs need a row"):peek() } else { ... })
-				end
-			end
-		end
-		local copied: { [string | number]: unknown } = {}
-		for key, item in current do
-			copied[key] = withCallbacks(item, row, owner)
-		end
-		return copied
-	end
-	local function resolve(
-		property: Types.Value,
-		item: ReadOnlyValue<Row>?,
-		owner: Types.Node,
-		definition: Types.Field?
-	): Resolved
-		local current, input, field, output, name =
-			property.literal, property.input, property.item, property.output, property.token
-		local target = property.node
-		if target ~= nil then
-			return {
-				node = Core.formula(function(use: Use): unknown
-					local captured = use(references[target])
-					assert(captured ~= nil, "Node reference is not captured")
-					return captured
-				end),
-			}
-		end
-		local source = property.nodeFrom
-		if source ~= nil then
-			local byName: { [string]: Core.Value<unknown> } = {}
-			local candidates = property.nodes
-			if candidates then
-				for _, candidate in candidates do
-					byName[names[candidate]] = references[candidate]
-				end
-			end
-			local held = states[source]
-			return {
-				node = Core.formula(function(use: Use): unknown
-					local chosen = if held ~= nil then use(held) else inputValue(source, use)
-					local cell = if type(chosen) == "string" then byName[chosen] else nil
-					local captured = if cell then use(cell) else nil
-					assert(captured ~= nil, "Node reference is not captured")
-					return captured
-				end),
-			}
-		end
-		local stateId = property.state
-		if stateId ~= nil then
-			return { readable = states[stateId] }
-		end
-		local played = property.play
-		if played ~= nil then
-			return {
-				callback = function()
-					local player = players[played]
-					if player then
-						player.play()
-					end
-				end,
-			}
-		end
-		if current ~= nil then
-			if definition and definition.type == "content" and type(current) == "table" then
-				local template = current["$template"]
-				if type(template) == "string" then
-					local child = Document.find(owner, template)
-					local function content(): unknown
-						return build(assert(child), item)
-					end
-					return { value = content, slot = content, literal = current }
-				end
-			end
-			if definition and definition.type == "value" and not definition.perRow and type(current) == "table" then
-				local template = current["$template"]
-				if type(template) == "string" then
-					local child = Document.find(owner, template)
-					return { value = build(assert(child), item) }
-				end
-			end
-			local function tokenResolved(tokenName: string): Resolved
-				if resolveToken then
-					return table.clone(resolveToken(tokenName))
-				end
-				return { literal = assert(token, "This design reads theme tokens; supply a token resolver")(tokenName) }
-			end
-			if definition ~= nil and definition.type == "datatype" and type(current) == "table" then
-				local components: { [number]: Resolved } = {}
-				local reactive = false
-				for index, component in current do
-					local tokenName, inputName = Datatype.token(component), Datatype.input(component)
-					if (tokenName ~= nil or inputName ~= nil) and type(index) == "number" then
-						local resolved: Resolved = if inputName
-							then bindings[inputName] or { literal = inputs[inputName] }
-							else tokenResolved(assert(tokenName))
-						components[index] = resolved
-						reactive = reactive or resolved.readable ~= nil
-					end
-				end
-				if next(components) ~= nil then
-					local function numeric(use: Use?): Literal
-						local result: { [string | number]: Literal } = table.clone(current)
-						for index, resolved in components do
-							local number = if resolved.readable
-								then readCell(resolved.readable, use)
-								elseif resolved.value ~= nil then resolved.value
-								else resolved.literal
-							assert(
-								type(number) == "number",
-								`Datatype component {index} needs a numeric token or input`
-							)
-							result[index] = number
-						end
-						return result
-					end
-					return if reactive
-						then {
-							readable = Core.formula(function(use: Use): Literal?
-								return numeric(use)
-							end),
-						}
-						else { literal = numeric(nil) }
-				end
-			end
-			if definition ~= nil and definition.perRow then
-				local literal = current
-				return {
-					literal = current,
-					value = function(each: ReadOnlyValue<Row>): unknown
-						return withCallbacks(literal, each, owner)
-					end,
-				}
-			end
-			if carriesOutput(current) then
-				return { literal = current, value = withCallbacks(current, item, owner) }
-			end
-			return { literal = current }
-		elseif input then
-			local binding = bindings[input]
-			local path = property.path
-			if path ~= nil then
-				if binding ~= nil and binding.value ~= nil then
-					local selected = binding.value
-					for _, segment in path do
-						assert(type(selected) == "table", `Input {input} path crosses a non-record value`)
-						local found: unknown = nil
-						for key, value in selected do
-							if key == segment then
-								found = value
-								break
-							end
-						end
-						selected = found
-					end
-					return { value = selected }
-				end
-				assert(binding == nil or binding.readable == nil, `Input {input} path needs a value record binding`)
-				local selected = if binding then binding.literal else inputs[input]
-				for _, segment in path do
-					assert(type(selected) == "table", `Input {input} path crosses a non-record literal`)
-					selected = selected[segment]
-				end
-				return { literal = selected }
-			end
-			if binding ~= nil then
-				return table.clone(binding)
-			end
-			local slot = slots[input]
-			if slot then
-				return { slot = slot }
-			end
-			return { literal = inputs[input] }
-		elseif field then
-			local row = assert(item, "Item bindings need a template")
-			if definition ~= nil and definition.type == "string" then
-				return {
-					readable = Core.formula(function(use: Use): Literal?
-						local current = use(row)[field]
-						return if current == nil or type(current) == "string" then current else tostring(current)
-					end),
-				}
-			end
-			return { readable = itemField(row, field) }
-		elseif output then
-			local arguments = property.arguments
-			if arguments then
-				return {
-					callback = function(...: Literal)
-						local handler = outputs[output]
-						if handler then
-							local event = table.pack(...)
-							local args: { Literal } = {}
-							for index, argument in arguments do
-								local current: Literal? = if argument.item
-									then assert(item, "Item arguments need a template"):peek()[argument.item]
-									else event[argument.event]
-								assert(current ~= nil, `Missing action argument {index} for {output}`)
-								args[index] = current
-							end
-							handler(args)
-						end
-					end,
-				}
-			end
-			local passed = property.fields
-			if passed then
-				local row = assert(item, "Item fields need a template")
-				local fixedArgs = property.args
-				return {
-					callback = function()
-						local handler = outputs[output]
-						if handler then
-							local args: { Literal } = if fixedArgs then table.clone(fixedArgs) else {}
-							local current = row:peek()
-							for _, name in passed do
-								local fieldValue = current[name]
-								if fieldValue ~= nil then
-									table.insert(args, fieldValue)
-								end
-							end
-							handler(args)
-						end
-					end,
-				}
-			end
-			local fixed = property.args
-			return {
-				callback = function(...: Literal)
-					local handler = outputs[output]
-					if handler then
-						handler(if fixed then fixed else { ... })
-					end
-				end,
-			}
-		elseif name then
-			local resolved = if context then context.resolveToken else nil
-			if resolved then
-				return table.clone(resolved(name))
-			end
-			local resolver = assert(token, "This design reads theme tokens; supply a token resolver")
-			return { literal = resolver(name) }
-		end
-		return {}
-	end
 	build = function(node: Types.Node, item: ReadOnlyValue<Row>?): unknown
-		if context and context.exclude and context.exclude(node) then
+		if options.exclude and options.exclude(node) then
 			return nil
 		end
 		if node.slot then
 			local binding = bindings[node.slot]
-			local factory = if binding then binding.slot else slots[node.slot]
+			local factory = if binding then binding.slot else scope.slots[node.slot]
 			assert(
 				factory ~= nil or not assert(Document.input(value, node.slot)).required,
 				"A required slot child needs a factory"
@@ -536,19 +224,13 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 				for _, child in content do
 					append(child)
 				end
-			elseif kind.iteration and template and bind == nil then
-				props[assert(kind.template)] = {
-					template = function(row: ReadOnlyValue<Row>): unknown
-						return build(template, row)
-					end,
-				}
-			elseif bind and template then
-				local rowId = bind.row or template.id
+			elseif template and (bind or kind.iteration) then
+				local rowId = if bind then bind.row or template.id else template.id
 				local rowNode = template
 				for _, child in content do
 					if child.id == rowId then
 						rowNode = child
-					else
+					elseif bind then
 						append(child)
 					end
 				end
@@ -596,7 +278,7 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		local named = node.name
 		local nameInput = node.nameInput
 		if nameInput ~= nil then
-			local supplied = inputValue(nameInput, nil)
+			local supplied = Resolve.inputValue(scope, nameInput, nil)
 			if type(supplied) == "string" and supplied ~= "" then
 				named = supplied
 			end
@@ -613,7 +295,7 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 			local imported = kind.design
 			local Imports = importsModule or require "./imports"
 			importsModule = Imports
-			local nested = Imports.read(imported, if context then context.use else nil)
+			local nested = Imports.read(imported, options.use)
 			local called: { [string]: (args: { Literal }) -> () } = {}
 			for _, output in nested.contract.outputs do
 				local binding = props[output.id]
@@ -626,12 +308,12 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 			end
 			props[imported.nameInput] = { literal = named }
 			local nestedContext: Context = {
-				use = if context then context.use else nil,
+				use = options.use,
 				bindings = props,
 				outputs = called,
-				token = token,
-				resolveToken = resolveToken,
-				exclude = if context then context.exclude else nil,
+				token = options.token,
+				resolveToken = options.resolveToken,
+				exclude = options.exclude,
 			}
 			built = render(nested, imported.library, nestedContext)
 		else
@@ -673,18 +355,16 @@ render = function(value: Types.Document, library: Types.Library, context: Contex
 		if captured ~= nil then
 			captured:set(built)
 		end
-		if decorate then
-			decorate(node, built)
+		if options.decorate then
+			options.decorate(node, built)
 		end
 		return built
 	end
 	local root = build(value.root, nil)
-	if sequences ~= nil then
-		for _, sequence in sequences do
-			local player = players[sequence.id]
-			if sequence.autoplay and player then
-				player.play()
-			end
+	for _, sequence in sequences or {} do
+		local player = players[sequence.id]
+		if sequence.autoplay and player then
+			player.play()
 		end
 	end
 	return root

@@ -13,11 +13,8 @@ local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 
 export type Phase = CoreTypes.PresencePhase
-
 export type Builder = CoreTypes.PresenceBuilder
-
 export type Exiting = CoreTypes.Exiting
-
 export type Options = CoreTypes.PresenceOptions
 
 local KNOWN_FIELDS: { [string]: true } = { exit = true }
@@ -27,9 +24,7 @@ local function presence<T>(condition: Types.Source<T>, builder: Builder, options
 	if options ~= nil then
 		local settings = Support.optionsOf(options, "presence", "exit = ...")
 		Support.noUnknownFields(settings, "presence", KNOWN_FIELDS)
-		if settings.exit ~= nil then
-			exit = Support.builderOf(settings.exit, "presence", "exit")
-		end
+		exit = if settings.exit == nil then nil else Support.builderOf(settings.exit, "presence", "exit")
 	end
 	local when: Types.Body<T> = Support.sourceOf(condition, "presence", "condition")
 	local build: Builder = Support.builderOf(builder, "presence", "builder")
@@ -106,30 +101,13 @@ local function presence<T>(condition: Types.Source<T>, builder: Builder, options
 			if not ok then
 				leaving = nil
 				Owners.dispose(departing.owner)
-				error(
-					Diagnostics.format("structure/exit-failed", "a presence exit raised instead of returning", {
-						detail = tostring(running),
-						contract = "exit starts the departure and returns something with a completed readable",
-						fix = "return a timeline, or omit exit to dispose immediately",
-					}),
-					0
-				)
+				error(Diagnostics.exitFailed("presence", "dispose", running), 0)
 				return
 			end
 			if type(running) ~= "table" or running.completed == nil then
 				leaving = nil
 				Owners.dispose(departing.owner)
-				error(
-					Diagnostics.format(
-						"structure/exit-not-completable",
-						"a presence exit returned nothing that completes",
-						{
-							actual = Diagnostics.describe(running),
-							expected = "a table with a `completed` readable, such as a timeline",
-						}
-					),
-					0
-				)
+				error(Diagnostics.exitNotCompletable("presence", running), 0)
 				return
 			end
 

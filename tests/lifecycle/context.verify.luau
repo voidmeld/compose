@@ -182,19 +182,17 @@ describe("owner context", function()
 	it("unwinds a failed provider and restores the previous owner", function()
 		local context = Compose.createContext "default"
 		local failure = {}
-		local released = 0
+		local released, release = Support.tally()
 		Compose.withRootOwner(function(owner)
 			local ok, result = pcall(function()
 				context.provide("failed", function()
-					Compose.cleanup(function()
-						released += 1
-					end)
+					Compose.cleanup(release)
 					error(failure, 0)
 				end)
 			end)
 			expect(ok):toBe(false)
 			expect(result):toBe(failure)
-			expect(released):toBe(1)
+			expect(released.count):toBe(1)
 			expect(Compose.currentOwner()):toBe(owner)
 			expect(context.read()):toBe "default"
 		end)

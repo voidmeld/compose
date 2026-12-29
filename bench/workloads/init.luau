@@ -1,30 +1,19 @@
 --!strict
 
-local Types = require "@self/types"
-local mount = require "@self/mount"
-local scenes = require "@self/scenes"
-local structure = require "@self/structure"
-local world = require "@self/world"
-local update = require "@self/update"
+local Helpers = require "@self/../helpers"
 
-export type Context = Types.Context
-export type Case = Types.Case
-export type Workload = Types.Workload
-
-local all: { Workload } = {}
-
-local function include(workloads: { Workload })
-	for _, workload in workloads do
-		table.insert(all, workload)
-	end
+local all: { Helpers.Workload } = {}
+for _, group in
+	{
+		require "@self/mount",
+		require "@self/update",
+		require "@self/structure",
+		require "@self/scenes",
+		require "@self/world",
+		require "@self/projections",
+	}
+do
+	table.move(group, 1, #group, #all + 1, all)
 end
 
-include(mount)
-include(update)
-include(structure)
-include(scenes)
-include(world)
-
-return {
-	all = all,
-}
+return all

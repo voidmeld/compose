@@ -10,9 +10,7 @@ local formula = require "./reactive/formula"
 local Support = require "./structure/support"
 
 export type Options<V, K> = CoreTypes.FocusScopeOptions<V, K>
-
 export type FocusScope<K> = CoreTypes.FocusScope<K>
-
 export type Direction = CoreTypes.FocusDirection
 
 local KNOWN_FIELDS: { [string]: true } = {
@@ -27,6 +25,10 @@ local KNOWN_FIELDS: { [string]: true } = {
 
 local identity = require("./reactive/graph").identityKey
 
+local function finite(value: unknown): boolean
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
 local function createFocusScope<V, K>(options: Options<V, K>): FocusScope<K>
 	local settings = Support.optionsOf(options, "createFocusScope", "from = ..., key = ...")
 	Support.noUnknownFields(settings, "createFocusScope", KNOWN_FIELDS)
@@ -38,13 +40,11 @@ local function createFocusScope<V, K>(options: Options<V, K>): FocusScope<K>
 		})
 	end
 	local source: Types.Body<{ V }> = Support.sourceOf(settings.from, "createFocusScope", "from")
-	local keyOf: (value: V, index: number) -> K = if settings.key == nil
-		then identity
-		else Support.builderOf(settings.key, "createFocusScope", "key")
-	local disabled: ((value: V, index: number) -> boolean)? = if settings.disabled == nil
+	local keyOf = if settings.key == nil then identity else Support.builderOf(settings.key, "createFocusScope", "key")
+	local disabled = if settings.disabled == nil
 		then nil
 		else Support.builderOf(settings.disabled, "createFocusScope", "disabled")
-	local positionOf: ((value: V, index: number) -> (number, number))? = if settings.position == nil
+	local positionOf = if settings.position == nil
 		then nil
 		else Support.builderOf(settings.position, "createFocusScope", "position")
 	local wrap = settings.wrap == true
@@ -87,14 +87,7 @@ local function createFocusScope<V, K>(options: Options<V, K>): FocusScope<K>
 				local positionOf = positionOf
 				if positionOf ~= nil then
 					local x, y = positionOf(value, index)
-					if
-						type(x) ~= "number"
-						or type(y) ~= "number"
-						or x ~= x
-						or y ~= y
-						or math.abs(x) == math.huge
-						or math.abs(y) == math.huge
-					then
+					if not finite(x) or not finite(y) then
 						return Diagnostics.raise(
 							"focus-scope/invalid-position",
 							"createFocusScope.position returned invalid coordinates",
@@ -116,12 +109,8 @@ local function createFocusScope<V, K>(options: Options<V, K>): FocusScope<K>
 		end
 	end)
 
-	local function ensureAlive(): boolean
-		return alive
-	end
-
 	local function focus(key: K): boolean
-		if not ensureAlive() or positions[key] == nil then
+		if not alive or positions[key] == nil then
 			return false
 		end
 		current:set(key)
@@ -129,21 +118,16 @@ local function createFocusScope<V, K>(options: Options<V, K>): FocusScope<K>
 	end
 
 	local function clear()
-		if ensureAlive() then
+		if alive then
 			current:set(nil)
 		end
 	end
 
 	local function choose(index: number): K?
-		if not ensureAlive() or #order == 0 then
+		if not alive or #order == 0 then
 			return nil
 		end
-		local target = index
-		if wrap then
-			target = ((target - 1) % #order) + 1
-		else
-			target = math.clamp(target, 1, #order)
-		end
+		local target = if wrap then ((index - 1) % #order) + 1 else math.clamp(index, 1, #order)
 		local key = order[target]
 		current:set(key)
 		return key

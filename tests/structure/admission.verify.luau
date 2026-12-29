@@ -130,20 +130,18 @@ describe("frame-driven admission", function()
 			local frameless = table.clone(world.host.adapter)
 			frameless.frames = nil
 			local runtime = Compose.createRuntime(frameless)
-			expect(function()
-				runtime.mount(function()
-					return runtime.create "Root" {
-						Compose.MountBudget {
-							from = Compose.cell(Budget.sequence(3)),
-							key = Budget.idOf,
-							mountsPerFrame = 1,
-							render = function()
-								return runtime.create "Item" {}
-							end,
-						},
-					}
-				end, world.root)
-			end):toThrow "collection/no-frames"
+			Support.invalidCall("collection/no-frames", runtime.mount, function()
+				return runtime.create "Root" {
+					Compose.MountBudget {
+						from = Compose.cell(Budget.sequence(3)),
+						key = Budget.idOf,
+						mountsPerFrame = 1,
+						render = function()
+							return runtime.create "Item" {}
+						end,
+					},
+				}
+			end, world.root)
 			expect(listeners()):toBe(0)
 		end)
 	end)

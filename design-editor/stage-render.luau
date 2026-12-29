@@ -2,6 +2,7 @@
 
 local Compose = require "../src/core"
 local Design = require "../src/design"
+local UI = require "./ui"
 
 export type RenderPreview = (
 	document: Design.Document,
@@ -9,7 +10,28 @@ export type RenderPreview = (
 	use: Compose.Use
 ) -> (Design.Document, { [string]: Design.Resolved })
 
-export type Placeholder = (input: string) -> unknown
+type Placeholder = (input: string) -> unknown
+
+export type Context = {
+	renderPreview: RenderPreview?,
+	token: ((name: string) -> Design.Literal)?,
+	resolveToken: ((name: string) -> Design.Resolved)?,
+	bindings: { [string]: Design.Resolved }?,
+	outputs: { [string]: (args: { Design.Literal }) -> () }?,
+	slots: { [string]: () -> unknown }?,
+}
+export type Surface = {
+	nodes: { [string]: Compose.Node },
+	zoom: Compose.Value<number>,
+	fit: () -> (),
+	zoomTo: (scale: number, around: UI.Point?) -> (),
+	pan: (offset: UI.Point) -> (),
+	play: (sequence: string) -> (),
+	dispose: () -> (),
+}
+export type Options = Context & { library: Design.Library, readOnly: boolean? }
+
+local ATTRIBUTE = "ComposeDesignNode"
 
 local function bindings(
 	document: Design.Document,
@@ -40,7 +62,6 @@ end
 local function placeholders(
 	document: Design.Document,
 	bound: { [string]: Design.Resolved }?,
-	supplied: { [string]: Design.Literal }?,
 	factories: { [string]: () -> unknown }?,
 	placeholder: Placeholder
 ): ({ [string]: Design.Literal }?, { [string]: () -> unknown }?)
@@ -87,10 +108,11 @@ local function placeholders(
 			visit(child, document.root.hidden == true)
 		end
 	end
-	local inputs, slots = supplied, factories
+	local inputs: { [string]: Design.Literal }? = nil
+	local slots = factories
 	for _, input in document.contract.inputs do
 		local id = input.id
-		if (bound == nil or bound[id] == nil) and (supplied == nil or supplied[id] == nil) then
+		if bound == nil or bound[id] == nil then
 			if input.type == "slot" and input.required and (factories == nil or factories[id] == nil) then
 				local filled = if slots == factories then table.clone(factories or {}) else assert(slots)
 				filled[id] = function(): unknown
@@ -110,7 +132,7 @@ local function placeholders(
 					end
 				end
 				if not named and first ~= nil then
-					local filled = if inputs == supplied then table.clone(supplied or {}) else assert(inputs)
+					local filled: { [string]: Design.Literal } = inputs or {}
 					filled[id] = first
 					inputs = filled
 				end
@@ -120,4 +142,58 @@ local function placeholders(
 	return inputs, slots
 end
 
-return { bindings = bindings, placeholders = placeholders }
+return function(ui: UI.UI, options: Options, class: string, placeholder: Placeholder)
+	local nodes: { [string]: Compose.Node } = {}
+	local players: { [string]: Design.Player } = {}
+	local release: (() -> ())? = nil
+	local function stop()
+		if release then
+			release()
+		end
+	end
+	return {
+		nodes = nodes,
+		stop = stop,
+		clear = function()
+			stop()
+			table.clear(nodes)
+		end,
+		hold = function(stopRender: () -> ())
+			release = stopRender
+		end,
+		attribute = ATTRIBUTE,
+		play = function(sequence: string)
+			assert(players[sequence], "Unknown Design sequence").play()
+		end,
+		render = function(value: Design.Document, use: Compose.Use): unknown
+			local library = options.library
+			local preview, bound = value, options.bindings
+			if options.renderPreview then
+				preview, bound = options.renderPreview(value, library, use)
+			end
+			local inputs, slots = placeholders(preview, bound, options.slots, placeholder)
+			return Design.render(preview, library, {
+				use = use,
+				exclude = function(node: Design.Node): boolean
+					return node.hidden == true
+				end,
+				inputs = inputs,
+				bindings = bindings(preview, bound, use),
+				outputs = options.outputs,
+				slots = slots,
+				token = options.token,
+				resolveToken = options.resolveToken,
+				players = function(made: { [string]: Design.Player })
+					players = made
+				end,
+				decorate = function(node: Design.Node, subject: unknown)
+					local built = ui.node(subject)
+					if ui.isA(built, class) then
+						ui.runtime.decorate(built, { Attributes = { [ATTRIBUTE] = node.id } })
+						nodes[node.id] = built
+					end
+				end,
+			})
+		end,
+	}
+end

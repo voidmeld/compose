@@ -1,226 +1,124 @@
 --!strict
 
-local Environment = require "../cost-model"
-local Trace = require "./trace"
-local Types = require "../scenarios/types"
+local Compose = require "../../src/core"
+local Helpers = require "../helpers"
 local Items = require "./items"
+local Trace = require "./trace"
 
-type Context = Types.Context
-type Scale = Types.Scale
-type Scenario = Types.Scenario
+type Instance = Helpers.Instance
+type Scale = Helpers.Scale
+type State = Helpers.ScenarioState
 
-local PARITY_KEYS = { "Name", "Text", "Tier", "LayoutOrder", "Visible" }
-
-local traces: { [string]: { Trace.Tick } } = {}
-local entityLists: { [number]: { Trace.Entity } } = {}
-
-local function entitiesFor(count: number): { Trace.Entity }
-	local held = entityLists[count]
-	if held == nil then
-		held = Trace.entities(count)
-		entityLists[count] = held
-	end
-	return held
-end
-
-local function traceFor(count: number, every: number): { Trace.Tick }
-	local key = ("%d:%d"):format(count, every)
-	local held = traces[key]
-	if held == nil then
-		held = Trace.generate {
+local traces = Helpers.cached(function(every: number): (number) -> { Trace.Tick }
+	return Helpers.cached(function(count: number): { Trace.Tick }
+		return Trace.generate {
 			count = count,
 			frames = 600,
 			snapshotHz = 30,
 			renderHz = 60,
 			churnLow = 0.05,
 			churnHigh = 0.10,
-			burstEvery = 0,
-			identityEvery = 0,
-			identityFraction = 0,
 			sweepEvery = every,
 		}
-		traces[key] = held
-	end
-	return held
-end
+	end)
+end)
 
-local function saturate(tick: Trace.Tick, count: number): Trace.Tick
-	local createVisibility: (number, Trace.Visibility?) -> { Trace.Visibility } = table.create
-	local visibility: { Trace.Visibility } = createVisibility(count)
+local function visibilityOf(count: number, visible: boolean, stride: number, range: number): { Trace.Visibility }
+	local visibility = table.create<<Trace.Visibility>>(count)
 	for index = 1, count do
-		visibility[index] = { index = index, visible = true, distance = (index * 7) % 79 }
+		visibility[index] = { index = index, visible = visible, distance = (index * stride) % range }
 	end
-	return {
-		snapshot = tick.snapshot,
-		changes = tick.changes,
-		visibility = visibility,
-		identity = {},
-		floatingText = 0,
-		primary = tick.primary,
-		secondary = tick.secondary,
-		tertiary = tick.tertiary,
-		burst = false,
-	}
+	return visibility
 end
 
-local function composeCase(every: number, saturated: boolean): Types.Case
-	local function build1(context: Types.ComposeContext, scale: Scale)
-		local Compose = context.library
-		local runtime = context.extras.runtime
+local function tickFor(every: number, saturated: boolean, count: number, frame: number): Trace.Tick
+	local trace = traces(every)(count)
+	local tick = trace[((frame - 1) % #trace) + 1]
+	if saturated then
+		tick = table.clone(tick)
+		tick.visibility = visibilityOf(count, true, 7, 79)
+	end
+	return tick
+end
+
+local function composeCase(every: number, saturated: boolean): Helpers.ScenarioCase
+	return Helpers.compose(function(context: Helpers.ComposeContext, scale: Scale): State
+		local runtime = context.runtime
 		local Host = runtime.constructors
-		local items = Items.sparse(entitiesFor(scale.size), Compose.cell)
+		local items = Items.sparse(scale.size)
 		local order = Compose.cell(items)
+		local peakPending = 0
 
 		local dispose = runtime.mount(function()
 			return Host.Frame {
 				Name = "Labels",
 				Compose.keyed {
-					from = function(use: Types.Use): { Items.Item }
+					from = function(use)
 						return use(order)
 					end,
-					render = function(value: Types.Readable<Items.Item>)
-						local item = value:peek()
-
+					render = function(value: Helpers.Readable<Items.Item>)
+						local id = value:peek().id
 						return Host.Frame {
-							Name = ("Anchor%d"):format(item.id),
-							LayoutOrder = item.id,
-							Compose.show(function(use: Types.Use): boolean
-								return use(use(value).visible)
-							end, function()
-								return Host.BillboardGui {
-									Name = ("Label%d"):format(item.id),
-									Text = function(use: Types.Use): string
-										local current = use(value)
-										return Items.labelText(
-											current.name,
-											use(current.level),
-											current.maximum,
-											use(current.status),
-											Trace.tierOf(use(current.distance))
-										)
-									end,
-									Tier = function(use: Types.Use): number
-										return Trace.tierOf(use(use(value).distance))
-									end,
-								}
-							end),
+							Name = ("Anchor%d"):format(id),
+							LayoutOrder = id,
+							Items.label(runtime, value),
 						}
 					end,
-					key = function(item: Items.Item): number
+					key = function(item)
 						return item.id
 					end,
 				},
 			}
 		end, context.container)
 
-		return { dispose = dispose, items = items, runtime = runtime, peakPending = 0 }
-	end
-	type State1 = typeof(Types.resultOf(build1))
-
-	return Types.compose {
-		build = build1,
-
-		steady = function(state: State1, _context: Types.ComposeContext, frame: number)
-			local trace = traceFor(#state.items, every)
-			local tick = trace[((frame - 1) % #trace) + 1]
-			if saturated then
-				tick = saturate(tick, #state.items)
-			end
-			local runtime = state.runtime
-			runtime:batch(function()
-				Items.applySparse(state.items, tick)
-			end)
-			local pending = runtime:pending()
-			if pending > state.peakPending then
-				state.peakPending = pending
-			end
-		end,
-
-		burst = function(state: State1, _context: Types.ComposeContext, round: number)
-			local runtime = state.runtime
-			local visible = round % 2 == 1
-			runtime:batch(function()
-				for _, item in state.items do
-					item.visible:set(visible)
-					item.distance:set((item.id * 11) % 400)
-				end
-			end)
-		end,
-
-		teardown = function(state: State1, _context: Types.ComposeContext)
-			state.dispose()
-		end,
-
-		snapshot = function(_state: State1, context: Types.ComposeContext): string
-			return context.env.snapshot(context.container, PARITY_KEYS, "LayoutOrder")
-		end,
-
-		probe = function(state: State1, _context: Types.ComposeContext): { [string]: number }
-			return { peakPending = state.peakPending, pendingAtEnd = state.runtime:pending() }
-		end,
-	}
+		return {
+			steady = function(frame)
+				local tick = tickFor(every, saturated, #items, frame)
+				runtime:batch(function()
+					Items.applySparse(items, tick)
+				end)
+				peakPending = math.max(peakPending, runtime:pending())
+			end,
+			burst = function(round)
+				local visible = round % 2 == 1
+				runtime:batch(function()
+					for _, item in items do
+						item.visible:set(visible)
+						item.distance:set((item.id * 11) % 400)
+					end
+				end)
+			end,
+			teardown = dispose,
+			probe = function()
+				return { peakPending = peakPending, pendingAtEnd = runtime:pending() }
+			end,
+		}
+	end)
 end
 
-local function plainCase(every: number, saturated: boolean): Types.Case
-	local function refresh(
-		state: {
-			items: { Trace.Entity },
-			labels: { [number]: Environment.Instance },
-			anchors: { [number]: Environment.Instance },
-			Instance: Environment.InstanceFactory,
-		},
-		tick: Trace.Tick
-	)
-		local items = state.items
-		for _, change in tick.changes do
-			local item = items[change.index]
-			if item == nil then
-				continue
-			end
-			item.level = change.level
-			item.state = change.state
-			item.status = change.status
-			local label = state.labels[item.id]
-			if label ~= nil then
-				label.Text =
-					Items.labelText(item.name, item.level, item.maximum, item.status, Trace.tierOf(item.distance))
-			end
-		end
-		for _, change in tick.visibility do
-			local item = items[change.index]
-			if item == nil then
-				continue
-			end
-			local wasVisible = item.visible
-			item.visible = change.visible
-			item.distance = change.distance
-			local label = state.labels[item.id]
-			if item.visible then
-				if label == nil then
-					label = state.Instance.new "BillboardGui"
-					label.Name = ("Label%d"):format(item.id)
-					label.Parent = state.anchors[item.id]
-					state.labels[item.id] = label
-				end
-				local tier = Trace.tierOf(item.distance)
-				label.Text = Items.labelText(item.name, item.level, item.maximum, item.status, tier)
-				label.Tier = tier
-			elseif wasVisible and label ~= nil then
-				label:Destroy()
-				state.labels[item.id] = nil
-			end
-		end
-	end
-
-	local function build2(context: Types.PlainContext, scale: Scale)
-		local Instance = context.env.globals.Instance
-		local items = Items.copy(entitiesFor(scale.size))
+local function plainCase(every: number, saturated: boolean): Helpers.ScenarioCase
+	return function(context: Helpers.Context, scale: Scale): State
+		local Instance = context.env.Instance
+		local items = Items.copy(scale.size)
 		local parent = Instance.new "Frame"
 		parent.Name = "Labels"
 		parent.Parent = context.container
+		local anchors: { [number]: Instance } = {}
+		local labels: { [number]: Instance } = {}
 
-		local anchors: { [number]: Environment.Instance } = {}
-		local labels: { [number]: Environment.Instance } = {}
+		local function showLabel(item: Trace.Entity)
+			local label = labels[item.id]
+			if label == nil then
+				label = Instance.new "BillboardGui"
+				label.Name = ("Label%d"):format(item.id)
+				label.Parent = anchors[item.id]
+				labels[item.id] = label
+			end
+			local tier = Trace.tierOf(item.distance)
+			label.Text = Items.labelText(item.name, item.level, item.maximum, item.status, tier)
+			label.Tier = tier
+		end
+
 		for _, item in items do
 			local anchor = Instance.new "Frame"
 			anchor.Name = ("Anchor%d"):format(item.id)
@@ -228,67 +126,53 @@ local function plainCase(every: number, saturated: boolean): Types.Case
 			anchor.Parent = parent
 			anchors[item.id] = anchor
 			if item.visible then
-				local tier = Trace.tierOf(item.distance)
-				local label = Instance.new "BillboardGui"
-				label.Name = ("Label%d"):format(item.id)
-				label.Text = Items.labelText(item.name, item.level, item.maximum, item.status, tier)
-				label.Tier = tier
-				label.Parent = anchor
-				labels[item.id] = label
+				showLabel(item)
 			end
 		end
-		return { items = items, labels = labels, anchors = anchors, parent = parent, Instance = Instance }
+
+		local function refresh(changes: { Trace.Change }, visibility: { Trace.Visibility })
+			for _, change in changes do
+				local item = items[change.index]
+				item.level = change.level
+				item.state = change.state
+				item.status = change.status
+				local label = labels[item.id]
+				if label ~= nil then
+					label.Text =
+						Items.labelText(item.name, item.level, item.maximum, item.status, Trace.tierOf(item.distance))
+				end
+			end
+			for _, change in visibility do
+				local item = items[change.index]
+				item.visible = change.visible
+				item.distance = change.distance
+				if item.visible then
+					showLabel(item)
+				elseif labels[item.id] ~= nil then
+					labels[item.id]:Destroy()
+					labels[item.id] = nil
+				end
+			end
+		end
+
+		return {
+			steady = function(frame)
+				local tick = tickFor(every, saturated, #items, frame)
+				refresh(tick.changes, tick.visibility)
+			end,
+			burst = function(round)
+				refresh({}, visibilityOf(#items, round % 2 == 1, 11, 400))
+			end,
+			teardown = function()
+				Helpers.destroyMap(labels)
+				Helpers.destroyMap(anchors)
+				parent:Destroy()
+			end,
+		}
 	end
-	type State2 = typeof(Types.resultOf(build2))
-
-	return Types.plain {
-		build = build2,
-
-		steady = function(state: State2, _context: Types.PlainContext, frame: number)
-			local trace = traceFor(#state.items, every)
-			local tick = trace[((frame - 1) % #trace) + 1]
-			refresh(state, if saturated then saturate(tick, #state.items) else tick)
-		end,
-
-		burst = function(state: State2, _context: Types.PlainContext, round: number)
-			local visible = round % 2 == 1
-			local createVisibility: (number, Trace.Visibility?) -> { Trace.Visibility } = table.create
-			local visibility: { Trace.Visibility } = createVisibility(#state.items)
-			for index = 1, #state.items do
-				visibility[index] = { index = index, visible = visible, distance = (index * 11) % 400 }
-			end
-			refresh(state, {
-				snapshot = 0,
-				changes = {},
-				visibility = visibility,
-				identity = {},
-				floatingText = 0,
-				primary = 1,
-				secondary = 1,
-				tertiary = 1,
-				burst = true,
-			})
-		end,
-
-		teardown = function(state: State2, _context: Types.PlainContext)
-			for _, label in state.labels do
-				label:Destroy()
-			end
-			state.labels = {}
-			for _, anchor in state.anchors do
-				anchor:Destroy()
-			end
-			state.anchors = {}
-			state.parent:Destroy()
-		end,
-
-		snapshot = function(_state: State2, context: Types.PlainContext): string
-			return context.env.snapshot(context.container, PARITY_KEYS, "LayoutOrder")
-		end,
-	}
 end
 
-local sweep: Scenario = {
+local sweep: Helpers.Scenario = {
 	id = "entities-relevance-sweep",
 	title = "Camera sweep: labels entering and leaving relevance",
 	what = "A quarter of the entities changes relevance every four frames while distances re-tier the "
@@ -303,28 +187,19 @@ local sweep: Scenario = {
 	steadyFrames = 180,
 	burstRounds = 8,
 	warmup = 2,
+	keys = { "Name", "Text", "Tier", "LayoutOrder", "Visible" },
+	sortBy = "LayoutOrder",
 	cases = { compose = composeCase(4, false), plain = plainCase(4, false) },
 }
 
-local saturated: Scenario = {
-	id = "entities-relevance-saturated",
-	title = "Pathological relevance: every entity visible at full detail",
-	what = "Every label relevant, at the nearest detail tier, re-tiered every frame. The case "
-		.. "nobody designs for and everybody hits when every entity lands in one place.",
-	lane = "scene",
-	steadyBudgetSeconds = 0.004,
-	scales = {
-		{ name = "medium", size = 200 },
-		{ name = "large", size = 400 },
-		{ name = "extreme", size = 1000 },
-	},
-	steadyFrames = 90,
-	burstRounds = 6,
-	warmup = 2,
-	cases = { compose = composeCase(1, true), plain = plainCase(1, true) },
-}
+local saturated = table.clone(sweep)
+saturated.id = "entities-relevance-saturated"
+saturated.title = "Pathological relevance: every entity visible at full detail"
+saturated.what = "Every label relevant, at the nearest detail tier, re-tiered every frame. The case "
+	.. "nobody designs for and everybody hits when every entity lands in one place."
+saturated.steadyBudgetSeconds = 0.004
+saturated.steadyFrames = 90
+saturated.burstRounds = 6
+saturated.cases = { compose = composeCase(1, true), plain = plainCase(1, true) }
 
-return {
-	sweep = sweep,
-	saturated = saturated,
-}
+return { sweep = sweep, saturated = saturated }

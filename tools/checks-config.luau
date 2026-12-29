@@ -8,6 +8,10 @@ local Manifest = require "@verify/src/checks/manifest"
 local Provenance = require "@verify/src/checks/provenance"
 local Surface = require "@verify/src/checks/surface"
 
+local function package(prefix: string, entry: string, load: () -> unknown)
+	return { prefix = prefix, entry = entry, load = load }
+end
+
 local config: {
 	boundary: Repository.Boundary,
 	leakage: Repository.Scan,
@@ -88,55 +92,27 @@ local config: {
 				["ComposeRoblox.__resetForTests"] = "test seam, named with a reserved prefix",
 			},
 			packages = {
-				{
-					prefix = "Compose",
-					entry = "src/core/init.luau",
-					load = function(): unknown
-						return require "../src/core"
-					end,
-				},
-				{
-					prefix = "TestScene",
-					entry = "test-scene/init.luau",
-					load = function(): unknown
-						return require "../test-scene"
-					end,
-				},
-				{
-					prefix = "ComposeRoblox",
-					entry = "src/roblox/init.luau",
-					load = function(): unknown
-						return require "../src/roblox"
-					end,
-				},
-				{
-					prefix = "Design",
-					entry = "src/design/init.luau",
-					load = function(): unknown
-						return require "../src/design"
-					end,
-				},
-				{
-					prefix = "DesignEditor",
-					entry = "design-editor/init.luau",
-					load = function(): unknown
-						return require "../design-editor"
-					end,
-				},
-				{
-					prefix = "RobloxEmulator",
-					entry = "test-scene/roblox.luau",
-					load = function(): unknown
-						return require "../test-scene/roblox"
-					end,
-				},
-				{
-					prefix = "Author",
-					entry = "authoring/init.luau",
-					load = function(): unknown
-						return require "../authoring"
-					end,
-				},
+				package("Compose", "src/core/init.luau", function()
+					return require "../src/core"
+				end),
+				package("TestScene", "test-scene/init.luau", function()
+					return require "../test-scene"
+				end),
+				package("ComposeRoblox", "src/roblox/init.luau", function()
+					return require "../src/roblox"
+				end),
+				package("Design", "src/design/init.luau", function()
+					return require "../src/design"
+				end),
+				package("DesignEditor", "design-editor/init.luau", function()
+					return require "../design-editor"
+				end),
+				package("RobloxEmulator", "test-scene/roblox.luau", function()
+					return require "../test-scene/roblox"
+				end),
+				package("Author", "authoring/init.luau", function()
+					return require "../authoring"
+				end),
 			},
 		},
 		cleanClone = {

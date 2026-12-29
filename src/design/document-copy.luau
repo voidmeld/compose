@@ -7,202 +7,172 @@ type Value = Types.Value
 type Literal = Types.Literal
 
 local function copyLiteral(value: Literal): Literal
-	if type(value) == "table" then
-		local copied: { [string | number]: Literal } = {}
-		for key, item in value do
-			copied[key] = copyLiteral(item)
-		end
-		return copied
+	if type(value) ~= "table" then
+		return value
 	end
-	return value
-end
-
-local function copyValue(value: Value): Value
-	local copied = table.clone(value)
-	if type(copied.literal) == "table" then
-		copied.literal = copyLiteral(copied.literal)
-	end
-	local args = copied.args
-	if args then
-		local arguments: { Literal } = {}
-		for index, item in args do
-			arguments[index] = copyLiteral(item)
-		end
-		copied.args = arguments
-	end
-	if copied.path then
-		copied.path = table.clone(copied.path)
-	end
-	if copied.fields then
-		copied.fields = table.clone(copied.fields)
-	end
-	if copied.nodes then
-		copied.nodes = table.clone(copied.nodes)
+	local copied: { [string | number]: Literal } = {}
+	for key, item in value do
+		copied[key] = copyLiteral(item)
 	end
 	return copied
 end
 
-local function copyNode(node: Node): Node
-	local props: { [string]: Value } = {}
-	for key, value in node.props do
-		props[key] = copyValue(value)
+local function copyOptional(value: Literal?): Literal?
+	return if value == nil then nil else copyLiteral(value)
+end
+
+local function flat<T>(source: T?): T?
+	return if source == nil then nil else table.clone(source)
+end
+
+local function copyList<T>(source: { T }, copy: (T) -> T): { T }
+	local copied: { T } = {}
+	for index, item in source do
+		copied[index] = copy(item)
 	end
-	local children: { Node } = {}
-	for index, child in node.children do
-		children[index] = copyNode(child)
+	return copied
+end
+
+local function copyValue(value: Value): Value
+	local copied = table.clone(value)
+	copied.literal = copyOptional(value.literal)
+	copied.args = if value.args then copyList(value.args, copyLiteral) else nil
+	copied.path = flat(value.path)
+	copied.fields = flat(value.fields)
+	copied.nodes = flat(value.nodes)
+	return copied
+end
+
+local function copyProps(props: { [string]: Value }): { [string]: Value }
+	local copied: { [string]: Value } = {}
+	for key, value in props do
+		copied[key] = copyValue(value)
 	end
+	return copied
+end
+
+local copyNode: (node: Node) -> Node
+
+local function copyCase(case: Types.VariantCase): Types.VariantCase
+	return {
+		value = case.value,
+		kind = case.kind,
+		props = copyProps(case.props),
+		children = copyList(case.children, copyNode),
+	}
+end
+
+local function copyRowVariant(variant: Types.RowVariant): Types.RowVariant
+	return { item = variant.item, cases = copyList(variant.cases, copyCase) }
+end
+
+function copyNode(node: Node): Node
 	local bind = node.bind
-	local variant: Types.RowVariant? = nil
-	if node.rowVariant then
-		local cases: { Types.VariantCase } = {}
-		for _, alternative in node.rowVariant.cases do
-			local wrapper = table.clone(node)
-			wrapper.rowVariant = nil
-			wrapper.props = alternative.props
-			wrapper.children = alternative.children
-			local copied = copyNode(wrapper)
-			table.insert(
-				cases,
-				{ value = alternative.value, kind = alternative.kind, props = copied.props, children = copied.children }
-			)
-		end
-		variant = { item = node.rowVariant.item, cases = cases }
-	end
 	return {
 		id = node.id,
 		kind = node.kind,
 		name = node.name,
-		props = props,
-		children = children,
+		props = copyProps(node.props),
+		children = copyList(node.children, copyNode),
 		bind = if bind then { from = bind.from, key = bind.key, row = bind.row } else nil,
 		nameField = node.nameField,
 		nameInput = node.nameInput,
 		when = node.when,
-		whenIs = if node.whenIs then table.clone(node.whenIs) else nil,
-		tags = if node.tags then table.clone(node.tags) else nil,
+		whenIs = flat(node.whenIs),
+		tags = flat(node.tags),
 		hidden = node.hidden,
 		locked = node.locked,
-		rowVariant = variant,
+		rowVariant = if node.rowVariant then copyRowVariant(node.rowVariant) else nil,
 		tagBinding = if node.tagBinding then copyValue(node.tagBinding) else nil,
 		slot = node.slot,
 	}
 end
 
-local function copyFields(source: { Types.ItemField }): { Types.ItemField }
-	local list: { Types.ItemField } = {}
-	for at, field in source do
-		local nested = field.fields
-		list[at] = {
-			id = field.id,
-			type = field.type,
-			fields = if nested then copyFields(nested) else nil,
-			luauType = field.luauType,
-			options = if field.options then table.clone(field.options) else nil,
-		}
-	end
-	return list
+local function copyRootVariant(variant: Types.RootVariant): Types.RootVariant
+	return {
+		input = variant.input,
+		value = variant.value,
+		kind = variant.kind,
+		props = copyProps(variant.props),
+		children = if variant.children then copyList(variant.children, copyNode) else nil,
+	}
+end
+
+local function copyField(field: Types.ItemField): Types.ItemField
+	return {
+		id = field.id,
+		type = field.type,
+		fields = if field.fields then copyList(field.fields, copyField) else nil,
+		luauType = field.luauType,
+		options = flat(field.options),
+	}
+end
+
+local function copyInput(input: Types.Input): Types.Input
+	return {
+		id = input.id,
+		kind = input.kind,
+		type = input.type,
+		preview = copyOptional(input.preview),
+		fields = if input.fields then copyList(input.fields, copyField) else nil,
+		required = input.required,
+		luauType = input.luauType,
+		options = flat(input.options),
+	}
+end
+
+local function copyOutput(output: Types.Output): Types.Output
+	return { id = output.id, args = flat(output.args), row = output.row }
 end
 
 local function copyContract(contract: Types.Contract): Types.Contract
-	local inputs: { Types.Input } = {}
-	for index, input in contract.inputs do
-		local source = input.fields
-		local fields: { Types.ItemField }? = if source then copyFields(source) else nil
-		local preview = input.preview
-		inputs[index] = {
-			id = input.id,
-			kind = input.kind,
-			type = input.type,
-			preview = if preview ~= nil then copyLiteral(preview) else nil,
-			fields = fields,
-			required = input.required,
-			luauType = input.luauType,
-			options = if input.options then table.clone(input.options) else nil,
-		}
-	end
-	local outputs: { Types.Output } = {}
-	for index, output in contract.outputs do
-		local args = output.args
-		outputs[index] = { id = output.id, args = if args then table.clone(args) else nil, row = output.row }
-	end
-	return { inputs = inputs, outputs = outputs }
+	return { inputs = copyList(contract.inputs, copyInput), outputs = copyList(contract.outputs, copyOutput) }
 end
 
 local function copyState(state: { Types.State }?): { Types.State }?
-	if state == nil then
-		return nil
-	end
-	local copied: { Types.State } = {}
-	for index, entry in state do
-		copied[index] = { id = entry.id, type = entry.type, initial = copyLiteral(entry.initial) }
-	end
-	return copied
+	return if state == nil
+		then nil
+		else copyList(state, function(entry: Types.State): Types.State
+			return { id = entry.id, type = entry.type, initial = copyLiteral(entry.initial) }
+		end)
 end
 
 local function copyTargets(targets: { Types.Target }?): { Types.Target }?
-	if not targets then
-		return nil
-	end
-	local result: { Types.Target } = {}
-	for index, target in targets do
-		result[index] = table.clone(target)
-	end
-	return result
+	return if targets == nil then nil else copyList(targets, table.clone)
+end
+
+local function copyStep(step: Types.SequenceStep): Types.SequenceStep
+	return {
+		delay = step.delay,
+		duration = step.duration,
+		easing = step.easing,
+		state = step.state,
+		to = copyOptional(step.to),
+		output = step.output,
+	}
 end
 
 local function copySequences(sequences: { Types.Sequence }?): { Types.Sequence }?
-	if sequences == nil then
-		return nil
-	end
-	local copied: { Types.Sequence } = {}
-	for index, sequence in sequences do
-		local steps: { Types.SequenceStep } = {}
-		for at, step in sequence.steps do
-			local target = step.to
-			steps[at] = {
-				delay = step.delay,
-				duration = step.duration,
-				easing = step.easing,
-				state = step.state,
-				to = if target ~= nil then copyLiteral(target) else nil,
-				output = step.output,
-			}
-		end
-		copied[index] = { id = sequence.id, autoplay = sequence.autoplay, steps = steps }
-	end
-	return copied
+	return if sequences == nil
+		then nil
+		else copyList(sequences, function(sequence: Types.Sequence): Types.Sequence
+			return { id = sequence.id, autoplay = sequence.autoplay, steps = copyList(sequence.steps, copyStep) }
+		end)
 end
 
 local function copyDocument(value: Document): Document
-	local variant = value.rootVariant
-	local alternative: Types.RootVariant? = nil
-	if variant then
-		local props: { [string]: Value } = {}
-		for key, property in variant.props do
-			props[key] = copyValue(property)
-		end
-		local children: { Node }? = nil
-		if variant.children then
-			children = {}
-			for _, child in variant.children do
-				table.insert(children, copyNode(child))
-			end
-		end
-		alternative =
-			{ input = variant.input, value = variant.value, kind = variant.kind, props = props, children = children }
-	end
 	return {
 		schema = "compose-design/1",
 		name = value.name,
 		library = value.library,
 		nextId = value.nextId,
 		contract = copyContract(value.contract),
-		typeImports = if value.typeImports then table.clone(value.typeImports) else nil,
+		typeImports = flat(value.typeImports),
 		state = copyState(value.state),
 		sequences = copySequences(value.sequences),
 		targets = copyTargets(value.targets),
 		root = copyNode(value.root),
-		rootVariant = alternative,
+		rootVariant = if value.rootVariant then copyRootVariant(value.rootVariant) else nil,
 	}
 end
 
@@ -210,6 +180,8 @@ return {
 	literal = copyLiteral,
 	value = copyValue,
 	node = copyNode,
+	rowVariant = copyRowVariant,
+	rootVariant = copyRootVariant,
 	contract = copyContract,
 	state = copyState,
 	sequences = copySequences,

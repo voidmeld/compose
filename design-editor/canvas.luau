@@ -6,18 +6,11 @@ local Devices = require "./devices"
 local UI = require "./ui"
 local Stage = require "./stage"
 local Stage3D = require "./stage3d"
-local Projection = require "./projection"
-local RenderPreview = require "./render-preview"
+local StageRender = require "./stage-render"
 
 export type SlotSample = (Design.Library, Devices.Profile) -> unknown
-export type Context = {
-	renderPreview: RenderPreview.RenderPreview?,
+export type Context = StageRender.Context & {
 	library: Design.Library?,
-	token: ((string) -> Design.Literal)?,
-	resolveToken: ((string) -> Design.Resolved)?,
-	bindings: { [string]: Design.Resolved }?,
-	outputs: { [string]: (args: { Design.Literal }) -> () }?,
-	slots: { [string]: () -> unknown }?,
 	slotSamples: { [string]: SlotSample }?,
 	backdrop: (() -> unknown)?,
 	dispose: (() -> ())?,
@@ -44,21 +37,116 @@ export type Canvas = {
 	actualSize: (enabled: boolean) -> (),
 	dispose: () -> (),
 }
-export type Options = Context & {
+export type Options = StageRender.Context & {
 	scene: Stage3D.Target?,
-	devices: { Devices.Profile },
 	device: string?,
 	frame: ((Devices.Profile, Compose.ReadOnlyValue<number>) -> Context)?,
-	readOnly: boolean?,
+	slotSamples: { [string]: SlotSample }?,
+	backdrop: (() -> unknown)?,
 }
 
-return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, options: Options): Canvas
-	local Theme = require "./theme"(ui)
-	local set = Theme.set
+local function project(
+	ui: UI.UI,
+	library: Design.Library,
+	device: Devices.Profile,
+	seen: { [Design.Library]: Design.Library }
+): Design.Library
+	if seen[library] then
+		return seen[library]
+	end
+	local projected = table.clone(library)
+	seen[library] = projected
+	projected.kinds = {}
+	for name, kind in library.kinds do
+		local copy = table.clone(kind)
+		if kind.design then
+			local imported = table.clone(kind.design)
+			imported.library = project(ui, imported.library, device, seen)
+			copy.design = imported
+		end
+		copy.build = function(props: { [string]: Design.Resolved }, children: { unknown }, name: string): unknown
+			local source = kind.build(props, children, name)
+			if not ui.isA(source, "LayerCollector") then
+				return source
+			end
+			local runtime = ui.runtime
+			local enabled = runtime.observe(ui.node(source), "Enabled")
+			local out: Compose.Props = {
+				Name = name,
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				Visible = function(use: Compose.Use): boolean
+					return use(enabled) == true
+				end,
+			}
+			if ui.isA(source, "ScreenGui") then
+				local mode = runtime.observe(ui.node(source), "ScreenInsets")
+				local function area(use: Compose.Use): Devices.Rect
+					local name = string.match(tostring(use(mode)), "([^%.]+)$") or "CoreUISafeInsets"
+					return Devices.area(device, name)
+				end
+				out.Position = function(use: Compose.Use): unknown
+					local rect = area(use)
+					return ui.values.udim2(0, rect.x, 0, rect.y)
+				end
+				out.Size = function(use: Compose.Use): unknown
+					local rect = area(use)
+					return ui.values.udim2(0, rect.width, 0, rect.height)
+				end
+			elseif ui.isA(source, "BillboardGui") then
+				local size = runtime.observe(ui.node(source), "Size")
+				local offset = runtime.observe(ui.node(source), "StudsOffsetWorldSpace")
+				local function pixels(use: Compose.Use): number
+					return device.size.Y
+						/ (
+							2
+							* math.tan(math.rad(device.fieldOfView) / 2)
+							* math.max(0.01, 12 - ui.vector(use(offset)).Z)
+						)
+				end
+				out.AnchorPoint = ui.values.vector2(0.5, 0.5)
+				out.Position = function(use: Compose.Use): unknown
+					local world = ui.vector(use(offset))
+					local factor = pixels(use)
+					return ui.values.udim2(0.5, world.X * factor, 0.5, -world.Y * factor)
+				end
+				out.Size = function(use: Compose.Use): unknown
+					local value, factor = use(size), pixels(use)
+					local x, y = ui.get(value, "X"), ui.get(value, "Y")
+					return ui.values.udim2(
+						0,
+						ui.number(x, "Offset") + ui.number(x, "Scale") * factor,
+						0,
+						ui.number(y, "Offset") + ui.number(y, "Scale") * factor
+					)
+				end
+			else
+				error("Unsupported Design layer collector: " .. ui.text(source, "ClassName"))
+			end
+			for index, child in children do
+				out[index] = ui.node(child)
+			end
+			return runtime.create "Frame"(out)
+		end
+		projected.kinds[name] = copy
+	end
+	return projected
+end
+
+return function(
+	ui: UI.UI,
+	session: Design.Session,
+	parent: Compose.Node,
+	devices: { Devices.Profile },
+	options: Options,
+	readOnly: boolean?
+): Canvas
+	local Chrome = require "./chrome"(ui)
+	local set = Chrome.set
 	local udim2, enum = ui.values.udim2, ui.values.enum
-	local root = set(Theme.scroller "DesignDevices", {
+	local root = set(Chrome.scroller "DesignDevices", {
 		BackgroundTransparency = if options.scene then 1 else 0,
-		BackgroundColor3 = Theme.color.canvas,
+		BackgroundColor3 = Chrome.color.canvas,
 		Size = udim2(1, 0, 1, 0),
 		Parent = parent,
 	})
@@ -68,10 +156,10 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 	})
 	local entries: { [number]: Frame } = {}
 	local releases: { () -> () } = {}
-	local connections: { UI.Connection } = {}
+	local connections = Chrome.connections()
 	local active = Compose.cell(1)
 	local activeDevice = Compose.formula(function(use: Compose.Use): Devices.Profile
-		return assert(options.devices[use(active)])
+		return assert(devices[use(active)])
 	end)
 	local revision = Compose.cell(0)
 	local all = Compose.cell(false)
@@ -82,11 +170,29 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 	local function current(): Frame
 		return assert(entries[active:peek()], "Design canvas has no frame")
 	end
+	local function surfaceOf(entry: Frame): Stage.Stage | Stage3D.Scene
+		return assert(entry.stage or entry.scene)
+	end
+	local function resize(stage: Stage.Stage, actual: boolean)
+		if actual then
+			stage.zoomTo(1)
+		else
+			stage.fit()
+		end
+	end
+	local function deviceIndex(id: string): number?
+		for index, device in devices do
+			if device.id == id or device.name == id then
+				return index
+			end
+		end
+		return nil
+	end
 	local function fit()
 		for _, entry in entries do
 			if all:peek() or entry == current() then
 				entry.actualSize:set(false)
-				assert(entry.stage or entry.scene).fit()
+				surfaceOf(entry).fit()
 			end
 		end
 	end
@@ -94,7 +200,7 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 		local size = ui.xy(root, "AbsoluteSize")
 		local columns = math.clamp(math.floor(size.X / 280), 1, 4)
 		local width = math.max(240, (size.X - (columns - 1) * 16 - 8) / columns)
-		local rows = math.ceil(#options.devices / columns)
+		local rows = math.ceil(#devices / columns)
 		local height = if columns == 1
 			then width * 0.8 + 56
 			else math.max(160, math.min(width * 0.8 + 56, (size.Y - (rows - 1) * 16) / rows))
@@ -117,12 +223,7 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 				if entry.scene then
 					entry.scene.reframe()
 				elseif all:peek() or entry == current() then
-					local stage = assert(entry.stage)
-					if entry.actualSize:peek() then
-						stage.zoomTo(1)
-					else
-						stage.fit()
-					end
+					resize(assert(entry.stage), entry.actualSize:peek())
 				end
 			end
 		end)
@@ -132,43 +233,37 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 		if existing then
 			return existing
 		end
-		local device = assert(options.devices[index], "Missing Design device")
+		local device = assert(devices[index], "Missing Design device")
 		local header = if device.id == "Canvas" or device.id == "Scene" then 0 else 56
 		local scale = Compose.cell(1)
-		local context = if options.frame then options.frame(device, scale) else options
-		if options.frame and context.dispose then
+		local context: Context = if options.frame then options.frame(device, scale) else {}
+		if context.dispose then
 			releases[#releases + 1] = Compose.owner.own(ui.owner, context.dispose)
 		end
-		local frame = set(Theme.frame(device.id, Theme.color.canvas), {
+		local frame = set(Chrome.frame(device.id, Chrome.color.canvas), {
 			BackgroundTransparency = if options.scene then 1 else nil,
 			LayoutOrder = index,
 			ClipsDescendants = true,
 			Parent = root,
 		})
-		set(Theme.label(device.name, Theme.color.text, Theme.size.text, Theme.font.bold), {
+		set(Chrome.label(device.name, Chrome.color.text, Chrome.size.text, Chrome.font.bold), {
 			Name = "DeviceName",
 			Visible = header > 0,
 			Size = udim2(1, -24, 0, 24),
 			Position = udim2(0, 12, 0, 4),
 			Parent = frame,
 		})
-		set(
-			Theme.label(
-				`{device.size.X} × {device.size.Y} · {device.inputMode} · Text {device.textScale}`,
-				Theme.color.secondary,
-				Theme.size.small
-			),
-			{
-				Name = "DeviceFacts",
-				Visible = header > 0,
-				Size = udim2(1, -24, 0, 24),
-				Position = udim2(0, 12, 0, 28),
-				Parent = frame,
-			}
-		)
-		local body = Theme.frame "DeviceCanvas"
-		Theme.place(body, frame, udim2(1, 0, 1, -header), udim2(0, 0, 0, header))
-		local library = Projection(ui, context.library or session.library, device)
+		local facts = `{device.size.X} × {device.size.Y} · {device.inputMode} · Text {device.textScale}`
+		set(Chrome.label(facts, Chrome.color.secondary, Chrome.size.small), {
+			Name = "DeviceFacts",
+			Visible = header > 0,
+			Size = udim2(1, -24, 0, 24),
+			Position = udim2(0, 12, 0, 28),
+			Parent = frame,
+		})
+		local body = Chrome.frame "DeviceCanvas"
+		Chrome.place(body, frame, udim2(1, 0, 1, -header), udim2(0, 0, 0, header))
+		local library = project(ui, context.library or session.library, device, {})
 		local slots = table.clone(context.slots or options.slots or {})
 		for slotName, sample in context.slotSamples or options.slotSamples or {} do
 			if slots[slotName] == nil then
@@ -178,9 +273,9 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 			end
 		end
 		local entry: Frame = { device = device, root = frame, scale = scale, actualSize = Compose.cell(false) }
-		local shared = {
+		local shared: StageRender.Options = {
 			renderPreview = context.renderPreview or options.renderPreview,
-			readOnly = options.readOnly,
+			readOnly = readOnly,
 			library = library,
 			bindings = context.bindings or options.bindings,
 			outputs = context.outputs or options.outputs,
@@ -189,30 +284,12 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 			slots = slots,
 		}
 		if library.space == "3d" then
-			entry.scene = Stage3D(ui)(session, body, {
-				renderPreview = shared.renderPreview,
-				target = options.scene,
-				readOnly = shared.readOnly,
-				library = shared.library,
-				bindings = shared.bindings,
-				outputs = shared.outputs,
-				token = shared.token,
-				resolveToken = shared.resolveToken,
-				slots = shared.slots,
-			})
+			entry.scene = Stage3D(ui, session, body, shared, options.scene)
 		else
-			entry.stage = Stage(ui)(session, body, {
-				renderPreview = shared.renderPreview,
-				readOnly = shared.readOnly,
-				library = shared.library,
+			entry.stage = Stage(ui, session, body, shared, {
 				size = { X = device.size.X, Y = device.size.Y },
 				backdrop = context.backdrop or options.backdrop,
-				compact = #options.devices > 1,
-				bindings = shared.bindings,
-				outputs = shared.outputs,
-				token = shared.token,
-				resolveToken = shared.resolveToken,
-				slots = shared.slots,
+				compact = #devices > 1,
 			})
 		end
 		entries[index] = entry
@@ -220,25 +297,25 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 			return value + 1
 		end)
 		local input = if entry.stage then entry.stage.overlay else assert(entry.scene).viewport
-		connections[#connections + 1] = ui.connect(input, "InputBegan", function()
+		connections.on(input, "InputBegan", function()
 			active:set(index)
 		end)
 		return entry
 	end
 	local first = 1
-	for index, device in options.devices do
+	for index, device in devices do
 		if device.id == options.device or device.name == options.device then
 			first = index
 		end
 	end
 	ensure(first)
 	active:set(first)
-	local owner = Compose.createRootOwner(function()
+	local release = Chrome.watching(function()
 		Compose.watch(function(use: Compose.Use)
 			use(revision)
 			local selected = use(active)
 			for index, entry in entries do
-				local value = use(assert(entry.stage or entry.scene).zoom)
+				local value = use(surfaceOf(entry).zoom)
 				if value ~= 1 then
 					entry.actualSize:set(false)
 				end
@@ -250,9 +327,8 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 				end
 			end
 		end)
-	end, ui.runtime.reactor)
-	local release = Compose.owner.own(ui.owner, owner.dispose)
-	connections[#connections + 1] = ui.changed(root, "AbsoluteSize", layout)
+	end)
+	connections.changed(root, "AbsoluteSize", layout)
 	layout()
 	return {
 		root = root,
@@ -262,7 +338,7 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 		current = current,
 		frames = function(): { Frame }
 			local result: { Frame } = {}
-			for index in options.devices do
+			for index in devices do
 				if entries[index] then
 					result[#result + 1] = entries[index]
 				end
@@ -270,22 +346,15 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 			return result
 		end,
 		select = function(id: string)
-			local found = false
-			for index, device in options.devices do
-				if device.id == id or device.name == id then
-					ensure(index)
-					active:set(index)
-					found = true
-					break
-				end
-			end
-			assert(found, "Unknown Design frame: " .. id)
+			local index = assert(deviceIndex(id), "Unknown Design frame: " .. id)
+			ensure(index)
+			active:set(index)
 			layout()
 		end,
 		showAll = function(enabled: boolean)
 			all:set(enabled and session.library.space ~= "3d")
 			if all:peek() then
-				for index in options.devices do
+				for index in devices do
 					ensure(index)
 				end
 			end
@@ -293,27 +362,20 @@ return function(ui: UI.UI, session: Design.Session, parent: Compose.Node, option
 		end,
 		fit = fit,
 		zoomTo = function(value: number, around: UI.Point?)
-			assert(current().stage or current().scene).zoomTo(value, around)
+			surfaceOf(current()).zoomTo(value, around)
 			current().actualSize:set(false)
 		end,
 		actualSize = function(enabled: boolean)
 			local entry = current()
-			local stage = assert(entry.stage, "ActualSize requires a UI Design")
-			if enabled then
-				stage.zoomTo(1)
-			else
-				stage.fit()
-			end
+			resize(assert(entry.stage, "ActualSize requires a UI Design"), enabled)
 			entry.actualSize:set(enabled)
 		end,
 		dispose = function()
 			cancelFit()
 			release()
-			for _, connection in connections do
-				connection:Disconnect()
-			end
+			connections.clear()
 			for _, entry in entries do
-				assert(entry.stage or entry.scene).dispose()
+				surfaceOf(entry).dispose()
 			end
 			for _, dispose in releases do
 				dispose()

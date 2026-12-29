@@ -49,18 +49,19 @@ local function roleOf(self: EntrySet, entry: Entry): string?
 	return if type(role) == "string" then role else nil
 end
 
+local desc = Diagnostics.describe
 local fail = Diagnostics.reporter "set"
 
 local function set(options: SetOptions): EntrySet
 	if type(options) ~= "table" then
 		fail("not-a-declaration", "Author.set was not given a declaration table", {
-			actual = Diagnostics.describe(options),
+			actual = desc(options),
 			expected = "a table with name, idKey, and entries",
 		})
 	end
 	if type(options.name) ~= "string" or options.name == "" then
 		fail("missing-name", "the declaration has no name", {
-			actual = Diagnostics.describe(options.name),
+			actual = desc(options.name),
 			expected = "a non-empty string",
 			contract = "violations, digests, and generated headers all name their set",
 		})
@@ -68,7 +69,7 @@ local function set(options: SetOptions): EntrySet
 	if type(options.idKey) ~= "string" or options.idKey == "" then
 		fail("missing-id-key", "the declaration has no idKey", {
 			set = options.name,
-			actual = Diagnostics.describe(options.idKey),
+			actual = desc(options.idKey),
 			expected = "the name of the entry field that carries the identity",
 		})
 	end
@@ -82,7 +83,7 @@ local function set(options: SetOptions): EntrySet
 	if type(options.entries) ~= "table" then
 		fail("missing-entries", "the declaration has no entries array", {
 			set = options.name,
-			actual = Diagnostics.describe(options.entries),
+			actual = desc(options.entries),
 			expected = "an array of plain entry tables",
 		})
 	end
@@ -91,7 +92,7 @@ local function set(options: SetOptions): EntrySet
 			fail("entry-not-a-table", ("entry %d is not a table"):format(index), {
 				set = options.name,
 				index = index,
-				actual = Diagnostics.describe(entry),
+				actual = desc(entry),
 				expected = "a plain table of authored fields",
 			})
 		end
@@ -101,7 +102,7 @@ local function set(options: SetOptions): EntrySet
 				set = options.name,
 				index = index,
 				key = options.idKey,
-				actual = Diagnostics.describe(id),
+				actual = desc(id),
 				expected = "a non-empty string",
 				contract = "every entry carries its idKey as a string",
 			})

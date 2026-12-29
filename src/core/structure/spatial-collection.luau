@@ -16,15 +16,9 @@ local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 local retain = require "../collection/retain"
 
-export type Tier = CoreTypes.SpatialCollectionTier
-
 export type Point = CoreTypes.SpatialCollectionPoint
-
 export type Representation = CoreTypes.Representation
-
 export type Budget = CoreTypes.SpatialCollectionBudget
-
-export type Status = CoreTypes.SpatialCollectionStatus
 
 export type Options<V, K> = CoreTypes.SpatialCollectionOptions<V, K>
 
@@ -45,17 +39,11 @@ local KNOWN_FIELDS: { [string]: true } = {
 
 local KNOWN_BUDGET: { [string]: true } = { mountsPerFrame = true }
 
-local function numberOr(value: unknown, fallback: number): number
-	if value == nil then
-		return fallback
-	end
-	if type(value) == "number" and value == value then
-		return value
-	end
-	return fallback
-end
-
 local identity = require("../reactive/graph").identityKey
+
+local function numberOr(value: unknown, fallback: number): number
+	return if type(value) == "number" and value == value then value else fallback
+end
 
 local function spatialCollection<V, K>(options: Options<V, K>): Children.Directive
 	local settings = Support.optionsOf(
@@ -82,19 +70,13 @@ local function spatialCollection<V, K>(options: Options<V, K>): Children.Directi
 	local tierCount = #tiers
 	local outerRadius = tiers[tierCount].radius
 
-	local keyOf: (value: V, index: number) -> K
-	if settings.key ~= nil then
-		keyOf = Support.builderOf(settings.key, "SpatialCollection", "key")
-	else
-		keyOf = identity
-	end
+	local keyOf = if settings.key == nil then identity else Support.builderOf(settings.key, "SpatialCollection", "key")
 
 	local hysteresis = math.max(0, numberOr(settings.hysteresis, 0))
 	local cellSize = numberOr(settings.cellSize, math.max(1, outerRadius))
-	local importance = settings.importance
-	if importance ~= nil then
-		importance = Support.builderOf(importance, "SpatialCollection", "importance")
-	end
+	local importance = if settings.importance == nil
+		then nil
+		else Support.builderOf(settings.importance, "SpatialCollection", "importance")
 
 	local pinnedBody: Types.Body<{ [K]: boolean }>? = nil
 	if settings.pinned ~= nil then

@@ -1,6 +1,7 @@
 --!strict
 
 local Compose = require "../../src/core"
+local Spec = require "../support/spec"
 local Support = require "../support"
 local Test = require "../harness"
 
@@ -9,9 +10,7 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 describe("mounting", function()
 	it("creates a node and puts it in the target", function()
 		local world = Support.world()
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Frame" { Title = "hello" }
-		end, world.root)
+		local dispose, root = Spec.mountKind(world, "Frame", { Title = "hello" })
 
 		expect(world.host.kindOf(root)):toBe "Frame"
 		expect(world.host.propertyOf(root, "Title")):toBe "hello"
@@ -28,14 +27,12 @@ describe("mounting", function()
 	it("binds a function property reactively and writes only what changed", function()
 		local world = Support.world()
 		local name = Compose.cell "first"
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Frame" {
-				Static = 7,
-				Label = function(use)
-					return use(name)
-				end,
-			}
-		end, world.root)
+		local dispose, root = Spec.mountKind(world, "Frame", {
+			Static = 7,
+			Label = function(use)
+				return use(name)
+			end,
+		})
 
 		expect(world.host.propertyOf(root, "Label")):toBe "first"
 		world.host.resetCounts()
@@ -56,18 +53,14 @@ describe("mounting", function()
 
 	it("subscribes to a wrapped event key on any host", function()
 		local world = Support.world()
-		local clicks = 0
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Button" {
-				[Compose.event "Activated"] = function()
-					clicks += 1
-				end,
-			}
-		end, world.root)
+		local clicks, click = Support.tally()
+		local dispose, root = Spec.mountKind(world, "Button", {
+			[Compose.event "Activated"] = click,
+		})
 
 		expect(world.host.handlerCount(root, "Activated")):toBe(1)
 		world.host.dispatch(root, "Activated")
-		expect(clicks):toBe(1)
+		expect(clicks.count):toBe(1)
 
 		dispose()
 		expect(world.host.liveSubscriptions()):toBe(0)
@@ -76,17 +69,13 @@ describe("mounting", function()
 	it("subscribes to a plain key the host classifies as an event", function()
 		local world = Support.world()
 		world.host.declareEvent("Button", "Activated")
-		local clicks = 0
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Button" {
-				Activated = function()
-					clicks += 1
-				end,
-			}
-		end, world.root)
+		local clicks, click = Support.tally()
+		local dispose, root = Spec.mountKind(world, "Button", {
+			Activated = click,
+		})
 
 		world.host.dispatch(root, "Activated")
-		expect(clicks):toBe(1)
+		expect(clicks.count):toBe(1)
 		expect(world.host.propertyOf(root, "Activated")):toBeNil()
 		dispose()
 	end)
@@ -94,9 +83,7 @@ describe("mounting", function()
 	it("writes a function value literally when it is wrapped in static", function()
 		local world = Support.world()
 		local handler = function() end
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Frame" { OnRequest = Compose.static(handler) }
-		end, world.root)
+		local dispose, root = Spec.mountKind(world, "Frame", { OnRequest = Compose.static(handler) })
 
 		expect(world.host.propertyOf(root, "OnRequest")):toBe(handler)
 		dispose()
@@ -194,9 +181,7 @@ describe("mounting", function()
 	it("holds a top-level mount so its effects cannot be collected", function()
 		local world = Support.world()
 		expect(Compose.outstandingMounts()):toBe(0)
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" {}
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame")
 		expect(Compose.outstandingMounts()):toBe(1)
 		dispose()
 		expect(Compose.outstandingMounts()):toBe(0)
@@ -251,12 +236,10 @@ describe("mounting", function()
 	describe("rejections", function()
 		it("refuses a props table that is not a table", function()
 			local world = Support.world()
-			expect(function()
-				world.runtime.mount(function()
-					Support.invoke(world.create "Frame", 3)
-					return world.root
-				end, world.root)
-			end):toThrow "props/not-a-table"
+			Support.invalidCall("props/not-a-table", world.runtime.mount, function()
+				Support.invoke(world.create "Frame", 3)
+				return world.root
+			end, world.root)
 		end)
 
 		it("refuses a component that returns something that is not a node", function()
@@ -268,21 +251,17 @@ describe("mounting", function()
 
 		it("refuses a child that is neither a node nor a directive", function()
 			local world = Support.world()
-			expect(function()
-				world.runtime.mount(function()
-					return world.create "Frame" { 42 }
-				end, world.root)
-			end):toThrow "mount/not-a-child"
+			Support.invalidCall("mount/not-a-child", world.runtime.mount, function()
+				return world.create "Frame" { 42 }
+			end, world.root)
 		end)
 
 		it("names the property that was being applied when a host raised", function()
 			local world = Support.world()
 			world.host.failNext "setProperty"
-			local ok, err: unknown = pcall(function()
-				world.runtime.mount(function()
-					return world.create "Frame" { Colour = "red" }
-				end, world.root)
-			end)
+			local ok, err: unknown = pcall(world.runtime.mount, function()
+				return world.create "Frame" { Colour = "red" }
+			end, world.root)
 			expect(ok):toBe(false)
 			expect(tostring(err)):toContain "while applying: Frame.Colour"
 		end)
@@ -291,18 +270,14 @@ describe("mounting", function()
 			local world = Support.world()
 			world.runtime:dispose()
 			local ran = false
-			expect(function()
-				world.runtime.mount(function()
-					ran = true
-					return world.create "Frame" {}
-				end, world.root)
-			end):toThrow "runtime/disposed"
-			expect(function()
-				world.runtime.mountFragment(function()
-					ran = true
-					return {}
-				end, world.root)
-			end):toThrow "runtime/disposed"
+			Support.invalidCall("runtime/disposed", world.runtime.mount, function()
+				ran = true
+				return world.create "Frame" {}
+			end, world.root)
+			Support.invalidCall("runtime/disposed", world.runtime.mountFragment, function()
+				ran = true
+				return {}
+			end, world.root)
 			expect(ran):toBe(false)
 			expect(Compose.outstandingMounts()):toBe(0)
 		end)

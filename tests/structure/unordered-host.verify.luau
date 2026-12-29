@@ -1,6 +1,7 @@
 --!strict
 
 local Compose = require "../../src/core"
+local Spec = require "../support/spec"
 local Support = require "../support"
 local TestScene = require "../../test-scene"
 local List = require "./keyed-list"
@@ -80,9 +81,7 @@ describe("a host that cannot order children", function()
 	it("accepts a renderer with no moveChild", function()
 		local world = Support.world { ordersChildren = false }
 		expect(world.runtime).never:toBe(nil)
-		local dispose = world.runtime.mount(function()
-			return world.create "Frame" {}
-		end, world.root)
+		local dispose = Spec.mountKind(world, "Frame")
 		expect(#world.host.childrenOf(world.root)):toBe(1)
 		dispose()
 	end)

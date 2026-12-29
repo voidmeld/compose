@@ -2,12 +2,13 @@
 
 local Test = require "../harness"
 local Types = require "../../src/core"
+local TestSceneTypes = require "../../test-scene"
 local Work = require "../support/work"
 
 local work = Work.create("src", { "test-scene" })
 local loadBindings: (string) -> typeof(require "../../src/core/runtime/bindings") = work.load
 local loadCompose: (string) -> typeof(Types) = work.load
-local loadTestScene: (string) -> typeof(require "../../test-scene") = work.load
+local loadTestScene: (string) -> typeof(TestSceneTypes) = work.load
 local Bindings = loadBindings "src/core/runtime/bindings"
 local Compose = loadCompose "src/core"
 local TestScene = loadTestScene "test-scene"
@@ -22,6 +23,25 @@ type Build = (runtime: Types.Runtime, target: Types.Node) -> Sample
 local function expectNoGrowth(before: Work.Live, after: Work.Live)
 	expect(after.objects - before.objects):toBeLessThan(FIRST_USE)
 	expect(after.fields - before.fields):toBeLessThan(FIRST_USE)
+end
+
+local function createHost(options: TestSceneTypes.Options?)
+	local host = TestScene.create(options)
+	local runtime = Compose.createRuntime(host.adapter)
+	return host, runtime, runtime.create "Frame"
+end
+
+local function weakValues<T>(values: { T }): { T }
+	setmetatable(values, { __mode = "v" })
+	return values
+end
+
+local function range(count: number): { number }
+	local values: { number } = table.create(count, 0)
+	for index = 1, count do
+		values[index] = index
+	end
+	return values
 end
 
 local function expectReleased(build: Build)
@@ -54,11 +74,9 @@ end
 
 describe("storage after teardown", function()
 	it("releases the reactors used by direct, mapped and effect property classes", function()
-		local weak: { unknown } = {}
-		setmetatable(weak, { __mode = "v" })
+		local weak: { unknown } = weakValues {}
 		local function mount()
-			local host = TestScene.create()
-			local runtime = Compose.createRuntime(host.adapter)
+			local host, runtime = createHost()
 			local cell = Compose.cell(0)
 			local release = runtime.mount(function()
 				return runtime.create "Frame" {
@@ -80,8 +98,7 @@ describe("storage after teardown", function()
 
 	it("keeps a property target available for the lifetime of its runtime", function()
 		local host = TestScene.create()
-		local weak: { unknown } = {}
-		setmetatable(weak, { __mode = "v" })
+		local weak: { unknown } = weakValues {}
 		local targets = Bindings.newTargets()
 		weak[1] = Bindings.propertyTarget(host.adapter, targets)
 		work.live()
@@ -89,9 +106,7 @@ describe("storage after teardown", function()
 	end)
 
 	it("releases the final dependent registration while its mount target remains alive", function()
-		local host = TestScene.create()
-		local runtime = Compose.createRuntime(host.adapter)
-		local Frame = runtime.create "Frame"
+		local host, runtime, Frame = createHost()
 		local targets: { Types.Node } = {}
 		local release = runtime.mount(function()
 			for index = 1, 1024 do
@@ -124,8 +139,7 @@ describe("storage after teardown", function()
 			return {}
 		end
 		local runtime = Compose.createRuntime(host)
-		local weak: { unknown } = {}
-		setmetatable(weak, { __mode = "v" })
+		local weak: { unknown } = weakValues {}
 		local function build()
 			local owner = Compose.createOwner()
 			weak[1] = owner
@@ -141,8 +155,7 @@ describe("storage after teardown", function()
 	end)
 
 	it("releases animation activity storage while its runtime remains alive", function()
-		local host = TestScene.create()
-		local runtime = Compose.createRuntime(host.adapter)
+		local host, runtime = createHost()
 		local target = Compose.cell(0)
 		local function source(use: Types.Use): number
 			return use(target)
@@ -171,12 +184,9 @@ describe("storage after teardown", function()
 	end)
 
 	it("releases reordered rows on removal and clear while the collection stays mounted", function()
-		local host = TestScene.create { ordersChildren = false }
-		local runtime = Compose.createRuntime(host.adapter)
-		local Frame = runtime.create "Frame"
+		local host, runtime, Frame = createHost { ordersChildren = false }
 		local list = Compose.cell { 1, 2, 3, 4 }
-		local weak: { Types.Node } = {}
-		setmetatable(weak, { __mode = "v" })
+		local weak = weakValues<<Types.Node>> {}
 		local dispose = runtime.mount(function()
 			return Frame {
 				Compose.keyed {
@@ -219,10 +229,7 @@ describe("storage after teardown", function()
 	it("releases recycled rows and spare rows after changing windows", function()
 		expectReleased(function(runtime, target)
 			local Frame = runtime.create "Frame"
-			local items: { number } = {}
-			for index = 1, 2048 do
-				items[index] = index
-			end
+			local items = range(2048)
 			local initial: Types.OrderedCollectionViewport = { offset = 0, size = 5120 }
 			local viewport = Compose.cell(initial)
 			local layout: Types.OrderedCollectionLayout = { itemSize = 10 }
@@ -265,10 +272,7 @@ describe("storage after teardown", function()
 	it("releases keyed rows after updates and replacement", function()
 		expectReleased(function(runtime, target)
 			local Frame = runtime.create "Frame"
-			local values: { number } = {}
-			for index = 1, 1024 do
-				values[index] = index
-			end
+			local values = range(1024)
 			local items = Compose.cell(values)
 			local dispose = runtime.mount(function()
 				return Frame {
@@ -327,14 +331,9 @@ end)
 
 describe("storage while mounted", function()
 	it("bounds cached placements while a window scrolls through a long list", function()
-		local host = TestScene.create()
-		local runtime = Compose.createRuntime(host.adapter)
-		local Frame = runtime.create "Frame"
+		local host, runtime, Frame = createHost()
 		local count = 20000
-		local values: { number } = table.create(count, 0)
-		for index = 1, count do
-			values[index] = index
-		end
+		local values = range(count)
 		local initial: Types.OrderedCollectionViewport = { offset = 0, size = 200 }
 		local viewport = Compose.cell(initial)
 		local dispose = runtime.mount(function()
@@ -362,9 +361,7 @@ describe("storage while mounted", function()
 	end)
 
 	it("keeps the size of a bound function after formula-driven updates", function()
-		local host = TestScene.create()
-		local runtime = Compose.createRuntime(host.adapter)
-		local Frame = runtime.create "Frame"
+		local host, runtime, Frame = createHost()
 		local count = 2048
 		local sources: { Types.Value<number> } = {}
 		local dispose = runtime.mount(function()

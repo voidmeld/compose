@@ -1,5 +1,7 @@
 --!strict
 
+local Helpers = require "../helpers"
+
 export type Entity = {
 	id: number,
 	name: string,
@@ -41,19 +43,7 @@ export type Tick = {
 	primary: number,
 	secondary: number,
 	tertiary: number,
-	burst: boolean,
 }
-
-local function sequence(seed: number)
-	local state = seed % 2147483647
-	if state <= 0 then
-		state += 2147483646
-	end
-	return function(): number
-		state = (state * 16807) % 2147483647
-		return state / 2147483647
-	end
-end
 
 local FIRST = {
 	"Ash",
@@ -73,25 +63,12 @@ local FIRST = {
 	"Orin",
 	"Pell",
 }
-local LAST = {
-	"Barrow",
-	"Crest",
-	"Dune",
-	"Ember",
-	"Fallow",
-	"Grove",
-	"Harrow",
-	"Ives",
-	"Kiln",
-	"Lock",
-	"Marsh",
-	"Nettle",
-}
+local LAST =
+	{ "Barrow", "Crest", "Dune", "Ember", "Fallow", "Grove", "Harrow", "Ives", "Kiln", "Lock", "Marsh", "Nettle" }
 
-local function entities(count: number): { Entity }
-	local next = sequence(20260901)
-	local createMade: (number, Entity?) -> { Entity } = table.create
-	local made: { Entity } = createMade(count)
+local entities = Helpers.cached(function(count: number): { Entity }
+	local next = Helpers.sequence(20260901)
+	local made = table.create<<Entity>>(count)
 	for index = 1, count do
 		local first = FIRST[math.floor(next() * #FIRST) + 1]
 		local last = LAST[math.floor(next() * #LAST) + 1]
@@ -110,7 +87,7 @@ local function entities(count: number): { Entity }
 		}
 	end
 	return made
-end
+end)
 
 export type Options = {
 	count: number,
@@ -119,28 +96,27 @@ export type Options = {
 	renderHz: number,
 	churnLow: number,
 	churnHigh: number,
-	burstEvery: number,
-	identityEvery: number,
-	identityFraction: number,
-	sweepEvery: number,
+	burstEvery: number?,
+	identityEvery: number?,
+	identityFraction: number?,
+	sweepEvery: number?,
 }
 
 local function generate(options: Options): { Tick }
-	local next = sequence(19831107)
+	local next = Helpers.sequence(19831107)
 	local count = options.count
-	local createTicks: (number, Tick?) -> { Tick } = table.create
-	local ticks: { Tick } = createTicks(options.frames)
+	local ticks = table.create<<Tick>>(options.frames)
+	local burstEvery, sweepEvery = options.burstEvery or 0, options.sweepEvery or 0
+	local identityEvery, identityFraction = options.identityEvery or 0, options.identityFraction or 0
 	local framesPerSnapshot = math.max(1, math.floor(options.renderHz / options.snapshotHz))
-	local snapshot = 0
-
-	local cursor = 0
+	local snapshot, cursor = 0, 0
 
 	for frame = 1, options.frames do
 		local changes: { Change } = {}
 		local visibility: { Visibility } = {}
 		local identity: { Identity } = {}
 		local floatingText = 0
-		local burst = options.burstEvery > 0 and frame % options.burstEvery == 0
+		local burst = burstEvery > 0 and frame % burstEvery == 0
 		local carries = frame % framesPerSnapshot == 0
 
 		if carries then
@@ -150,16 +126,10 @@ local function generate(options: Options): { Tick }
 		if burst then
 			for index = 1, count do
 				local roll = next()
-				local state = 1
-				if roll < 0.12 then
-					state = 0
-				elseif roll < 0.20 then
-					state = 2
-				end
 				table.insert(changes, {
 					index = index,
 					level = math.floor(next() * 400),
-					state = state,
+					state = if roll < 0.12 then 0 elseif roll < 0.20 then 2 else 1,
 					status = math.floor(next() * 256),
 				})
 			end
@@ -180,7 +150,7 @@ local function generate(options: Options): { Tick }
 			floatingText = math.min(changed, 48)
 		end
 
-		if options.sweepEvery > 0 and frame % options.sweepEvery == 0 then
+		if sweepEvery > 0 and frame % sweepEvery == 0 then
 			local band = math.max(1, count // 4)
 			for offset = 1, band do
 				local index = ((frame * 7 + offset) % count) + 1
@@ -192,26 +162,21 @@ local function generate(options: Options): { Tick }
 			end
 		end
 
-		if options.identityEvery > 0 and frame % options.identityEvery == 0 then
-			local edits = math.max(1, math.floor(count * options.identityFraction))
+		if identityEvery > 0 and frame % identityEvery == 0 then
+			local edits = math.max(1, math.floor(count * identityFraction))
 			for offset = 1, edits do
 				local index = ((frame * 13 + offset) % count) + 1
 				local roll = next()
-				local kind = "reorder"
 				local value = math.floor(next() * 8) + 1
-				if roll < 0.2 then
-					kind = "leave"
-				elseif roll < 0.4 then
-					kind = "join"
-				elseif roll < 0.55 then
-					kind = "death"
-				elseif roll < 0.7 then
-					kind = "rez"
-				elseif roll < 0.85 then
-					kind = "category"
+				local kind = if roll < 0.2
+					then "leave"
+					elseif roll < 0.4 then "join"
+					elseif roll < 0.55 then "death"
+					elseif roll < 0.7 then "rez"
+					elseif roll < 0.85 then "category"
+					else "group"
+				if kind == "category" then
 					value = if value % 2 == 0 then 1 else 2
-				else
-					kind = "group"
 				end
 				table.insert(identity, { kind = kind, index = index, value = value })
 			end
@@ -226,11 +191,44 @@ local function generate(options: Options): { Tick }
 			primary = ((frame * 3) % count) + 1,
 			secondary = ((frame * 5) % count) + 1,
 			tertiary = ((frame * 11) % count) + 1,
-			burst = burst,
 		}
 	end
 
 	return ticks
+end
+
+local steadyTraces = Helpers.cached(function(count: number): { Tick }
+	return generate {
+		count = count,
+		frames = 900,
+		snapshotHz = 20,
+		renderHz = 60,
+		churnLow = 0.05,
+		churnHigh = 0.20,
+		sweepEvery = 30,
+	}
+end)
+
+local burstTraces = Helpers.cached(function(count: number): { Tick }
+	return generate {
+		count = count,
+		frames = 16,
+		snapshotHz = 20,
+		renderHz = 60,
+		churnLow = 0.05,
+		churnHigh = 0.20,
+		burstEvery = 1,
+	}
+end)
+
+local function steady(count: number, frame: number): Tick
+	local trace = steadyTraces(count)
+	return trace[((frame - 1) % #trace) + 1]
+end
+
+local function burst(count: number, round: number): Tick
+	local trace = burstTraces(count)
+	return trace[((round - 1) % #trace) + 1]
 end
 
 local EFFECTS = { "amber", "azure", "coral", "dune", "ember", "frost", "jade", "onyx" }
@@ -249,18 +247,14 @@ local function effectsOf(status: number): string
 end
 
 local function tierOf(distance: number): number
-	if distance < 80 then
-		return 1
-	elseif distance < 220 then
-		return 2
-	end
-	return 3
+	return if distance < 80 then 1 elseif distance < 220 then 2 else 3
 end
 
 return {
-	sequence = sequence,
 	entities = entities,
 	generate = generate,
+	steady = steady,
+	burst = burst,
 	effectsOf = effectsOf,
 	tierOf = tierOf,
 }
