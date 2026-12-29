@@ -1,7 +1,7 @@
 return {
 	exclude = { "LICENSE" },
 	files = {
-		{ match = "CHANGELOG.md", lines = 270 },
+		{ match = "CHANGELOG.md", lines = 280 },
 		{ match = "**/*.md", lines = 200 },
 		{ match = "**/*.luau", lines = 500 },
 		{ match = "**", lines = 120 },

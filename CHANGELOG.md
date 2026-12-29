@@ -3,6 +3,12 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.14.0
+
+- Repinned development dependency `voidmeld/verify` to `v0.32.0` (`d013bc6`).
+- Shrunk design, editor, benchmark, tooling and test suites (`97,902 -> ~85,630` lines across `#87` and this release) while removing all 25 non-hot-path bloat ratchets (including all 9 test ratchets) with firewalled reactive/runtime hot paths untouched.
+- Fixed design node duplicate/paste ID remapping inside row-variant cases, prevented double `bind.row` renumbering on variant nodes during parsing, and handled `required = false` authoring inputs cleanly.
+
 ## 0.13.0
 
 - Design documents and variants can declare still and clip references. `Design.capturePlan` lists ordered captures for comparison.
