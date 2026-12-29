@@ -2,6 +2,7 @@
 
 local Compose = require "../../src/core"
 local Support = require "../support"
+local List = require "./keyed-list"
 local Test = require "../harness"
 
 local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
@@ -11,262 +12,168 @@ describe("crowd tier under churn", function()
 	beforeEach(function()
 		world = Support.world()
 	end)
-
 	describe("SpatialCollection membership churn", function()
 		type Unit = { id: string, x: number, y: number, z: number }
-
-		local function idOf(unit: Unit): string
-			return unit.id
+		local function unitsAt(count: number, prefix: string, base: number, spacing: number): { Unit }
+			local units: { Unit } = {}
+			for index = 1, count do
+				units[index] = { id = prefix .. index, x = base + index * spacing, y = 0, z = 0 }
+			end
+			return units
 		end
-
-		local function positionOf(unit: Unit): (number, number, number)
-			return unit.x, unit.y, unit.z
-		end
-
-		local function originAt(): Compose.Value<Compose.SpatialCollectionPoint>
-			return Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 }
-		end
-
 		local function mountSpatial(
-			units: Compose.Value<{ Unit }>,
-			origin: Compose.Value<Compose.SpatialCollectionPoint>
+			initial: { Unit },
+			tiers: { Compose.SpatialCollectionTier },
+			extra: (() -> Compose.Directive)?
 		)
-			return world.runtime.mount(function()
-				return world.create "Frame" {
-					Compose.SpatialCollection {
-						from = units,
-						key = idOf,
-						position = positionOf,
-						origin = origin,
-						tiers = { { name = "near", radius = 100 }, { name = "far", radius = 200 } },
-						render = function(value)
-							return world.create "Unit" {
-								Id = function(use)
-									return use(value).id
-								end,
-							}
-						end,
-					},
+			local units = Compose.cell(initial)
+			local origin = Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 }
+			local dispose, root = List.frame(world, function()
+				return Compose.SpatialCollection {
+					from = units,
+					key = List.idOf,
+					position = function(unit: Unit)
+						return unit.x, unit.y, unit.z
+					end,
+					origin = origin,
+					tiers = tiers,
+					render = function(value)
+						return world.create "Unit" { Id = List.idFrom(value), if extra then extra() else nil }
+					end,
 				}
-			end, world.root)
+			end)
+			return dispose, root, List.setter(world, units), List.setter(world, origin)
 		end
+		local TIERS: { Compose.SpatialCollectionTier } =
+			{ { name = "near", radius = 100 }, { name = "far", radius = 200 } }
 
 		it("does not leak membership under rapid enter and leave", function()
-			local before, origin, units = world.host.liveNodes(), originAt(), Compose.cell<<{ Unit }>> {}
-			local dispose, root = mountSpatial(units, origin)
-			local inside: { Unit }, outside: { Unit } = {}, {}
-			for index = 1, 5 do
-				inside[index] = { id = "s" .. index, x = index * 10, y = 0, z = 0 }
-				outside[index] = { id = "s" .. index, x = 10000 + index, y = 0, z = 0 }
-			end
+			local before = world.host.liveNodes()
+			local dispose, root, set = mountSpatial({}, TIERS)
+			local inside, outside = unitsAt(5, "s", 0, 10), unitsAt(5, "s", 10000, 1)
 			for _ = 1, 20 do
-				units:set(inside)
-				world.settle()
+				set(inside)
 				expect(#Support.idsOf(world, root)):toBe(5)
-				units:set(outside)
-				world.settle()
+				set(outside)
 				expect(#Support.idsOf(world, root)):toBe(0)
 			end
-			units:set(inside)
-			world.settle()
+			set(inside)
 			expect(world.host.liveNodes()):toBe(before + 1 + 5)
 			dispose()
 			expect(world.host.liveNodes()):toBe(before)
 		end)
-
 		it("follows a source permutation with identity intact and no rebuilds", function()
-			local ordered: { Unit } = {}
-			for index = 1, 6 do
-				ordered[index] = { id = "p" .. index, x = index * 10, y = 0, z = 0 }
-			end
-			local units = Compose.cell(ordered)
-			local dispose, root = mountSpatial(units, originAt())
-			expect(Support.idsOf(world, root)):toEqual { "p1", "p2", "p3", "p4", "p5", "p6" }
+			local ordered = unitsAt(6, "p", 0, 10)
+			local dispose, root, set = mountSpatial(ordered, TIERS)
+			expect(List.order(world, root)):toBe "p1 p2 p3 p4 p5 p6"
 			local before = Support.nodesByKey(world, root)
 			world.host.resetCounts()
-			units:set { ordered[4], ordered[1], ordered[6], ordered[2], ordered[5], ordered[3] }
-			world.settle()
-			expect(Support.idsOf(world, root)):toEqual { "p4", "p1", "p6", "p2", "p5", "p3" }
-			expect({ world.host.counts().createNode, world.host.counts().destroyNode }):toEqual { 0, 0 }
-			local after = Support.nodesByKey(world, root)
-			for key, node in before do
-				expect(after[key]):toBe(node)
-			end
+			set { ordered[4], ordered[1], ordered[6], ordered[2], ordered[5], ordered[3] }
+			expect(List.order(world, root)):toBe "p4 p1 p6 p2 p5 p3"
+			expect(List.counts(world, "createNode", "destroyNode")):toEqual { 0, 0 }
+			expect(List.keptAll(before, Support.nodesByKey(world, root))):toBe(true)
 			dispose()
 		end)
-
 		it("hosts a keyed sublist inside each retained entity and tears it all down", function()
-			local before, origin = world.host.liveNodes(), originAt()
-			local parts = Compose.cell { { id = "arm" }, { id = "leg" } }
-			local units = Compose.cell<<{ Unit }>> {
-				{ id = "w1", x = 10, y = 0, z = 0 },
-				{ id = "w2", x = 20, y = 0, z = 0 },
-			}
-			local dispose, root = world.runtime.mount(function()
-				return world.create "Frame" {
-					Compose.SpatialCollection {
-						from = units,
-						key = idOf,
-						position = positionOf,
-						origin = origin,
-						tiers = { { name = "near", radius = 100 } },
-						render = function(value)
-							return world.create "Unit" {
-								Id = function(use)
-									return use(value).id
-								end,
-								Compose.keyed {
-									from = parts,
-									key = function(part: { id: string })
-										return part.id
-									end,
-									render = function(part)
-										return world.create "Part" {
-											Id = function(use)
-												return use(part).id
-											end,
-										}
-									end,
-								},
-							}
-						end,
-					},
-				}
-			end, world.root)
+			local before, parts = world.host.liveNodes(), Compose.cell(List.words "arm leg")
+			local dispose, root, _, move = mountSpatial(
+				unitsAt(2, "w", 0, 10),
+				{ { name = "near", radius = 100 } },
+				function()
+					return Compose.keyed { from = parts, key = List.idOf, render = List.idRow(world, "Part") }
+				end
+			)
 			local unit = world.host.childrenOf(root)[1]
 			expect(#world.host.childrenOf(unit)):toBe(2)
-			parts:set { { id = "leg" }, { id = "arm" }, { id = "tail" } }
-			world.settle()
+			List.setter(world, parts)(List.words "leg arm tail")
 			expect(#world.host.childrenOf(unit)):toBe(3)
-			origin:set { x = 10000, y = 0, z = 0 }
-			world.settle()
+			move { x = 10000, y = 0, z = 0 }
 			expect(#Support.idsOf(world, root)):toBe(0)
-			origin:set { x = 0, y = 0, z = 0 }
-			world.settle()
+			move { x = 0, y = 0, z = 0 }
 			expect(#Support.idsOf(world, root)):toBe(2)
 			dispose()
 			expect(world.host.liveNodes()):toBe(before)
 		end)
 	end)
-
 	describe("LayerStack push and pop churn", function()
-		type Layer = { id: string }
-
-		local function mountStack(layers: Compose.Value<{ Layer }>)
-			return world.runtime.mount(function()
-				return world.create "Root" {
-					Compose.LayerStack {
-						from = layers,
-						key = function(layer: Layer)
-							return layer.id
-						end,
-						render = function(
-							layer: Compose.ReadOnlyValue<Layer>,
-							state: Compose.ReadOnlyValue<Compose.LayerStackState>
-						)
-							return world.create "Layer" {
-								Id = function(use)
-									return use(layer).id
-								end,
-								Top = function(use)
-									return use(state).top
-								end,
-								Covered = function(use)
-									return use(state).covered
-								end,
-								DepthFromTop = function(use)
-									return use(state).depthFromTop
-								end,
-							}
-						end,
-					},
+		local function mountStack(initial: string)
+			local layers = Compose.cell(List.words(initial))
+			local dispose, root = List.frame(world, function()
+				return Compose.LayerStack {
+					from = layers,
+					key = List.idOf,
+					render = function(
+						layer: Compose.ReadOnlyValue<List.Item>,
+						state: Compose.ReadOnlyValue<Compose.LayerStackState>
+					)
+						return world.create "Layer" {
+							Id = List.idFrom(layer),
+							Top = function(use)
+								return use(state).top
+							end,
+							Covered = function(use)
+								return use(state).covered
+							end,
+							DepthFromTop = function(use)
+								return use(state).depthFromTop
+							end,
+						}
+					end,
 				}
-			end, world.root)
+			end)
+			return dispose, root, List.setter(world, layers)
 		end
-
 		it("keeps the world layer's node through twenty modal cycles", function()
-			local layers = Compose.cell<<{ Layer }>> { { id = "world" } }
-			local dispose, root = mountStack(layers)
+			local dispose, root, set = mountStack "world"
 			local worldNode = world.host.childrenOf(root)[1]
 			for cycle = 1, 20 do
-				layers:set { { id = "world" }, { id = "modal" .. cycle } }
-				world.settle()
-				expect({
-					world.host.childrenOf(root)[1] == worldNode,
-					world.host.propertyOf(worldNode, "Covered"),
-					world.host.propertyOf(worldNode, "Top"),
-				}):toEqual { true, true, false }
-				layers:set { { id = "world" } }
-				world.settle()
-				expect({
-					world.host.childrenOf(root)[1] == worldNode,
-					world.host.propertyOf(worldNode, "Covered"),
-					world.host.propertyOf(worldNode, "Top"),
-				}):toEqual { true, false, true }
+				for _, covered in { true, false } do
+					set(List.words(if covered then "world modal" .. cycle else "world"))
+					expect(world.host.childrenOf(root)[1]):toBe(worldNode)
+					expect(List.props(world, worldNode, "Covered", "Top")):toEqual { covered, not covered }
+				end
 			end
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)
-
 		it("gives every layer of a deep stack its depth from the top", function()
-			local dispose, root = mountStack(Compose.cell<<{ Layer }>> { { id = "a" }, { id = "b" }, { id = "c" } })
-			local c = world.host.childrenOf(root)
-			expect({
-				world.host.propertyOf(c[1], "DepthFromTop"),
-				world.host.propertyOf(c[2], "DepthFromTop"),
-				world.host.propertyOf(c[3], "DepthFromTop"),
-				world.host.propertyOf(c[3], "Top"),
-				world.host.propertyOf(c[3], "Covered"),
-			}):toEqual { 2, 1, 0, true, false }
+			local dispose, root = mountStack "a b c"
+			local layers = world.host.childrenOf(root)
+			for index, depth in { 2, 1, 0 } do
+				expect(world.host.propertyOf(layers[index], "DepthFromTop")):toBe(depth)
+			end
+			expect(List.props(world, layers[3], "Top", "Covered")):toEqual { true, false }
 			dispose()
 		end)
 	end)
-
 	describe("OrderedCollection adversarial updates", function()
-		type Row = { id: string }
-
 		local function mountWindowed(
-			list: Compose.Value<{ Row }>,
-			viewport: Compose.Value<Compose.OrderedCollectionViewport>,
-			render: (Compose.ReadOnlyValue<Row>) -> Compose.Node
+			initial: { List.Item },
+			render: (Compose.ReadOnlyValue<List.Item>, unknown, unknown) -> Compose.Node
 		)
-			local layout: Compose.OrderedCollectionLayout = { itemSize = 10 }
-			return world.runtime.mount(function()
-				return world.create "Frame" {
-					Compose.OrderedCollection {
-						from = list,
-						key = function(row: Row)
-							return row.id
-						end,
-						mode = "windowed",
-						viewport = viewport,
-						layout = layout,
-						render = function(value)
-							return render(value)
-						end,
-					},
-				}
-			end, world.root)
-		end
-
-		it("absorbs a reorder and a viewport move landing in one batch", function()
-			local items: { Row } = {}
-			for index = 1, 40 do
-				items[index] = { id = "r" .. index }
-			end
-			local list = Compose.cell(items)
+			local list = Compose.cell(initial)
 			local viewport = Compose.cell<<Compose.OrderedCollectionViewport>> { offset = 0, size = 30 }
-			local dispose, root = mountWindowed(list, viewport, function(value)
-				return world.create "Row" {
-					Id = function(use)
-						return use(value).id
+			local layout: Compose.OrderedCollectionLayout = { itemSize = 10 }
+			local dispose, root = List.frame(world, function()
+				return Compose.OrderedCollection {
+					from = list,
+					key = List.idOf,
+					mode = "windowed",
+					viewport = viewport,
+					layout = layout,
+					render = function(value)
+						return render(value, nil, nil)
 					end,
 				}
 			end)
-			expect(Support.idsOf(world, root)):toEqual { "r1", "r2", "r3" }
+			return dispose, root, list, viewport
+		end
+		it("absorbs a reorder and a viewport move landing in one batch", function()
+			local items = List.numbered(40, "r")
+			local dispose, root, list, viewport = mountWindowed(items, List.idRow(world, "Row"))
+			expect(List.order(world, root)):toBe "r1 r2 r3"
 			world.batch(function()
-				local allocateRows: (number, Row?) -> { Row } = table.create
-				local reversed: { Row } = allocateRows(40)
+				local reversed: { List.Item } = {}
 				for index = 40, 1, -1 do
 					table.insert(reversed, items[index])
 				end
@@ -274,32 +181,18 @@ describe("crowd tier under churn", function()
 				viewport:set { offset = 100, size = 30 }
 			end)
 			world.settle()
-			expect(Support.idsOf(world, root)):toEqual { "r30", "r29", "r28" }
+			expect(List.order(world, root)):toBe "r30 r29 r28"
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)
 		end)
-
 		it("comes back to baseline after a churn-and-scroll marathon", function()
-			local population = 0
-			local function fresh(count: number): { Row }
-				local allocateRows: (number, Row?) -> { Row } = table.create
-				local rows: { Row } = allocateRows(count)
-				for index = 1, count do
-					population += 1
-					rows[index] = { id = "gen" .. population }
-				end
-				return rows
-			end
-			local list = Compose.cell(fresh(50))
-			local viewport = Compose.cell<<Compose.OrderedCollectionViewport>> { offset = 0, size = 30 }
-			local dispose = mountWindowed(list, viewport, function()
+			local dispose, _, list, viewport = mountWindowed(List.numbered(50, "gen0-"), function()
 				return world.create "Row" {}
 			end)
+			local set, scroll = List.setter(world, list), List.setter(world, viewport)
 			for round = 1, 10 do
-				viewport:set { offset = round * 40, size = 30 }
-				world.settle()
-				list:set(fresh(50))
-				world.settle()
+				scroll { offset = round * 40, size = 30 }
+				set(List.numbered(50, "gen" .. round .. "-"))
 			end
 			dispose()
 			expect(world.host.liveNodes()):toBe(1)

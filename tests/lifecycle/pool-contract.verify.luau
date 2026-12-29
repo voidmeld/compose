@@ -1,109 +1,73 @@
 --!strict
-
 local Compose = require "../../src/core"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
 type Resource = { serial: number }
-
-local function makePool(owner: Compose.Owner, maxRetained: number)
-	local created = 0
-	local destroyed: { [Resource]: number } = {}
-	local pool = Compose.withOwner(owner, function()
-		return Compose.createPool {
-			create = function(): Resource
-				created += 1
-				return { serial = created }
-			end,
-			destroy = function(resource: Resource)
-				destroyed[resource] = (destroyed[resource] or 0) + 1
-			end,
-			maxRetained = maxRetained,
-		}
+type Counts = { created: number, destroyed: { [Resource]: number } }
+local function case(name: string, maxRetained: number, body: (Compose.Pool<Resource>, Counts, Compose.Owner) -> ())
+	it(name, function()
+		local owner, counts: Counts = Compose.createOwner(), { created = 0, destroyed = {} }
+		local pool = Compose.withOwner(owner, function()
+			return Compose.createPool {
+				create = function(): Resource
+					counts.created += 1
+					return { serial = counts.created }
+				end,
+				destroy = function(resource: Resource)
+					counts.destroyed[resource] = (counts.destroyed[resource] or 0) + 1
+				end,
+				maxRetained = maxRetained,
+			}
+		end)
+		body(pool, counts, owner)
+		Compose.owner.dispose(owner)
 	end)
-	return pool, function(): number
-		return created
-	end, destroyed
 end
-
+local function acquireThree(pool: Compose.Pool<Resource>)
+	return pool.acquire(), pool.acquire(), pool.acquire()
+end
+local function destroyedTimes(counts: Counts): { number }
+	local times: { number } = {}
+	for _, count in counts.destroyed do
+		table.insert(times, count)
+	end
+	return times
+end
 describe("pool identity contract", function()
-	it("never hands the same resource to two holders at once", function()
-		local owner = Compose.createOwner()
-		local pool = makePool(owner, 4)
-
-		local first = pool.acquire()
-		local second = pool.acquire()
-		local third = pool.acquire()
-		expect(first.value ~= second.value):toBe(true)
-		expect(first.value ~= third.value):toBe(true)
-		expect(second.value ~= third.value):toBe(true)
+	case("never hands the same resource to two holders at once", 4, function(pool)
+		local first, second, third = acquireThree(pool)
+		expect({ first.value ~= second.value, first.value ~= third.value, second.value ~= third.value }):toEqual {
+			true,
+			true,
+			true,
+		}
 		expect(pool.active()):toBe(3)
-
 		local released = first.value
 		first.release()
-		local fourth = pool.acquire()
-		expect(fourth.value):toBe(released)
-		expect(fourth.value ~= second.value):toBe(true)
-		expect(fourth.value ~= third.value):toBe(true)
-		Compose.owner.dispose(owner)
+		local fourth = pool.acquire().value
+		expect({ fourth == released, fourth ~= second.value, fourth ~= third.value }):toEqual { true, true, true }
 	end)
-
-	it("destroys idle and leased resources exactly once on owner disposal", function()
-		local owner = Compose.createOwner()
-		local pool, createdCount, destroyed = makePool(owner, 4)
-
-		local idleOne = pool.acquire()
-		local idleTwo = pool.acquire()
-		local held = pool.acquire()
+	case("destroys idle and leased resources exactly once on owner disposal", 4, function(pool, counts, owner)
+		local idleOne, idleTwo, held = acquireThree(pool)
 		idleOne.release()
 		idleTwo.release()
-		expect(pool.idle()):toBe(2)
-		expect(pool.active()):toBe(1)
-
+		expect({ pool.idle(), pool.active() }):toEqual { 2, 1 }
 		Compose.owner.dispose(owner)
-
-		expect(createdCount()):toBe(3)
-		local total = 0
-		for _, times in destroyed do
-			expect(times):toBe(1)
-			total += 1
-		end
-		expect(total):toBe(3)
-
+		expect({ counts.created, destroyedTimes(counts) }):toEqual { 3, { 1, 1, 1 } }
 		held.release()
-		expect(destroyed[held.value]):toBe(1)
+		expect(counts.destroyed[held.value]):toBe(1)
 	end)
-
-	it("bounds retention at maxRetained and reuses newest-idle first, by identity", function()
-		local owner = Compose.createOwner()
-		local pool, createdCount, destroyed = makePool(owner, 2)
-
-		local a = pool.acquire()
-		local b = pool.acquire()
-		local c = pool.acquire()
-		local valueA, valueB, valueC = a.value, b.value, c.value
+	case("bounds retention at maxRetained and reuses newest-idle first, by identity", 2, function(pool, counts)
+		local a, b, c = acquireThree(pool)
+		local values = { a.value, b.value, c.value }
 		a.release()
 		b.release()
 		c.release()
-
-		expect(pool.idle()):toBe(2)
-		local destroyedTotal = 0
-		for _ in destroyed do
-			destroyedTotal += 1
-		end
-		expect(destroyedTotal):toBe(1)
-
-		local next = pool.acquire()
-		expect(next.value == valueA or next.value == valueB or next.value == valueC):toBe(true)
-		expect(destroyed[next.value]):toBeNil()
-		expect(createdCount()):toBe(3)
-		Compose.owner.dispose(owner)
+		expect({ pool.idle(), #destroyedTimes(counts) }):toEqual { 2, 1 }
+		local reused = pool.acquire().value
+		expect({ table.find(values, reused) ~= nil, counts.destroyed[reused], counts.created }):toEqual { true, nil, 3 }
 	end)
-
-	it("keeps a double release from freeing a slot twice", function()
-		local owner = Compose.createOwner()
-		local pool, createdCount = makePool(owner, 2)
+	case("keeps a double release from freeing a slot twice", 2, function(pool, counts)
 		local lease = pool.acquire()
 		local value = lease.value
 		lease.release()
@@ -114,12 +78,8 @@ describe("pool identity contract", function()
 			reused.release()
 			expect(pool.idle()):toBe(1)
 		end
-		expect(createdCount()):toBe(1)
-		local first = pool.acquire()
-		local second = pool.acquire()
-		expect(first.value ~= second.value):toBe(true)
-		Compose.owner.dispose(owner)
+		expect(counts.created):toBe(1)
+		expect(pool.acquire().value ~= pool.acquire().value):toBe(true)
 	end)
 end)
-
 return nil

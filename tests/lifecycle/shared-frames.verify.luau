@@ -1,18 +1,22 @@
 --!strict
-
 local Compose = require "../../src/core"
 local TestScene = require "../../test-scene"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
 describe("one host driving several runtimes", function()
-	it("defers compaction until the outer frame completes after a nested frame removes a listener", function(own)
-		local host = TestScene.create()
+	local function runtimeOn(host: TestScene.TestScene, own: (() -> ()) -> ())
 		local runtime = Compose.createRuntime(host.adapter)
 		local owner = Compose.createOwner(runtime.reactor)
-		local seen = 0
+		own(function()
+			Compose.owner.dispose(owner)
+			runtime:dispose()
+		end)
+		return runtime, owner
+	end
+	it("defers compaction until the outer frame completes after a nested frame removes a listener", function(own)
+		local host, seen = TestScene.create(), 0
+		local runtime, owner = runtimeOn(host, own)
 		local timeline = Compose.withOwner(owner, function()
 			runtime.scheduler().after(0, function()
 				host.step(0.01)
@@ -22,91 +26,59 @@ describe("one host driving several runtimes", function()
 			end)
 			return runtime.timeline { duration = 1 }
 		end)
-		own(function()
-			Compose.owner.dispose(owner)
-			runtime:dispose()
-		end)
-		expect(function()
-			host.step(0.01)
-		end).never:toThrow()
-		expect(seen):toBe(1)
-		expect(timeline.elapsed:peek()):toBe(0.02)
-		expect(host.counts().frameListeners):toBe(1)
+		local ok = pcall(host.step, 0.01)
+		local mid = { ok, seen, timeline.elapsed:peek(), host.counts().frameListeners }
 		Compose.owner.dispose(owner)
-		expect(host.counts().frameListeners):toBe(0)
+		expect({ mid, host.counts().frameListeners }):toEqual { { true, 1, 0.02, 1 }, 0 }
 	end)
-
-	it("continues frame work after a callback failure and releases the shared subscription", function()
+	it("continues frame work after a callback failure and releases the shared subscription", function(own)
 		local host = TestScene.create()
-		local runtime = Compose.createRuntime(host.adapter)
-		local owner = Compose.createOwner(runtime.reactor)
+		local runtime, owner = runtimeOn(host, own)
 		local timeline = Compose.withOwner(owner, function()
 			runtime.scheduler().after(0, function()
 				error "frame callback failed"
 			end)
 			return runtime.timeline { duration = 1 }
 		end)
-		expect(function()
-			host.step(0.5)
-		end):toThrow "frame callback failed"
-		expect(timeline.elapsed:peek()):toBe(0.5)
+		local ok, err = pcall(host.step, 0.5)
+		local elapsed = timeline.elapsed:peek()
 		host.step(0.5)
-		expect(timeline.completed:peek()):toBe(true)
-		expect(host.counts().frameListeners):toBe(0)
-		Compose.owner.dispose(owner)
-		runtime:dispose()
+		expect({ ok, elapsed, timeline.completed:peek(), host.counts().frameListeners }):toEqual { false, 0.5, true, 0 }
+		expect(tostring(err)):toContain "frame callback failed"
 	end)
-
-	it("gives each runtime its own listener on the one clock, in the order they took it", function()
+	it("gives each runtime its own listener on the one clock, in the order they took it", function(own)
 		Compose.__resetForTests()
-		local host = TestScene.create()
-		local first = Compose.createRuntime(host.adapter)
-		local second = Compose.createRuntime(host.adapter)
-
-		local order: { string } = {}
-		local firstTarget = Compose.cell(0)
-		local secondTarget = Compose.cell(0)
-		local watcher = Compose.createOwner(first.reactor)
-		local later = Compose.createOwner(second.reactor)
-		local firstSpring = Compose.withOwner(watcher, function()
-			return first.spring(Support.readOf(firstTarget), { period = 0.1 })
-		end)
-		local secondSpring = Compose.withOwner(later, function()
-			return second.spring(Support.readOf(secondTarget), { period = 0.1 })
-		end)
-
-		Compose.owner.watch(watcher, function(use)
-			use(firstSpring)
-			table.insert(order, "first")
-		end)
-		Compose.owner.watch(later, function(use)
-			use(secondSpring)
-			table.insert(order, "second")
-		end)
-		table.clear(order)
-
+		local host, order: { string } = TestScene.create(), {}
+		local first, watcher = runtimeOn(host, own)
+		local second, later = runtimeOn(host, own)
+		local function springOn(runtime: Compose.Runtime, owner: Compose.Owner, name: string)
+			local target = Compose.cell(0)
+			local spring = Compose.withOwner(owner, function()
+				return runtime.spring(Support.readOf(target), { period = 0.1 })
+			end)
+			Compose.owner.watch(owner, function(use)
+				use(spring)
+				table.insert(order, name)
+			end)
+			return target, spring
+		end
+		local firstTarget, firstSpring = springOn(first, watcher, "first")
+		local secondTarget, secondSpring = springOn(second, later, "second")
 		firstTarget:set(10)
 		secondTarget:set(10)
 		first:settle()
 		second:settle()
 		table.clear(order)
 		expect(host.counts().frameListeners):toBe(2)
-
 		host.step(1 / 60)
 		first:settle()
 		second:settle()
-
 		expect(order):toEqual { "first", "second" }
-		expect(firstSpring:peek()).never:toBe(0)
-		expect(secondSpring:peek()).never:toBe(0)
-
+		expect({ firstSpring:peek() == 0, secondSpring:peek() == 0 }):toEqual { false, false }
 		Compose.owner.dispose(watcher)
 		expect(host.counts().frameListeners):toBe(1)
 		Compose.owner.dispose(later)
 		expect(host.counts().frameListeners):toBe(0)
-		first:dispose()
-		second:dispose()
 	end)
 end)
-
 return nil

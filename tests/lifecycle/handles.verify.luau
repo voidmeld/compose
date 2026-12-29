@@ -1,99 +1,70 @@
 --!strict
-
 local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
+type Counts = { torn: number, fired: number }
+local function fixture()
+	local world, counts: Counts = Support.world(), { torn = 0, fired = 0 }
+	world.host.declareEvent("Frame", "Activated")
+	local function tear()
+		counts.torn += 1
+	end
+	local resource = Compose.createSharedResource(function()
+		return 1, tear
+	end)
+	return world, counts, resource, tear
+end
+local function mountConnected(world: Support.World, counts: Counts, tear: () -> ())
+	local handles: { () -> () } = {}
+	local dispose, node = world.runtime.mount(function()
+		Compose.cleanup(tear)
+		local frame = world.create "Frame" {}
+		handles[1] = world.runtime.connect(frame, "Activated", function()
+			counts.fired += 1
+		end)
+		handles[2] = world.runtime:watch(function() end)
+		return frame
+	end, world.root)
+	return dispose, node, handles
+end
 describe("lifetime handles", function()
 	it("is safe to call twice, every one of them", function()
-		local world = Support.world()
-		world.host.declareEvent("Frame", "Activated")
-		local torn = 0
-
-		local disconnect: () -> (), stopWatch: () -> ()
-		local dispose = world.runtime.mount(function()
-			Compose.cleanup(function()
-				torn += 1
-			end)
-			local frame = world.create "Frame" {}
-			disconnect = world.runtime.connect(frame, "Activated", function() end)
-			stopWatch = world.runtime:watch(function() end)
-			return frame
-		end, world.root)
-		local resource = Compose.createSharedResource(function()
-			return 1, function()
-				torn += 1
-			end
-		end)
+		local world, counts, resource, tear = fixture()
+		local dispose, _, handles = mountConnected(world, counts, tear)
 		local _value, release = resource.detached()
-
 		for _ = 1, 3 do
-			disconnect()
-			stopWatch()
+			handles[1]()
+			handles[2]()
 			release()
 		end
 		dispose()
 		dispose()
-
-		expect(torn):toBe(2)
-		expect(world.host.liveNodes()):toBe(1)
+		expect({ counts.torn, world.host.liveNodes() }):toEqual { 2, 1 }
 	end)
-
 	it("releases what a partially constructed subtree already took", function()
-		local world = Support.world()
-		local torn = 0
+		local world, counts, resource, tear = fixture()
 		local before = world.host.liveNodes()
-
-		local resource = Compose.createSharedResource(function()
-			return 1, function()
-				torn += 1
-			end
-		end)
-
-		local ok = pcall(function()
-			world.runtime.mount(function()
-				resource()
-				Compose.cleanup(function()
-					torn += 1
-				end)
-				local Frame = world.create "Frame"
-				local node = Frame {}
-				local _ = node
-				error "the component failed after taking things"
-			end, world.root)
-		end)
-
-		expect(ok):toBe(false)
-		expect(torn):toBe(2)
-		expect(world.host.liveNodes()):toBe(before)
-	end)
-
-	it("releases a connection exactly once when the subtree goes", function()
-		local world = Support.world()
-		world.host.declareEvent("Frame", "Activated")
-		local fired = 0
-		local disconnect: () -> ()
-
-		local dispose, node = world.runtime.mount(function()
-			local frame = world.create "Frame" {}
-			disconnect = world.runtime.connect(frame, "Activated", function()
-				fired += 1
-			end)
-			return frame
+		local ok = pcall(world.runtime.mount, function(): Compose.Node
+			resource()
+			Compose.cleanup(tear)
+			world.create "Frame" {}
+			error "the component failed after taking things"
 		end, world.root)
-
+		expect({ ok, counts.torn, world.host.liveNodes() }):toEqual { false, 2, before }
+	end)
+	it("releases a connection exactly once when the subtree goes", function()
+		local world, counts, _, tear = fixture()
+		local dispose, node, handles = mountConnected(world, counts, tear)
 		world.host.dispatch(node, "Activated")
-		expect(fired):toBe(1)
-
+		expect(counts.fired):toBe(1)
 		dispose()
-		local ok = pcall(disconnect)
-		expect(ok):toBe(true)
-		expect(fired):toBe(1)
-		expect(world.host.isAlive(node)):toBe(false)
-		expect(world.host.liveNodes()):toBe(1)
+		expect({ pcall(handles[1]), counts.fired, world.host.isAlive(node), world.host.liveNodes() }):toEqual {
+			true,
+			1,
+			false,
+			1,
+		}
 	end)
 end)
-
 return nil

@@ -4,20 +4,13 @@ local Json = require "@std/json"
 local Support = require "../support"
 
 local function value(input: unknown): Json.Value
-	if input == nil then
-		return nil
-	end
-	if type(input) == "string" or type(input) == "number" or type(input) == "boolean" then
+	if input == nil or type(input) == "string" or type(input) == "number" or type(input) == "boolean" then
 		return input
 	end
-	local fields = Support.record(input)
-	local array: Json.Array = {}
-	local object: Json.Object = {}
-	local hasNames = false
-	for key, element in fields do
+	local array: Json.Array, object: Json.Object, hasNames = {}, {}, false
+	for key, element in Support.record(input) do
 		if type(key) == "string" then
-			hasNames = true
-			object[key] = value(element)
+			hasNames, object[key] = true, value(element)
 		else
 			assert(type(key) == "number")
 			array[key] = value(element)
@@ -27,9 +20,8 @@ local function value(input: unknown): Json.Value
 end
 
 local function object(input: unknown): Json.Object
-	local fields = Support.record(input)
 	local result: Json.Object = {}
-	for key, element in fields do
+	for key, element in Support.record(input) do
 		assert(type(key) == "string")
 		result[key] = value(element)
 	end

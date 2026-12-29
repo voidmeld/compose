@@ -1,141 +1,96 @@
 --!strict
-
 local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
-local function fixture(): (Compose.Slot, Compose.Owner)
-	local owner = Compose.createOwner()
-	return Compose.createSlot(owner), owner
+local function noop() end
+local function record(attached: Compose.Owner, log: { string }, tag: string)
+	Compose.owner.own(attached, function()
+		table.insert(log, tag)
+	end)
 end
-
+local function recording(log: { string }, tag: string)
+	return function(attached: Compose.Owner)
+		record(attached, log, tag)
+	end
+end
+local function case(name: string, body: (Compose.Slot, Compose.Owner, { string }) -> ())
+	it(name, function()
+		local owner = Compose.createOwner()
+		body(Compose.createSlot(owner), owner, {})
+		Compose.owner.dispose(owner)
+	end)
+end
 describe("replacement slot", function()
-	it("attaches under a fresh owner and keeps it until replaced", function()
-		local slot, owner = fixture()
-		local log: { string } = {}
-		local first, second = {}, {}
-		expect(slot.bind(first, function(attached)
-			Compose.owner.own(attached, function()
-				table.insert(log, "first released")
-			end)
-			table.insert(log, "first attached")
-		end)):toBe(true)
-		expect(slot.current()):toBe(first)
-		expect(slot.bind(second, function(attached)
-			Compose.owner.own(attached, function()
-				table.insert(log, "second released")
-			end)
-			table.insert(log, "second attached")
-		end)):toBe(true)
-		expect(slot.current()):toBe(second)
+	case("attaches under a fresh owner and keeps it until replaced", function(slot, owner, log)
+		for _, name in { "first", "second" } do
+			local key = {}
+			expect(slot.bind(key, function(attached)
+				record(attached, log, name .. " released")
+				table.insert(log, name .. " attached")
+			end)):toBe(true)
+			expect(slot.current()):toBe(key)
+		end
 		expect(log):toEqual { "first attached", "second attached", "first released" }
 		Compose.owner.dispose(owner)
-		expect(log[#log]):toBe "second released"
-		expect(slot.current()):toBeNil()
+		expect({ log[#log], slot.current() }):toEqual { "second released", nil }
 	end)
-
-	it("treats a rebind of the current key as a no-op", function()
-		local slot, owner = fixture()
-		local key = {}
-		local attaches = 0
+	case("treats a rebind of the current key as a no-op", function(slot)
+		local key, attaches = {}, 0
 		local function attach()
 			attaches += 1
 		end
-		expect(slot.bind(key, attach)):toBe(true)
-		expect(slot.bind(key, attach)):toBe(false)
-		expect(attaches):toBe(1)
-		Compose.owner.dispose(owner)
+		expect({ slot.bind(key, attach), slot.bind(key, attach), attaches }):toEqual { true, false, 1 }
 	end)
-
-	it("keeps the current attachment and releases the staged one when attach throws", function()
-		local slot, owner = fixture()
-		local released: { string } = {}
-		slot.bind("old", function(attached)
-			Compose.owner.own(attached, function()
-				table.insert(released, "old")
-			end)
+	case("keeps the current attachment and releases the staged one when attach throws", function(slot, owner, released)
+		slot.bind("old", recording(released, "old"))
+		local ok, message = pcall(slot.bind, "new", function(attached: Compose.Owner): ()
+			record(attached, released, "staged")
+			error("attach failed", 0)
 		end)
-		local ok, message = pcall(function()
-			return slot.bind("new", function(attached)
-				Compose.owner.own(attached, function()
-					table.insert(released, "staged")
-				end)
-				error("attach failed", 0)
-			end)
-		end)
-		expect(ok):toBe(false)
-		expect(message):toBe "attach failed"
-		expect(slot.current()):toBe "old"
-		expect(released):toEqual { "staged" }
+		expect({ ok, message, slot.current(), released }):toEqual { false, "attach failed", "old", { "staged" } }
 		Compose.owner.dispose(owner)
 		expect(released):toEqual { "staged", "old" }
 	end)
-
-	it("activates the staged owner while attaching", function()
-		local slot, owner = fixture()
-		local seen: Compose.Owner? = nil
-		local given: Compose.Owner? = nil
+	case("activates the staged owner while attaching", function(slot)
+		local seen: Compose.Owner?, given: Compose.Owner? = nil, nil
 		slot.bind("key", function(attached)
-			given = attached
-			seen = Compose.currentOwner()
+			given, seen = attached, Compose.currentOwner()
 		end)
 		expect(seen == given):toBe(true)
-		Compose.owner.dispose(owner)
 	end)
-
-	it("releases only the current key, from outside or from the attachment's own callback", function()
-		local slot, owner = fixture()
-		local released = 0
-		local callback: (() -> ())? = nil
-		slot.bind("a", function(attached, release)
-			callback = release
-			Compose.owner.own(attached, function()
-				released += 1
+	case(
+		"releases only the current key, from outside or from the attachment's own callback",
+		function(slot, _, released)
+			local callback: (() -> ())? = nil
+			slot.bind("a", function(attached, release)
+				callback = release
+				record(attached, released, "a")
 			end)
-		end)
-		expect(slot.release "other"):toBe(false)
-		expect((Support.required(callback))()):toBeNil()
-		expect(slot.current()):toBeNil()
-		expect(released):toBe(1)
-		expect(slot.release "a"):toBe(false)
-		slot.bind("b", function() end);
-		(Support.required(callback))()
-		expect(slot.current()):toBe "b"
-		Compose.owner.dispose(owner)
-	end)
-
-	it("ignores a release raised while attaching, before the key is current", function()
-		local slot, owner = fixture()
+			expect(slot.release "other"):toBe(false)
+			expect((Support.required(callback))()):toBeNil()
+			expect({ slot.current(), #released, slot.release "a" }):toEqual { nil, 1, false }
+			slot.bind("b", noop);
+			(Support.required(callback))()
+			expect(slot.current()):toBe "b"
+		end
+	)
+	case("ignores a release raised while attaching, before the key is current", function(slot)
 		slot.bind("a", function(_, release)
 			release()
 		end)
 		expect(slot.current()):toBe "a"
-		Compose.owner.dispose(owner)
 	end)
-
-	it("lets the last bind win when attach binds another key", function()
-		local slot, owner = fixture()
-		local released: { string } = {}
+	case("lets the last bind win when attach binds another key", function(slot, owner, released)
 		slot.bind("outer", function(attached)
-			Compose.owner.own(attached, function()
-				table.insert(released, "outer")
-			end)
-			slot.bind("inner", function(innerOwner)
-				Compose.owner.own(innerOwner, function()
-					table.insert(released, "inner")
-				end)
-			end)
+			record(attached, released, "outer")
+			slot.bind("inner", recording(released, "inner"))
 		end)
-		expect(slot.current()):toBe "outer"
-		expect(released):toEqual { "inner" }
+		expect({ slot.current(), released }):toEqual { "outer", { "inner" } }
 		Compose.owner.dispose(owner)
 		expect(released):toEqual { "inner", "outer" }
 	end)
-
-	it("refuses binds after the owner is disposed without running attach", function()
-		local slot, owner = fixture()
+	case("refuses binds after the owner is disposed without running attach", function(slot, owner)
 		Compose.owner.dispose(owner)
 		local attached = false
 		expect(slot.bind("a", function()
@@ -143,80 +98,48 @@ describe("replacement slot", function()
 		end)):toBe(false)
 		expect(attached):toBe(false)
 	end)
-
-	it("releases the staged attachment when the slot is disposed during attach", function()
-		local slot, owner = fixture()
-		local released = 0
+	case("releases the staged attachment when the slot is disposed during attach", function(slot, _, released)
 		expect(slot.bind("a", function(attached)
-			Compose.owner.own(attached, function()
-				released += 1
-			end)
+			record(attached, released, "a")
 			slot.dispose()
 		end)):toBe(false)
-		expect(released):toBe(1)
-		expect(slot.current()):toBeNil()
-		Compose.owner.dispose(owner)
+		expect({ #released, slot.current() }):toEqual { 1, nil }
 	end)
-
-	it("disposes the current attachment with dispose and leaves the parent alive", function()
-		local slot, owner = fixture()
-		local released = 0
-		slot.bind("a", function(attached)
-			Compose.owner.own(attached, function()
-				released += 1
-			end)
-		end)
+	case("disposes the current attachment with dispose and leaves the parent alive", function(slot, owner, released)
+		slot.bind("a", recording(released, "a"))
 		slot.dispose()
 		slot.dispose()
-		expect(released):toBe(1)
-		expect(Compose.owner.isDisposed(owner)):toBe(false)
+		expect({ #released, Compose.owner.isDisposed(owner) }):toEqual { 1, false }
 		Compose.owner.dispose(owner)
-		expect(released):toBe(1)
+		expect(#released):toBe(1)
 	end)
-
-	it("reports every failure when the replaced attachment fails to release", function()
-		local slot, owner = fixture()
+	case("reports every failure when the replaced attachment fails to release", function(slot)
 		slot.bind("a", function(attached)
 			Compose.owner.own(attached, function()
 				error("release failed", 0)
 			end)
 		end)
-		local ok, message = pcall(function()
-			return slot.bind("b", function() end)
-		end)
-		expect(ok):toBe(false)
-		expect(message):toBe "release failed"
-		expect(slot.current()):toBe "b"
-		Compose.owner.dispose(owner)
+		local ok, message = pcall(slot.bind, "b", noop)
+		expect({ ok, message, slot.current() }):toEqual { false, "release failed", "b" }
 	end)
-
 	it("uses the active owner and refuses to exist without one", function()
-		local owner = Compose.createOwner()
+		local owner, released: { string } = Compose.createOwner(), {}
 		local slot = Compose.withOwner(owner, function()
 			return Compose.createSlot()
 		end)
-		local released = 0
-		slot.bind("a", function(attached)
-			Compose.owner.own(attached, function()
-				released += 1
-			end)
-		end)
+		slot.bind("a", recording(released, "a"))
 		Compose.owner.dispose(owner)
-		expect(released):toBe(1)
+		expect(#released):toBe(1)
 		expect(function()
 			Compose.createSlot()
 		end):toThrow "slot/no-active-owner"
 		Support.invalidCall("slot/invalid-owner", Compose.createSlot, {})
 	end)
-
-	it("refuses a nil key and a missing attach function", function()
-		local slot, owner = fixture()
+	case("refuses a nil key and a missing attach function", function(slot)
 		expect(function()
-			slot.bind(nil, function() end)
+			slot.bind(nil, noop)
 		end):toThrow "slot/invalid-key"
 		Support.invalidCall("slot/invalid-attach", slot.bind, "a", nil)
-		Compose.owner.dispose(owner)
 	end)
 end)
-
 return nil

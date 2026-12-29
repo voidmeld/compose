@@ -2,284 +2,160 @@
 
 local Compose = require "../../src/core"
 local Support = require "../support"
+local Spec = require "../support/spec"
+local List = require "./keyed-list"
 local Test = require "../harness"
 
-local describe, it, expect = Test.describe, Test.it, Test.expect
+local describe, it, expect, beforeEach = Test.describe, Test.it, Test.expect, Test.beforeEach
 
-type Row = { id: string }
-local ROWS: { Row } = { { id = "a" }, { id = "b" } }
+local rows = Compose.cell(List.words "a b")
+local MOUNT_POINT = "structure/directive-needs-a-mount-point"
+local world: Support.World
 
-local function idOf(row: Row): string
-	return row.id
+local function render(): Compose.Node
+	return world.create "Row" {}
 end
-
-local function rowRender(world: Support.World): (...unknown) -> Compose.Node
-	local Row = world.create "Row"
-	return function()
-		return Row {}
-	end
+local function keyedRows(): Compose.Directive
+	return Compose.keyed { from = rows, key = List.idOf, render = render }
 end
-
-local function refusalOf(body: () -> ()): Compose.Diagnostic
-	local ok, err: unknown = pcall(body)
-	if ok then
-		error("expected a refusal, but the call returned normally", 2)
-	end
-	local parsed = Compose.parseDiagnostic(tostring(err))
-	if parsed == nil then
-		error(("expected a Compose diagnostic, got a raw error: %s"):format(tostring(err)), 2)
-	end
-	return parsed
+local function centre(): (number, number, number)
+	return 0, 0, 0
 end
-
-local function mountChild(world: Support.World, child: () -> ...unknown)
-	world.runtime.mount(function()
-		return world.create "Frame" { child() }
-	end, world.root)
+local function refuses(code: string, summary: string, body: () -> ()): { [string]: string }
+	local refusal = Spec.expectDiag(body, code)
+	expect(refusal.summary):toBe(summary)
+	return refusal.fields
 end
 
 describe("the mount boundary", function()
+	beforeEach(function()
+		world = Support.world()
+	end)
 	it("names keyed when it is mounted as if it were a component", function()
-		local world = Support.world()
-		local refusal = refusalOf(function()
-			Support.invoke(
-				world.runtime.mount,
-				Compose.keyed { from = Compose.cell(ROWS), key = idOf, render = rowRender(world) },
-				world.root
-			)
+		local fields = refuses(MOUNT_POINT, "keyed was called without a mount point", function()
+			Support.invoke(world.runtime.mount, keyedRows(), world.root)
 		end)
-		expect(refusal.code):toBe "structure/directive-needs-a-mount-point"
-		expect(refusal.summary):toBe "keyed was called without a mount point"
-		expect(refusal.fields.actual):toBe "nil nil"
-		expect(refusal.fields.expected):toBe "a mount point, which the parent holding the directive supplies"
-		expect(refusal.fields.contract):toBe(
+		expect(fields.actual):toBe "nil nil"
+		expect(fields.expected):toBe "a mount point, which the parent holding the directive supplies"
+		expect(fields.contract):toBe(
 			"a structural directive is a child, not a component: it is placed in a parent's children "
 				.. "and handed a window on that parent's slot"
 		)
-		expect(refusal.fields.fix):toBe(
+		expect(fields.fix):toBe(
 			"use keyed as a child inside a constructor call -- Frame { ... } -- and pass the component "
 				.. "that returns that node to runtime.mount(component, target)"
 		)
 	end)
-
-	it("names keyed when the directive is called with nothing at all", function()
-		local world = Support.world()
-		local directive = Compose.keyed { from = Compose.cell(ROWS), key = idOf, render = rowRender(world) }
-		expect(function()
-			Support.owned(function(): unknown?
-				Support.invoke(directive, nil)
-				return nil
-			end)
-		end):toThrow "structure/directive-needs-a-mount-point"
-	end)
-
-	it("names the primitive when it is handed the parent node instead of a mount point", function()
-		local world = Support.world()
-		local directive = Compose.keyed { from = Compose.cell(ROWS), key = idOf, render = rowRender(world) }
-		local refusal = refusalOf(function()
-			Support.owned(function(): unknown?
-				Support.invoke(directive, world.root)
-				return nil
+	local function refusesArgument(name: string, argument: () -> unknown)
+		it(name, function()
+			local directive = keyedRows()
+			refuses(MOUNT_POINT, "keyed was called without a mount point", function()
+				Support.owned(function(): unknown?
+					Support.invoke(directive, argument())
+					return nil
+				end)
 			end)
 		end)
-		expect({ refusal.code, refusal.summary }):toEqual {
-			"structure/directive-needs-a-mount-point",
-			"keyed was called without a mount point",
-		}
+	end
+	refusesArgument("names keyed when the directive is called with nothing at all", function()
+		return nil
 	end)
-
+	refusesArgument("names the primitive when it is handed the parent node instead of a mount point", function()
+		return world.root
+	end)
 	it("names every structural primitive mounted as if it were a component", function()
-		local world = Support.world()
-		local rows, render = Compose.cell(ROWS), rowRender(world)
 		local function listRender()
 			return { render() }
 		end
-		local cases: { { name: string, directive: Compose.Directive } } = {
-			{ name = "keyed", directive = Compose.keyed { from = rows, key = idOf, render = render } },
-			{ name = "indexes", directive = Compose.indexes(rows, render) },
-			{ name = "fragment", directive = Compose.fragment(listRender) },
-			{ name = "portal", directive = Compose.portal(world.root, listRender) },
-			{ name = "show", directive = Compose.show(Compose.cell(true), render) },
-			{ name = "switch", directive = Compose.switch(Compose.cell "a", { a = render }) },
-			{ name = "presence", directive = Compose.presence(Compose.cell(true), render) },
-			{
-				name = "MountBudget",
-				directive = Compose.MountBudget { from = rows, key = idOf, render = render, mountsPerFrame = 1 },
-			},
-			{
-				name = "OrderedCollection",
-				directive = Compose.OrderedCollection { from = rows, key = idOf, render = render },
-			},
-			{ name = "LayerStack", directive = Compose.LayerStack { from = rows, key = idOf, render = render } },
-			{
-				name = "SpatialCollection",
-				directive = Compose.SpatialCollection {
-					from = rows,
-					key = idOf,
-					render = render,
-					position = function()
-						return 0, 0, 0
-					end,
-					origin = Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 },
-					tiers = { { name = "full", radius = 100 } },
-				},
+		local open, idOf = Compose.cell(true), List.idOf
+		local cases: { [string]: Compose.Directive } = {
+			keyed = keyedRows(),
+			indexes = Compose.indexes(rows, render),
+			fragment = Compose.fragment(listRender),
+			portal = Compose.portal(world.root, listRender),
+			show = Compose.show(open, render),
+			switch = Compose.switch(Compose.cell "a", { a = render }),
+			presence = Compose.presence(open, render),
+			MountBudget = Compose.MountBudget { from = rows, key = idOf, render = render, mountsPerFrame = 1 },
+			OrderedCollection = Compose.OrderedCollection { from = rows, key = idOf, render = render },
+			LayerStack = Compose.LayerStack { from = rows, key = idOf, render = render },
+			SpatialCollection = Compose.SpatialCollection {
+				from = rows,
+				key = idOf,
+				render = render,
+				position = centre,
+				origin = Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 },
+				tiers = { { name = "full", radius = 100 } },
 			},
 		}
-		for _, case in cases do
-			local refusal = refusalOf(function()
-				Support.invoke(world.runtime.mount, case.directive, world.root)
+		for name, directive in cases do
+			refuses(MOUNT_POINT, name .. " was called without a mount point", function()
+				Support.invoke(world.runtime.mount, directive, world.root)
 			end)
-			expect({ refusal.code, refusal.summary }):toEqual {
-				"structure/directive-needs-a-mount-point",
-				("%s was called without a mount point"):format(case.name),
-			}
 		end
 	end)
-
 	it("still mounts a directive written as a child", function()
-		local world = Support.world()
-		local dispose, root = world.runtime.mount(function()
-			return world.create "Frame" {
-				Compose.keyed { from = Compose.cell(ROWS), key = idOf, render = rowRender(world) },
-			}
-		end, world.root)
+		local dispose, root = List.frame(world, keyedRows)
 		expect(#world.host.childrenOf(root)):toBe(2)
 		dispose()
 	end)
 end)
 
 describe("structural options that used to fail later", function()
+	beforeEach(function()
+		world = Support.world()
+	end)
+	local function mounting(directive: unknown, ...: unknown): () -> ()
+		local arguments = table.pack(...)
+		return function()
+			List.frame(world, function()
+				return Support.invoke(directive, table.unpack(arguments, 1, arguments.n))
+			end)
+		end
+	end
 	it("names a portal target that is not a node", function()
-		local world = Support.world()
-		local refusal = refusalOf(function()
-			mountChild(world, function()
-				return Support.invoke(Compose.portal, nil, function(): { Compose.Node }
-					return {}
-				end)
-			end)
+		local mount = mounting(Compose.portal, nil, function(): { Compose.Node }
+			return {}
 		end)
-		expect({ refusal.code, refusal.summary, refusal.fields.fix }):toEqual {
-			"mount/target-not-a-node",
-			"portal expects a host node to mount into",
-			"pass the layer node itself, e.g. portal(screenLayer, function() ... end)",
-		}
+		local fields = refuses("mount/target-not-a-node", "portal expects a host node to mount into", mount)
+		expect(fields.fix):toBe "pass the layer node itself, e.g. portal(screenLayer, function() ... end)"
 	end)
-
 	it("names a portal builder it cannot call", function()
-		local world = Support.world()
-		expect(function()
-			mountChild(world, function()
-				return Support.invoke(Compose.portal, world.root, "not a function")
-			end)
-		end):toThrow "structure/builder-not-a-function"
+		expect(mounting(Compose.portal, world.root, "not a function")):toThrow "structure/builder-not-a-function"
 	end)
-
-	it("names a fragment builder it cannot call", function()
-		local world = Support.world()
-		expect(function()
-			mountChild(world, function()
-				return Support.invoke(Compose.fragment, "not a function")
-			end)
-		end):toThrow "structure/builder-not-a-function"
-	end)
-
-	it("names presence options that are not a table", function()
-		local world = Support.world()
-		expect(function()
-			mountChild(world, function()
-				return Support.invoke(Compose.presence, Compose.cell(true), rowRender(world), "on-exit")
-			end)
-		end):toThrow "structure/options-not-a-table"
-	end)
-
-	it("names a presence option it does not have", function()
-		local world = Support.world()
-		expect(function()
-			mountChild(world, function()
-				return Support.invoke(
-					Compose.presence,
-					Compose.cell(true),
-					rowRender(world),
-					{ onExit = function() end }
-				)
-			end)
-		end):toThrow "structure/unknown-option"
-	end)
-
-	it("names a presence exit it cannot call", function()
-		local world = Support.world()
-		expect(function()
-			mountChild(world, function()
-				return Support.invoke(Compose.presence, Compose.cell(true), rowRender(world), { exit = "fade" })
-			end)
-		end):toThrow "structure/builder-not-a-function"
-	end)
+	local function rejects(name: string, code: string, directive: unknown, ...: unknown)
+		local mount = mounting(directive, ...)
+		it(name, function()
+			expect(mount):toThrow("structure/" .. code)
+		end)
+	end
+	local presence, open = Compose.presence, Compose.cell(true)
+	rejects("names a fragment builder it cannot call", "builder-not-a-function", Compose.fragment, "not a function")
+	rejects("names presence options that are not a table", "options-not-a-table", presence, open, render, "on-exit")
+	rejects("names a presence option it does not have", "unknown-option", presence, open, render, { onExit = render })
+	rejects("names a presence exit it cannot call", "builder-not-a-function", presence, open, render, { exit = "fade" })
 
 	it("names a status that is not a cell, on every collection that takes one", function()
-		local world = Support.world()
-		local rows, render = Compose.cell(ROWS), rowRender(world)
-		local cases: { { name: string, build: () -> ...unknown } } = {
-			{
-				name = "MountBudget",
-				build = function()
-					return Support.invoke(
-						Compose.MountBudget,
-						{ from = rows, key = idOf, render = render, mountsPerFrame = 1, status = "not a cell" }
-					)
-				end,
-			},
-			{
-				name = "OrderedCollection",
-				build = function()
-					return Support.invoke(
-						Compose.OrderedCollection,
-						{ from = rows, key = idOf, render = render, status = "not a cell" }
-					)
-				end,
-			},
-			{
-				name = "SpatialCollection",
-				build = function()
-					return Support.invoke(Compose.SpatialCollection, {
-						from = rows,
-						key = idOf,
-						render = render,
-						position = function()
-							return 0, 0, 0
-						end,
-						origin = Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 },
-						tiers = { { name = "full", radius = 100 } },
-						status = "not a cell",
-					})
-				end,
+		local cases: { [string]: { [string]: unknown } } = {
+			MountBudget = { mountsPerFrame = 1 },
+			OrderedCollection = {},
+			SpatialCollection = {
+				position = centre,
+				origin = Compose.cell<<Compose.SpatialCollectionPoint>> { x = 0, y = 0, z = 0 },
+				tiers = { { name = "full", radius = 100 } },
 			},
 		}
-		for _, case in cases do
-			local refusal = refusalOf(function()
-				mountChild(world, case.build)
-			end)
-			expect({ refusal.code, refusal.summary, refusal.fields.fix }):toEqual {
-				"structure/status-not-a-cell",
-				("%s was given a status it cannot write to"):format(case.name),
-				"create it once -- local status = Compose.cell(nil) -- and pass that cell",
-			}
+		for name, options in cases do
+			options.from, options.key, options.render, options.status = rows, List.idOf, render, "not a cell"
+			local summary = name .. " was given a status it cannot write to"
+			local mount = mounting(Support.read(Compose, name), options)
+			expect(refuses("structure/status-not-a-cell", summary, mount).fix):toBe "create it once -- local status = Compose.cell(nil) -- and pass that cell"
 		end
 	end)
-
 	it("names controls it cannot fill in", function()
-		local world = Support.world()
-		local refusal = refusalOf(function()
-			mountChild(world, function()
-				return Support.invoke(
-					Compose.OrderedCollection,
-					{ from = Compose.cell(ROWS), key = idOf, render = rowRender(world), controls = "not a table" }
-				)
-			end)
-		end)
-		expect({ refusal.code, refusal.summary }):toEqual {
-			"collection/controls-not-a-table",
-			"OrderedCollection cannot fill in these controls",
-		}
+		local options = { from = rows, key = List.idOf, render = render, controls = "not a table" }
+		local mount = mounting(Compose.OrderedCollection, options)
+		refuses("collection/controls-not-a-table", "OrderedCollection cannot fill in these controls", mount)
 	end)
 end)
 

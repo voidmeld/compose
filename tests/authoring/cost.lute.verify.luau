@@ -1,180 +1,121 @@
 --!strict
-
 local Author = require "../../authoring"
 local Test = require "../harness"
 local Work = require "../support/work"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
 local work = Work.create "authoring"
 local loadAuthor: (string) -> typeof(Author) = work.load
 local Counted = loadAuthor "authoring"
-local SMALL = 1000
-local LARGE = 2 * SMALL
-
-local function sequence(seed: number)
-	local state = seed % 2147483647
-	if state <= 0 then
-		state += 2147483646
-	end
-	return function(): number
-		state = (state * 16807) % 2147483647
-		return state / 2147483647
-	end
+local SMALL, LARGE, ZONES = 1000, 2000, 24
+local ROLES, TAGS = { "panel", "prop", "marker", "item" }, { "low", "medium", "high" }
+local alloc: (number, Author.Entry?) -> { Author.Entry } = table.create
+local function mapping(f: string, a: string): Author.MappingRow
+	return { field = f, attribute = a }
 end
-
-local SEED = 20260830
-local ROLES = { "panel", "prop", "marker", "item" }
-local TAGS = { "low", "medium", "high" }
-local ZONE_COUNT = 24
-
-local function zoneEntries(): { Author.Entry }
-	local allocateEntries: (number, Author.Entry?) -> { Author.Entry } = table.create
-	local entries: { Author.Entry } = allocateEntries(ZONE_COUNT)
-	for index = 1, ZONE_COUNT do
-		entries[index] = { id = ("zone.%04d"):format(index), name = ("Zone %d"):format(index) }
-	end
-	return entries
-end
-
-local function propEntries(count: number, collideIds: boolean?): { Author.Entry }
-	local next = sequence(SEED)
-	local allocateEntries: (number, Author.Entry?) -> { Author.Entry } = table.create
-	local entries: { Author.Entry } = allocateEntries(count)
-	for index = 1, count do
-		local role = ROLES[(index % #ROLES) + 1]
-		local zoneIndex = ((index - 1) % ZONE_COUNT) + 1
-		local tag = TAGS[(index % #TAGS) + 1]
-		local id = if collideIds == true then "panel.z01.e00001" else ("%s.z%02d.e%05d"):format(role, zoneIndex, index)
-		entries[index] = {
-			id = id,
-			role = role,
-			model = ("Model_%04d"):format(math.floor(next() * 9999)),
-			zone = ("zone.%04d"):format(zoneIndex),
-			tag = tag,
-		}
-	end
-	return entries
-end
-
 local ATTRIBUTE_MAPPING: Author.AttributeMapping = {
-	{ field = "id", attribute = "Id" },
-	{ field = "role", attribute = "Role" },
-	{ field = "model", attribute = "Model" },
-	{ field = "zone", attribute = "Zone" },
-	{ field = "tag", attribute = "Tag" },
+	mapping("id", "Id"),
+	mapping("role", "Role"),
+	mapping("model", "Model"),
+	mapping("zone", "Zone"),
+	mapping("tag", "Tag"),
 }
 
+local function zoneEntries(): { Author.Entry }
+	local out: { Author.Entry } = alloc(ZONES)
+	for i = 1, ZONES do
+		out[i] = { id = ("zone.%04d"):format(i), name = ("Zone %d"):format(i) }
+	end
+	return out
+end
+local function propEntries(count: number, collide: boolean?): { Author.Entry }
+	local state, out: { Author.Entry } = 20260830, alloc(count)
+	for i = 1, count do
+		state = (state * 16807) % 2147483647
+		local role, z, tag = ROLES[(i % #ROLES) + 1], ((i - 1) % ZONES) + 1, TAGS[(i % #TAGS) + 1]
+		local id = if collide then "panel.z01.e00001" else ("%s.z%02d.e%05d"):format(role, z, i)
+		local model = ("Model_%04d"):format(math.floor((state / 2147483647) * 9999))
+		out[i] = { id = id, role = role, model = model, zone = ("zone.%04d"):format(z), tag = tag }
+	end
+	return out
+end
 local function rules(zones: Author.EntrySet): Author.Rules
-	local refs: { Author.RefRule } = {
-		{ field = "zone", into = zones },
-		{ field = "tag", oneOf = TAGS },
-	}
-	return {
-		idPattern = "^%l+%.%l%w*%.%l%w*$",
-		unique = true,
-		required = { "model", "role" },
-		refs = refs,
-	}
+	local refs: { Author.RefRule } = { { field = "zone", into = zones }, { field = "tag", oneOf = TAGS } }
+	return { idPattern = "^%l+%.%l%w*%.%l%w*$", unique = true, required = { "model", "role" }, refs = refs }
 end
-
-local function expectBounded(perEntry: number, prepare: (count: number) -> () -> ())
-	local small, large = work.count(prepare(SMALL)).steps, work.count(prepare(LARGE)).steps
-	expect(small):toBeGreaterThan(SMALL)
-	expect(small):toBeLessThan(SMALL * perEntry + 1)
-	expect(large):toBeLessThan(2 * small + 1)
+local function makeSet(name: string, entries: { Author.Entry }): Author.EntrySet
+	return Counted.set { name = name, idKey = "id", entries = entries }
 end
-
-local function zonesOf(entries: { Author.Entry }): Author.EntrySet
-	return Counted.set { name = "zones", idKey = "id", entries = entries }
-end
-
-local function propsOf(count: number, collideIds: boolean?): Author.EntrySet
-	return Counted.set { name = "props", idKey = "id", entries = propEntries(count, collideIds) }
+local function boundedIt(label: string, perEntry: number, prepare: (number) -> () -> ())
+	it(label, function()
+		local small, large = work.count(prepare(SMALL)).steps, work.count(prepare(LARGE)).steps
+		expect(small):toBeGreaterThan(SMALL)
+		expect(small):toBeLessThan(SMALL * perEntry + 1)
+		expect(large):toBeLessThan(2 * small + 1)
+	end)
 end
 
 describe("authoring bake-time cost", function()
-	it("Author.set does a bounded amount of work for each entry", function()
-		expectBounded(2, function(count)
-			local entries = propEntries(count)
-			return function()
-				expect(#Counted.set({ name = "props", idKey = "id", entries = entries }).entries):toBe(count)
-			end
-		end)
+	boundedIt("Author.set does a bounded amount of work for each entry", 2, function(n)
+		local e = propEntries(n)
+		return function()
+			expect(#makeSet("props", e).entries):toBe(n)
+		end
 	end)
-
-	it("Author.validate does a bounded amount of work for each entry", function()
-		expectBounded(15, function(count)
-			local props, declared = propsOf(count), rules(zonesOf(zoneEntries()))
-			return function()
-				expect((Counted.validate(props, declared))):toBe(true)
-			end
-		end)
+	boundedIt("Author.validate does a bounded amount of work for each entry", 15, function(n)
+		local p, r = makeSet("props", propEntries(n)), rules(makeSet("zones", zoneEntries()))
+		return function()
+			expect((Counted.validate(p, r))):toBe(true)
+		end
 	end)
-
-	it("Author.validate does a bounded amount of work for each reference into a set of the same size", function()
-		expectBounded(8, function(count)
-			local props = propsOf(count)
-			local declared: Author.Rules = { refs = { { field = "id", into = props } } }
+	boundedIt(
+		"Author.validate does a bounded amount of work for each reference into a set of the same size",
+		8,
+		function(n)
+			local p = makeSet("props", propEntries(n))
+			local r: Author.Rules = { refs = { { field = "id", into = p } } }
 			return function()
-				expect((Counted.validate(props, declared))):toBe(true)
+				expect((Counted.validate(p, r))):toBe(true)
 			end
-		end)
+		end
+	)
+	boundedIt("Author.validate does a bounded amount of work for each entry when every id collides", 20, function(n)
+		local p, r = makeSet("props", propEntries(n, true)), rules(makeSet("zones", {}))
+		return function()
+			local ok, v = Counted.validate(p, r)
+			expect({ ok, #v }):toEqual { false, 2 * n - 1 }
+		end
 	end)
-
-	it("Author.validate does a bounded amount of work for each entry when every id collides", function()
-		expectBounded(20, function(count)
-			local props, declared = propsOf(count, true), rules(zonesOf {})
-			return function()
-				local ok, violations = Counted.validate(props, declared)
-				expect(ok):toBe(false)
-				expect(#violations):toBe(2 * count - 1)
-			end
-		end)
+	boundedIt("Author.digest does a bounded amount of work for each entry", 270, function(n)
+		local p = makeSet("props", propEntries(n))
+		return function()
+			expect(#Counted.digest(p)):toBe(16)
+		end
 	end)
-
-	it("Author.digest does a bounded amount of work for each entry", function()
-		expectBounded(270, function(count)
-			local props = propsOf(count)
-			return function()
-				expect(#Counted.digest(props)):toBe(16)
-			end
-		end)
+	boundedIt("Author.coverage does a bounded amount of work for each entry", 5, function(n)
+		local p, keys = makeSet("props", propEntries(n)), {}
+		for i, entry in p.entries do
+			keys[i] = p:idOf(entry)
+		end
+		return function()
+			expect(#Counted.coverage(p, keys).missingIds):toBe(0)
+		end
 	end)
-
-	it("Author.coverage does a bounded amount of work for each entry", function()
-		expectBounded(5, function(count)
-			local props = propsOf(count)
-			local keys: { string } = {}
-			for index, entry in props.entries do
-				keys[index] = props:idOf(entry)
+	boundedIt("Author.bake.attributePlan does a bounded amount of work for each entry", 16, function(n)
+		local e = propEntries(n)
+		return function()
+			local total = 0
+			for _, entry in e do
+				total += #Counted.bake.attributePlan(entry, ATTRIBUTE_MAPPING)
 			end
-			return function()
-				expect(#Counted.coverage(props, keys).missingIds):toBe(0)
-			end
-		end)
+			expect(total):toBe(n * #ATTRIBUTE_MAPPING)
+		end
 	end)
-
-	it("Author.bake.attributePlan does a bounded amount of work for each entry", function()
-		expectBounded(16, function(count)
-			local entries = propEntries(count)
-			return function()
-				local total = 0
-				for _, entry in entries do
-					total += #Counted.bake.attributePlan(entry, ATTRIBUTE_MAPPING)
-				end
-				expect(total):toBe(count * #ATTRIBUTE_MAPPING)
-			end
-		end)
-	end)
-
-	it("Author.bake.registryModule does a bounded amount of work for each entry", function()
-		expectBounded(800, function(count)
-			local spec = { name = "PropRegistry", set = propsOf(count), mapping = ATTRIBUTE_MAPPING }
-			return function()
-				expect(#Counted.bake.registryModule(spec)):toBeGreaterThan(0)
-			end
-		end)
+	boundedIt("Author.bake.registryModule does a bounded amount of work for each entry", 800, function(n)
+		local spec = { name = "PropRegistry", set = makeSet("props", propEntries(n)), mapping = ATTRIBUTE_MAPPING }
+		return function()
+			expect(#Counted.bake.registryModule(spec)):toBeGreaterThan(0)
+		end
 	end)
 end)
 

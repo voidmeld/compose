@@ -9,28 +9,31 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local FRAME = 1 / 60
 
+local function hosted()
+	Compose.__resetForTests()
+	local host = TestScene.create()
+	return host, table.clone(host.adapter)
+end
+
+local function expectBetween(value: number, low: number, high: number)
+	expect(value > low and value < high):toBe(true)
+end
+
 describe("host reduced motion default", function()
 	it("applies the host policy to springs, tweens, typed motion, ramps and sequences that name none", function()
-		Compose.__resetForTests()
-		local host = TestScene.create()
+		local host, adapter = hosted()
 		local calm = Compose.cell(true)
-		local adapter = table.clone(host.adapter)
 		adapter.reducedMotion = calm
 		local runtime = Compose.createRuntime(adapter)
 		local target = Compose.cell(0)
 		local finished = false
 		local owner = Compose.createOwner(runtime.reactor)
 		local spring, tween, typed, ramp = Compose.withOwner(owner, function()
-			local function source(use: Compose.Use): number
-				return use(target)
+			local source = Support.readOf(target)
+			local function finish()
+				finished = true
 			end
-			runtime.sequence {
-				steps = { { wait = 5 }, {
-					run = function()
-						finished = true
-					end,
-				} },
-			}
+			runtime.sequence { steps = { { wait = 5 }, { run = finish } } }
 			return runtime.spring(source),
 				runtime.tween(source, { seconds = 1 }),
 				runtime.motion(Compose.numberCodec).tween(source, { seconds = 1 }),
@@ -42,45 +45,34 @@ describe("host reduced motion default", function()
 		expect({ spring:peek(), tween:peek(), typed:peek(), ramp.value:peek() }):toEqual { 10, 10, 10, 10 }
 		expect(finished):toBe(true)
 		expect(host.counts().frameListeners):toBe(0)
-
 		calm:set(false)
 		target:set(20)
 		runtime:settle()
 		host.step(FRAME)
-		expect(spring:peek() > 10 and spring:peek() < 20):toBe(true)
-		expect(tween:peek() > 10 and tween:peek() < 20):toBe(true)
+		expectBetween(spring:peek(), 10, 20)
+		expectBetween(tween:peek(), 10, 20)
 		Compose.owner.dispose(owner)
 	end)
-
 	it("lets one animation override the host policy", function()
-		Compose.__resetForTests()
-		local host = TestScene.create()
-		local adapter = table.clone(host.adapter)
+		local host, adapter = hosted()
 		adapter.reducedMotion = Compose.cell(true)
 		local runtime = Compose.createRuntime(adapter)
 		local target = Compose.cell(0)
 		local owner = Compose.createOwner(runtime.reactor)
+		local function lively(): boolean
+			return false
+		end
 		local value = Compose.withOwner(owner, function()
-			return runtime.tween(function(use): number
-				return use(target)
-			end, {
-				seconds = 1,
-				reducedMotion = function(): boolean
-					return false
-				end,
-			})
+			return runtime.tween(Support.readOf(target), { seconds = 1, reducedMotion = lively })
 		end)
 		target:set(10)
 		runtime:settle()
 		host.step(FRAME)
-		expect(value:peek() > 0 and value:peek() < 10):toBe(true)
+		expectBetween(value:peek(), 0, 10)
 		Compose.owner.dispose(owner)
 	end)
-
 	it("refuses a host policy that is not a source when the runtime is created", function()
-		Compose.__resetForTests()
-		local host = TestScene.create()
-		local adapter = table.clone(host.adapter)
+		local _, adapter = hosted()
 		for _, policy in { true, {} } do
 			Support.invoke(rawset, adapter, "reducedMotion", policy)
 			expect(function()

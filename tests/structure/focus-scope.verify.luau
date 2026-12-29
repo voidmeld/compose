@@ -2,32 +2,31 @@
 
 local Compose = require "../../src/core"
 local Support = require "../support"
+local List = require "./keyed-list"
 local Test = require "../harness"
 
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 type Item = { id: string, disabled: boolean, x: number?, y: number? }
+type Options = {
+	disabled: ((Item, number) -> boolean)?,
+	wrap: boolean?,
+	position: ((Item, number) -> (number, number))?,
+}
 
-local function mountScope(
-	initial: { Item },
-	options: {
-		disabled: ((Item, number) -> boolean)?,
-		wrap: boolean?,
-		position: ((Item, number) -> (number, number))?,
-	}?
-)
+local function item(id: string, disabled: boolean?, x: number?, y: number?): Item
+	return { id = id, disabled = disabled == true, x = x, y = y }
+end
+local function open(initial: { Item }, options: Options)
 	local reactor = Compose.reactor.create()
-	local owner = Compose.createOwner(reactor)
-	local items = Compose.cell(initial)
+	local owner, items = Compose.createOwner(reactor), Compose.cell(initial)
 	local scope = Compose.withOwner(owner, function()
 		return Compose.createFocusScope {
 			from = items,
-			key = function(item: Item)
-				return item.id
-			end,
-			disabled = if options then options.disabled else nil,
-			wrap = if options then options.wrap else nil,
-			position = if options then options.position else nil,
+			key = List.idOf,
+			disabled = options.disabled,
+			wrap = options.wrap,
+			position = options.position,
 		}
 	end)
 	Compose.reactor.settle(reactor)
@@ -36,26 +35,18 @@ end
 
 describe("focus scope", function()
 	it("navigates stable enabled keys and wraps only when requested", function()
-		local scope, owner = mountScope({
-			{ id = "one", disabled = false },
-			{ id = "two", disabled = true },
-			{ id = "three", disabled = false },
-		}, {
-			disabled = function(item: Item)
-				return item.disabled
+		local scope, owner = open({ item "one", item("two", true), item "three" }, {
+			disabled = function(value: Item)
+				return value.disabled
 			end,
 			wrap = true,
 		})
-		expect(scope.next()):toBe "one"
-		expect(scope.next()):toBe "three"
-		expect(scope.next()):toBe "one"
-		expect(scope.focus "two"):toBe(false)
-		expect(scope.isFocused("one"):peek()):toBe(true)
+		expect({ scope.next(), scope.next(), scope.next() }):toEqual { "one", "three", "one" }
+		expect({ scope.focus "two", scope.isFocused("one"):peek() }):toEqual { false, true }
 		Compose.owner.dispose(owner)
 	end)
-
 	it("clears a removed key and makes disposed controls inert", function()
-		local scope, owner, items, reactor = mountScope { { id = "one", disabled = false } }
+		local scope, owner, items, reactor = open({ item "one" }, {})
 		scope.focus "one"
 		items:set {}
 		Compose.reactor.settle(reactor)
@@ -63,15 +54,11 @@ describe("focus scope", function()
 		Compose.owner.dispose(owner)
 		expect(scope.next()):toBeNil()
 	end)
-
 	it("moves directionally by geometry without coupling to a host", function()
-		local scope, owner = mountScope({
-			{ id = "center", disabled = false, x = 0, y = 0 },
-			{ id = "right", disabled = false, x = 10, y = 0 },
-			{ id = "down", disabled = false, x = 0, y = 10 },
-		}, {
-			position = function(item: Item)
-				return item.x or 0, item.y or 0
+		local places = { item("center", false, 0, 0), item("right", false, 10, 0), item("down", false, 0, 10) }
+		local scope, owner = open(places, {
+			position = function(value: Item)
+				return value.x or 0, value.y or 0
 			end,
 		})
 		scope.focus "center"
@@ -80,19 +67,14 @@ describe("focus scope", function()
 		expect(scope.move "down"):toBe "down"
 		Compose.owner.dispose(owner)
 	end)
-
 	it("rejects non-finite geometry and unwinds its owner", function()
 		local reactor = Compose.reactor.create()
 		local owner = Compose.createOwner(reactor)
-		local initialItems: { Item } = { { id = "bad", disabled = false } }
-		local items = Compose.cell(initialItems)
 		expect(function()
 			Compose.withOwner(owner, function()
 				Compose.createFocusScope {
-					from = items,
-					key = function(item: Item)
-						return item.id
-					end,
+					from = Compose.cell { item "bad" },
+					key = List.idOf,
 					position = function()
 						return math.huge, 0
 					end,
@@ -104,80 +86,64 @@ describe("focus scope", function()
 end)
 
 describe("focus neighbour", function()
-	local function r(x: number, y: number, width: number, height: number): Compose.FocusRect
+	local function rect(x: number, y: number, width: number, height: number): Compose.FocusRect
 		return { x = x, y = y, width = width, height = height }
 	end
-
+	local function check(
+		from: Compose.FocusRect,
+		direction: Compose.FocusDirection,
+		expected: number?,
+		...: Compose.FocusRect
+	)
+		expect(Compose.focusNeighbor(from, { ... }, direction)):toBe(expected)
+	end
+	local origin, bar = rect(0, 0, 100, 100), rect(100, 100, 100, 44)
 	it("prefers an in-beam candidate by gap over a nearer out-of-beam one", function()
-		expect(Compose.focusNeighbor(r(300, 600, 600, 44), { r(100, 520, 44, 44), r(500, 200, 300, 44) }, "up")):toBe(2)
+		check(rect(300, 600, 600, 44), "up", 2, rect(100, 520, 44, 44), rect(500, 200, 300, 44))
 	end)
-
 	it("ranks in-beam candidates by leading-edge gap before centre offset", function()
-		expect(
-			Compose.focusNeighbor(
-				r(17, 700, 687, 44),
-				{ r(71, 272, 633, 44), r(164, 402, 392, 44), r(17, 480, 44, 190) },
-				"up"
-			)
-		):toBe(3)
+		local high, middle = rect(71, 272, 633, 44), rect(164, 402, 392, 44)
+		check(rect(17, 700, 687, 44), "up", 3, high, middle, rect(17, 480, 44, 190))
 	end)
-
 	it("falls back to the half-plane and ignores candidates behind or overlapping", function()
-		expect(Compose.focusNeighbor(r(100, 100, 100, 44), { r(400, 400, 50, 50) }, "down")):toBe(1)
-		expect(Compose.focusNeighbor(r(100, 100, 100, 44), { r(100, 0, 100, 44) }, "down")):toBeNil()
-		expect(Compose.focusNeighbor(r(100, 100, 100, 44), { r(120, 110, 20, 20) }, "down")):toBeNil()
+		check(bar, "down", 1, rect(400, 400, 50, 50))
+		check(bar, "down", nil, rect(100, 0, 100, 44))
+		check(bar, "down", nil, rect(120, 110, 20, 20))
 	end)
-
 	it("counts a candidate as ahead when it starts past the centre and ends past the edge", function()
-		local tab = r(850.5, 59, 68.5, 44)
-		expect(Compose.focusNeighbor(tab, { r(886.5, 108, 71, 44) }, "right")):toBe(1)
-		expect(Compose.focusNeighbor(tab, { r(883, 108, 71, 44) }, "right")):toBeNil()
-		local row = r(16, 809, 741, 44)
-		expect(Compose.focusNeighbor(row, { r(511.67, 605, 242.33, 44) }, "right")):toBeNil()
+		local tab = rect(850.5, 59, 68.5, 44)
+		check(tab, "right", 1, rect(886.5, 108, 71, 44))
+		check(tab, "right", nil, rect(883, 108, 71, 44))
+		check(rect(16, 809, 741, 44), "right", nil, rect(511.67, 605, 242.33, 44))
 	end)
-
 	it("out of the beam, a candidate within 45 degrees ranks by cross offset, even when much farther", function()
-		expect(Compose.focusNeighbor(r(100, 500, 100, 44), { r(430, 250, 40, 44), r(1030, 200, 40, 44) }, "right")):toBe(
-			2
-		)
-		local from = r(100, 400, 100, 44)
-		expect(Compose.focusNeighbor(from, { r(520, 100, 40, 40), r(1030, 85, 40, 40) }, "right")):toBe(1)
-		expect(Compose.focusNeighbor(from, { r(460, 100, 40, 40), r(1030, 85, 40, 40) }, "right")):toBe(2)
+		check(rect(100, 500, 100, 44), "right", 2, rect(430, 250, 40, 44), rect(1030, 200, 40, 44))
+		local from, far = rect(100, 400, 100, 44), rect(1030, 85, 40, 40)
+		check(from, "right", 1, rect(520, 100, 40, 40), far)
+		check(from, "right", 2, rect(460, 100, 40, 40), far)
 	end)
-
 	it("out of the beam, the nearer of two equally offset candidates wins", function()
-		expect(Compose.focusNeighbor(r(161.5, 8, 101.5, 44), { r(623, 56, 296, 50), r(629, 59, 68, 44) }, "right")):toBe(
-			2
-		)
+		check(rect(161.5, 8, 101.5, 44), "right", 2, rect(623, 56, 296, 50), rect(629, 59, 68, 44))
 	end)
-
 	it("works on every axis", function()
-		local from = r(100, 100, 100, 100)
-		local candidates = { r(300, 120, 50, 50), r(-100, 120, 50, 50), r(120, 300, 50, 50), r(120, -100, 50, 50) }
-		expect(Compose.focusNeighbor(from, candidates, "right")):toBe(1)
-		expect(Compose.focusNeighbor(from, candidates, "left")):toBe(2)
-		expect(Compose.focusNeighbor(from, candidates, "down")):toBe(3)
-		expect(Compose.focusNeighbor(from, candidates, "up")):toBe(4)
+		local right, left = rect(300, 120, 50, 50), rect(-100, 120, 50, 50)
+		local down, up = rect(120, 300, 50, 50), rect(120, -100, 50, 50)
+		for index, direction: Compose.FocusDirection in { "right", "left", "down", "up" } do
+			check(rect(100, 100, 100, 100), direction, index, right, left, down, up)
+		end
 	end)
-
 	it("breaks equal gaps by centre offset and exact ties by array order", function()
-		local from = r(0, 0, 100, 100)
-		expect(Compose.focusNeighbor(from, { r(120, 80, 20, 20), r(120, 40, 20, 20) }, "right")):toBe(2)
-		expect(Compose.focusNeighbor(from, { r(120, 40, 20, 20), r(120, 40, 20, 20) }, "right")):toBe(1)
+		check(origin, "right", 2, rect(120, 80, 20, 20), rect(120, 40, 20, 20))
+		check(origin, "right", 1, rect(120, 40, 20, 20), rect(120, 40, 20, 20))
 	end)
-
 	it("excludes self, empty populations and the exact centre boundary", function()
-		local from = r(0, 0, 100, 100)
-		expect(Compose.focusNeighbor(from, {}, "right")):toBeNil()
-		expect(Compose.focusNeighbor(from, { from }, "right")):toBeNil()
-		expect(Compose.focusNeighbor(from, { r(50, 0, 100, 100) }, "right")):toBeNil()
-		expect(Compose.focusNeighbor(from, { r(51, 0, 100, 100) }, "right")):toBe(1)
+		check(origin, "right", nil)
+		check(origin, "right", nil, origin)
+		check(origin, "right", nil, rect(50, 0, 100, 100))
+		check(origin, "right", 1, rect(51, 0, 100, 100))
 	end)
-
 	it("rejects an unknown direction instead of selecting to the left", function()
-		expect(function()
-			Support.invoke(Compose.focusNeighbor, r(0, 0, 100, 100), {}, "diagonal")
-		end):toThrow "focus-neighbor/unknown-direction"
+		Support.invalidCall("focus-neighbor/unknown-direction", Compose.focusNeighbor, origin, {}, "diagonal")
 	end)
 end)
 

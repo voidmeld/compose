@@ -1,16 +1,30 @@
 --!strict
-
 local Compose = require "../../src/core"
 local Support = require "../support"
 local Test = require "../harness"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
-
+type Counts = { created: number, destroyed: number }
+local function makePool(maxRetained: number, reset: (({ id: number }) -> ())?)
+	local owner, counts: Counts = Compose.createOwner(), { created = 0, destroyed = 0 }
+	local pool = Compose.withOwner(owner, function()
+		return Compose.createPool {
+			create = function()
+				counts.created += 1
+				return { id = counts.created }
+			end,
+			reset = reset,
+			destroy = function()
+				counts.destroyed += 1
+			end,
+			maxRetained = maxRetained,
+		}
+	end)
+	return pool, counts, owner
+end
 describe("resource pool", function()
 	it("drains pools and keyed caches after every destroy callback fails", function()
 		for _, kind in { "pool", "keyed-cache" } do
-			local owner = Compose.createOwner()
-			local destroyed = 0
+			local owner, destroyed = Compose.createOwner(), 0
 			local function destroy(_value: unknown): ()
 				destroyed += 1
 				error "destroy refused"
@@ -45,106 +59,54 @@ describe("resource pool", function()
 			expect(function()
 				Compose.owner.dispose(owner)
 			end):toThrow("2 " .. kind .. " resource destroy failures")
-			expect(destroyed):toBe(2)
-			expect(empty()):toBe(0)
+			expect({ destroyed, empty() }):toEqual { 2, 0 }
 			Compose.owner.dispose(owner)
 			expect(destroyed):toBe(2)
 		end
 	end)
-
 	it("reuses reset resources and releases everything exactly once", function()
-		local owner = Compose.createOwner()
-		local created = 0
-		local reset = 0
-		local destroyed = 0
-		local pool = Compose.withOwner(owner, function()
-			return Compose.createPool {
-				create = function()
-					created += 1
-					return { id = created }
-				end,
-				reset = function()
-					reset += 1
-				end,
-				destroy = function()
-					destroyed += 1
-				end,
-				maxRetained = 1,
-			}
+		local resets = 0
+		local pool, counts, owner = makePool(1, function()
+			resets += 1
 		end)
 		local first = pool.acquire()
 		first.release()
 		first.release()
 		local second = pool.acquire()
-		expect(second.value.id):toBe(1)
-		expect(created):toBe(1)
-		expect(reset):toBe(1)
+		expect({ second.value.id, counts.created, resets }):toEqual { 1, 1, 1 }
 		Compose.owner.dispose(owner)
-		expect(destroyed):toBe(1)
+		expect(counts.destroyed):toBe(1)
 		second.release()
-		expect(destroyed):toBe(1)
+		expect(counts.destroyed):toBe(1)
 	end)
-
 	it("destroys overflow instead of retaining without bound", function()
-		local owner = Compose.createOwner()
-		local destroyed = 0
-		local pool = Compose.withOwner(owner, function()
-			return Compose.createPool {
-				create = function()
-					return {}
-				end,
-				destroy = function()
-					destroyed += 1
-				end,
-				maxRetained = 0,
-			}
-		end)
+		local pool, counts, owner = makePool(0)
 		pool.acquire().release()
-		expect(destroyed):toBe(1)
+		expect(counts.destroyed):toBe(1)
 		Compose.owner.dispose(owner)
-		expect(destroyed):toBe(1)
+		expect(counts.destroyed):toBe(1)
 	end)
-
 	it("destroys a resource whose reset fails instead of poisoning the pool", function()
-		local owner = Compose.createOwner()
-		local destroyed = 0
-		local pool = Compose.withOwner(owner, function()
-			return Compose.createPool {
-				create = function()
-					return {}
-				end,
-				reset = function()
-					error "cannot reset"
-				end,
-				destroy = function()
-					destroyed += 1
-				end,
-				maxRetained = 1,
-			}
+		local pool, counts, owner = makePool(1, function()
+			error "cannot reset"
 		end)
-		local lease = pool.acquire()
-		expect(lease.release):toThrow "cannot reset"
-		expect(destroyed):toBe(1)
-		expect(pool.idle()):toBe(0)
-		expect(pool.active()):toBe(0)
+		expect(pool.acquire().release):toThrow "cannot reset"
+		expect({ counts.destroyed, pool.idle(), pool.active() }):toEqual { 1, 0, 0 }
 		Compose.owner.dispose(owner)
-		expect(destroyed):toBe(1)
+		expect(counts.destroyed):toBe(1)
 	end)
-
 	it("requires an explicit finite retention bound", function()
 		local owner = Compose.createOwner()
-		expect(function()
-			Compose.withOwner(owner, function()
-				Support.invoke(Compose.createPool, {
-					create = function()
-						return {}
-					end,
-					destroy = function() end,
-				})
-			end)
-		end):toThrow "retained-memory bound"
+		Compose.withOwner(owner, function()
+			local unbounded = {
+				create = function()
+					return {}
+				end,
+				destroy = function() end,
+			}
+			Support.invalidCall("retained-memory bound", Compose.createPool, unbounded)
+		end)
 		Compose.owner.dispose(owner)
 	end)
 end)
-
 return nil

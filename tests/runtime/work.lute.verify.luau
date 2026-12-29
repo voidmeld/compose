@@ -1,12 +1,13 @@
 --!strict
-
+local Support = require "../support"
 local Test = require "../harness"
 local Types = require "../../src/core"
 local Work = require "../support/work"
-
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
-local RECORDED: { [string]: Work.Cost } = {
+type Costs = { [string]: Work.Cost }
+
+local RECORDED: Costs = {
 	["animate-many"] = { steps = 19297, created = 3 },
 	["rows-create"] = { steps = 15165, created = 1070 },
 	["rows-swap"] = { steps = 744, created = 0 },
@@ -14,13 +15,15 @@ local RECORDED: { [string]: Work.Cost } = {
 	["teardown"] = { steps = 8686, created = 8 },
 	["value-per-frame"] = { steps = 35162, created = 0 },
 }
-
 local ROWS = 100
 local FRAMES = 10
 
-local function measure(): { [string]: Work.Cost }
-	local work = Work.create("src", { "test-scene" })
-	local costs: { [string]: Work.Cost } = {}
+local function keyOf(value: number): number
+	return value
+end
+
+local function measure(): Costs
+	local work, costs: Costs = Work.create("src", { "test-scene" }), {}
 	costs["start-up"] = work.count(function()
 		work.load "src/core"
 		work.load "src/roblox"
@@ -29,10 +32,8 @@ local function measure(): { [string]: Work.Cost }
 	local loadTestScene: (string) -> typeof(require "../../test-scene") = work.load
 	local Compose = loadCompose "src/core"
 	local host = loadTestScene("test-scene").create()
-	local runtime = Compose.createRuntime(host.adapter)
+	local runtime, order: { number } = Compose.createRuntime(host.adapter), {}
 	local Frame = runtime.create "Frame"
-
-	local order: { number } = {}
 	for index = 1, ROWS do
 		order[index] = index
 	end
@@ -43,9 +44,7 @@ local function measure(): { [string]: Work.Cost }
 			return Frame {
 				Compose.keyed {
 					from = rows,
-					key = function(value: number): number
-						return value
-					end,
+					key = keyOf,
 					render = function(value)
 						return Frame {
 							Value = value,
@@ -73,20 +72,13 @@ local function measure(): { [string]: Work.Cost }
 		end
 	end)
 	costs["teardown"] = work.count(dispose)
-
 	local stop = runtime.mount(function()
 		return Frame {
 			Compose.keyed {
 				from = rows,
-				key = function(value: number): number
-					return value
-				end,
+				key = keyOf,
 				render = function()
-					return Frame {
-						Value = runtime.spring(function(use: Types.Use): number
-							return use(target)
-						end),
-					}
+					return Frame { Value = runtime.spring(Support.readOf(target)) }
 				end,
 			},
 		}
@@ -103,52 +95,28 @@ local function measure(): { [string]: Work.Cost }
 	return costs
 end
 
-local function namesOf(costs: { [string]: Work.Cost }): { string }
-	local names: { string } = {}
-	for name in costs do
-		table.insert(names, name)
+local function rowsOf(costs: Costs): { string }
+	local lines: { string } = {}
+	for name, cost in costs do
+		table.insert(lines, ("\t[%q] = { steps = %d, created = %d },"):format(name, cost.steps, cost.created))
 	end
-	table.sort(names)
-	return names
-end
-
-local function differences(costs: { [string]: Work.Cost }): string
-	local changed: { string } = {}
-	local measured: { string } = {}
-	for _, name in namesOf(costs) do
-		local cost, recorded = costs[name], RECORDED[name]
-		table.insert(measured, ("\t[%q] = { steps = %d, created = %d },"):format(name, cost.steps, cost.created))
-		if recorded == nil then
-			table.insert(changed, name .. " has no recorded cost")
-		elseif recorded.steps ~= cost.steps or recorded.created ~= cost.created then
-			table.insert(
-				changed,
-				("%s: %d steps, recorded %d; %d tables and functions created, recorded %d"):format(
-					name,
-					cost.steps,
-					recorded.steps,
-					cost.created,
-					recorded.created
-				)
-			)
-		end
-	end
-	if #changed == 0 then
-		return ""
-	end
-	return table.concat(changed, "\n")
-		.. "\nWhen the change is intended, replace the rows of RECORDED in tests/runtime/work.lute.verify.luau with these rows and give the reason in the pull request:\n"
-		.. table.concat(measured, "\n")
+	table.sort(lines)
+	return lines
 end
 
 describe("work of the core workloads", function()
 	it("matches the recorded counts", function()
-		local costs = measure()
-		local problem = differences(costs)
-		if problem ~= "" then
-			error(problem, 0)
+		local measured, recorded = rowsOf(measure()), rowsOf(RECORDED)
+		if table.concat(measured, "\n") ~= table.concat(recorded, "\n") then
+			error(
+				"Recorded:\n"
+					.. table.concat(recorded, "\n")
+					.. "\nWhen the change is intended, replace the rows of RECORDED in tests/runtime/work.lute.verify.luau with these rows and give the reason in the pull request:\n"
+					.. table.concat(measured, "\n"),
+				0
+			)
 		end
-		expect(namesOf(RECORDED)):toEqual(namesOf(costs))
+		expect(measured):toEqual(recorded)
 	end)
 end)
 
