@@ -3,6 +3,10 @@
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
 release may change a public contract.
 
+## 0.14.1
+
+- Narrowed `src/design/{source-emit-rows,source-read-value,variant-source}.luau` so consumers pinned to `luau-lsp 1.70.1` analyze cleanly with zero type errors, and updated development dependency `voidmeld/verify` to `v0.32.1`. Public APIs and runtime behavior are unchanged.
+
 ## 0.14.0
 
 - Repinned development dependency `voidmeld/verify` to `v0.32.0` (`d013bc6`).

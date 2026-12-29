@@ -319,7 +319,7 @@ return function(reader: Syntax.Reader, syntax: Syntax.Syntax, node: () -> Node):
 		elseif accept "function" then
 			return functionValue()
 		end
-		local literal = if qualified and isKind "name" then constructor() else nil
+		local literal: Literal? = if qualified and isKind "name" then constructor() else nil
 		if literal ~= nil then
 			return { literal = literal }, nil
 		end

@@ -72,7 +72,7 @@ local function create(
 			rowItemTypes[template.id] = known
 			return known
 		end
-		local found = provided or (if from then fieldsOf(from) else nil)
+		local found: Fields? = if provided ~= nil then provided elseif from then fieldsOf(from) else nil
 		if found == nil or #found == 0 then
 			return nil
 		end
