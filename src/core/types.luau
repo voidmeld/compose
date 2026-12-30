@@ -1,6 +1,5 @@
 --!strict
 
-local Host = require "./host"
 local Types = require "./reactive/types"
 
 export type Easing = (t: number) -> number
@@ -97,7 +96,11 @@ export type RootScope = {
 	dispose: Types.Dispose,
 }
 
-export type KeyedRender<V, K> = (value: Types.ReadOnlyValue<V>, index: Types.ReadOnlyValue<number>, key: K) -> Host.Node
+export type KeyedRender<V, K> = (
+	value: Types.ReadOnlyValue<V>,
+	index: Types.ReadOnlyValue<number>,
+	key: K
+) -> Types.HostNode
 
 export type KeyedSource<V> = Types.ReadOnlyValue<{ V }> | Types.Body<{ V }>
 
@@ -107,20 +110,20 @@ export type KeyedOptions<V, K = V> = {
 	read render: KeyedRender<V, K> | KeyedRender<V, V>,
 }
 
-export type IndexedRender<V> = (value: Types.ReadOnlyValue<V>, index: number) -> Host.Node
+export type IndexedRender<V> = (value: Types.ReadOnlyValue<V>, index: number) -> Types.HostNode
 
 export type PresencePhase = {
 	exiting: Types.ReadOnlyValue<boolean>,
 }
 
-export type PresenceBuilder = (phase: PresencePhase) -> Host.Node | { Host.Node }
+export type PresenceBuilder = (phase: PresencePhase) -> Types.HostNode | { Types.HostNode }
 
 export type Exiting = {
 	completed: Types.ReadOnlyValue<boolean>,
 }
 
 export type PresenceOptions = {
-	read exit: (nodes: { Host.Node }) -> Exiting,
+	read exit: (nodes: { Types.HostNode }) -> Exiting,
 }
 
 export type Placement = {
@@ -181,12 +184,14 @@ export type OrderedCollectionControls<K> = {
 export type OrderedCollectionOptions<V, K> = {
 	read from: KeyedSource<V>,
 	read key: ((value: V, index: number) -> K)?,
-	read render: ((value: Types.ReadOnlyValue<V>, placement: Types.ReadOnlyValue<Placement>, key: K) -> Host.Node)?,
+	read render: (
+		(value: Types.ReadOnlyValue<V>, placement: Types.ReadOnlyValue<Placement>, key: K) -> Types.HostNode
+	)?,
 	read recycle: ((
 		value: Types.ReadOnlyValue<V>,
 		placement: Types.ReadOnlyValue<Placement>,
 		key: Types.ReadOnlyValue<K>
-	) -> Host.Node)?,
+	) -> Types.HostNode)?,
 	read mode: OrderedCollectionMode?,
 	read viewport: (Types.ReadOnlyValue<OrderedCollectionViewport> | Types.Body<OrderedCollectionViewport>)?,
 	read direction: OrderedCollectionDirection?,
@@ -242,7 +247,7 @@ export type SpatialCollectionOptions<V, K> = {
 		value: Types.ReadOnlyValue<V>,
 		representation: Types.ReadOnlyValue<Representation>,
 		key: K
-	) -> Host.Node,
+	) -> Types.HostNode,
 	read cellSize: number?,
 	read hysteresis: number?,
 	read importance: ((value: V) -> number)?,
@@ -263,7 +268,7 @@ export type TileCollectionOptions<V> = {
 	read tileSize: TileCollectionSize,
 	read overscan: number?,
 	read read: (use: Types.Use, column: number, row: number) -> V?,
-	read render: (value: Types.ReadOnlyValue<V>, placement: TileCollectionPlacement) -> Host.Node,
+	read render: (value: Types.ReadOnlyValue<V>, placement: TileCollectionPlacement) -> Types.HostNode,
 }
 
 export type LayerStackRetention = "all" | "top"
@@ -283,9 +288,9 @@ export type LayerStackOptions<V, K> = {
 		state: Types.ReadOnlyValue<LayerStackState>,
 		key: K,
 		phase: PresencePhase
-	) -> Host.Node,
+	) -> Types.HostNode,
 	read retention: LayerStackRetention?,
-	read exit: ((nodes: { Host.Node }, key: K) -> Exiting)?,
+	read exit: ((nodes: { Types.HostNode }, key: K) -> Exiting)?,
 }
 
 export type MountBudgetStatus = {
@@ -297,7 +302,7 @@ export type MountBudgetStatus = {
 export type MountBudgetOptions<V, K> = {
 	read from: KeyedSource<V>,
 	read key: ((value: V, index: number) -> K)?,
-	read render: (value: Types.ReadOnlyValue<V>, index: Types.ReadOnlyValue<number>, key: K) -> Host.Node,
+	read render: (value: Types.ReadOnlyValue<V>, index: Types.ReadOnlyValue<number>, key: K) -> Types.HostNode,
 	read mountsPerFrame: number,
 	read priority: ((value: V, index: number) -> number)?,
 	read status: Types.Value<MountBudgetStatus>?,
@@ -410,6 +415,62 @@ export type Sequence = {
 	play: () -> (),
 	cancel: () -> (),
 	finish: () -> (),
+}
+
+export type Props = { [unknown]: unknown }
+
+export type Component = () -> Types.HostNode
+
+export type Fragment = () -> { read [number]: Types.Child? }
+
+local function propsReference(value: unknown)
+	assert(type(value) == "table")
+	return value
+end
+
+type ConstructorProps = typeof(propsReference(nil))
+
+export type Constructor =
+	((props: ConstructorProps, label: string?) -> Types.HostNode)
+	& ((label: string) -> (props: unknown) -> Types.HostNode)
+
+export type Adopt = <T>(node: T & Types.HostNode) -> T
+
+export type Runtime = {
+	host: Types.Host,
+	create: (kind: string) -> Constructor,
+	constructors: { [string]: Constructor },
+	mount: (component: Component, target: Types.HostNode) -> (Types.Dispose, Types.HostNode),
+	mountFragment: (fragment: Fragment, target: Types.HostNode) -> (Types.Dispose, { Types.HostNode }),
+
+	decorate: (node: Types.HostNode, props: {}) -> Types.HostNode,
+
+	connect: <Args...>(node: Types.HostNode, event: string, handler: (Args...) -> ()) -> () -> (),
+
+	adopt: Adopt,
+	borrow: (node: Types.HostNode) -> Types.HostNode,
+
+	motion: <T>(codec: Codec<T>) -> Motion<T>,
+	spring: (source: Types.Body<number>, options: SpringOptions?) -> Types.ReadOnlyValue<number>,
+
+	tween: (source: Types.Body<number>, options: TweenOptions?) -> Types.ReadOnlyValue<number>,
+	running: <T>(value: Types.ReadOnlyValue<T>) -> Types.ReadOnlyValue<boolean>,
+	timeline: (options: TimelineOptions?) -> Timeline,
+	ramp: (initial: number, options: RampOptions?) -> Ramp<number>,
+	scheduler: (owner: Types.Owner?) -> Scheduler,
+	observe: (node: Types.HostNode, property: string, options: ObserveOptions?) -> Types.ReadOnlyValue<unknown>,
+	settled: <T, R>(options: SettledOptions<T, R>) -> Types.ReadOnlyValue<boolean>,
+	clock: (options: ClockOptions?) -> Types.ReadOnlyValue<number>,
+	onFrame: (listener: (delta: number) -> (), options: FrameOptions?) -> Types.Dispose,
+	sequence: (options: SequenceOptions) -> Sequence,
+
+	reactor: Types.Reactor,
+
+	watch: (self: Runtime, body: (use: Types.Use) -> (), label: string?) -> Types.Dispose,
+	batch: <T...>(self: Runtime, body: () -> T...) -> T...,
+	settle: (self: Runtime) -> (),
+	pending: (self: Runtime) -> number,
+	dispose: (self: Runtime) -> (),
 }
 
 return {}

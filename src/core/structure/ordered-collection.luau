@@ -39,7 +39,7 @@ local KNOWN_FIELDS: { [string]: true } = {
 	controls = true,
 }
 
-local identity = require("../reactive/node").identityKey
+local identity = require("../reactive/evaluation").nodes.identityKey
 
 local geometryOptions = LayoutOptions.geometryOptions
 local numberOr = LayoutOptions.numberOr

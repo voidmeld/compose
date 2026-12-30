@@ -3,14 +3,22 @@
 
 local Active = require "../ownership/active"
 local Children = require "./children"
-local diagnostics = require "../raise"
-local Dynamic = require "../dynamic"
-local Host = require "../host"
+local CoreTypes = require "../types"
+local Evaluation = require "../reactive/evaluation"
 local Nodes = require "../ownership/nodes"
 local Owner = require "../ownership/owner"
 local Props = require "./props"
-local RuntimeTypes = require "./types"
+local Dynamic = Evaluation.dynamic
+local diagnostics = Evaluation.diagnostics
 local inspectModule: typeof(require "../ownership/inspect")? = nil
+
+local blocksModule: typeof(require "./blocks")? = nil
+
+local function loadBlocks(): typeof(require "./blocks")
+	local loaded = blocksModule or require "./blocks"
+	blocksModule = loaded
+	return loaded
+end
 
 local function inspector(): typeof(require "../ownership/inspect")
 	local loaded = inspectModule or require "../ownership/inspect"
@@ -19,13 +27,14 @@ local function inspector(): typeof(require "../ownership/inspect")
 end
 local applying = Props.applying
 local custody = Nodes.custody
-local inspecting = Nodes.inspecting
+local inspecting = Evaluation.inspecting
 local tracked = Nodes.tracked
 
 local WEAK_KEYS = table.freeze { __mode = "ks" }
 
-type Constructor = RuntimeTypes.Constructor
-type Node = Host.Node
+export type Targets = Props.Targets
+type Constructor = CoreTypes.Constructor
+type Node = Evaluation.HostNode
 
 export type Registry = {
 	constructors: { [string]: Constructor },
@@ -49,9 +58,9 @@ local function rollbackChildren(removeChild: (Node, Node) -> (), props: unknown,
 	Owner.raiseAll(failures)
 end
 
-return function(
-	host: Host.Host,
-	supplied: Host.Host,
+local function createConstructors(
+	host: Evaluation.Host,
+	supplied: Evaluation.Host,
 	targets: Props.Targets,
 	requireOwner: (operation: string) -> Owner.Owner
 ): Registry
@@ -226,7 +235,7 @@ return function(
 			local resolved, top = Active.resolve()
 			local owner = if resolved ~= nil then resolved else requireOwner(operation)
 			local mark = owner.head
-			local heldMark = Owner.heldCount(owner)
+			local heldMark = if mark == nil then #owner else Owner.heldCount(owner)
 			local node = render.createNode(kind)
 			local token = owner.nodeToken or Nodes.ownerToken()
 			owner.nodeToken = token
@@ -300,3 +309,112 @@ return function(
 		destroyOwnedNode = destroyOwnedNode,
 	}
 end
+
+type Component = CoreTypes.Component
+type Dispose = Evaluation.Dispose
+
+local function releaseInOrder(first: Dispose, second: Dispose)
+	local firstOk, firstErr: unknown = pcall(first)
+	local secondOk, secondErr: unknown = pcall(second)
+	if not firstOk then
+		error(firstErr, 0)
+	end
+	if not secondOk then
+		error(secondErr, 0)
+	end
+end
+
+local function claimTarget(target: Node)
+	if not Nodes.isDestructible(target) then
+		Nodes.markBorrowed(target)
+	end
+end
+
+local function orderAgainstTarget(target: Node, detach: Dispose): Dispose
+	if not Nodes.isDestructible(target) then
+		return detach
+	end
+	local unlink = Nodes.attachDependent(target, detach)
+	return function()
+		unlink()
+		detach()
+	end
+end
+
+local function createMounting(host: Evaluation.Host, reactor: Evaluation.Reactor)
+	local render = host.render
+	local state = { disposed = false }
+
+	local function refuseAfterDispose(operation: string, label: string)
+		if state.disposed then
+			return diagnostics().raise("runtime/disposed", ("%s ran after runtime:dispose()"):format(operation), {
+				component = label,
+				contract = "a disposed runtime starts no new work",
+				fix = "create a new runtime, or mount before disposing this one",
+			})
+		end
+	end
+
+	local mounting = {
+		state = state,
+		refuseAfterDispose = refuseAfterDispose,
+		claimTarget = claimTarget,
+		releaseInOrder = releaseInOrder,
+		orderAgainstTarget = orderAgainstTarget,
+	}
+
+	local function mount(component: Component, target: Node): (Dispose, Node)
+		local parent = Active.current()
+		if
+			not state.disposed
+			and not inspecting.active
+			and type(component) == "function"
+			and (type(target) == "table" or type(target) == "userdata")
+		then
+			claimTarget(target)
+			local owner = if parent ~= nil then Owner.createChild(parent) else Owner.createOwner(reactor)
+			local running = Active.push(owner)
+			local body: () -> ...unknown = component
+			local ok, node, extra = pcall(body)
+			Active.pop(owner, running)
+			if ok and extra == nil and (type(node) == "table" or type(node) == "userdata") then
+				local inserted, failure = pcall(render.insertChild, target, node, 1)
+				if not inserted then
+					Owner.dispose(owner)
+					error(failure, 0)
+				end
+				Owner.adopt(owner, function()
+					render.removeChild(target, node)
+				end)
+				if parent ~= nil then
+					return Owner.disposer(owner), node
+				end
+				local detach = Owner.holdRoot(Owner.disposer(owner))
+				return orderAgainstTarget(target, detach), node
+			end
+			if not ok then
+				Owner.dispose(owner)
+				error(node, 0)
+			end
+			local finished = loadBlocks().finishSingle(host, target, owner, component, ok, node, extra)
+			if parent ~= nil then
+				return Owner.disposer(owner), finished
+			end
+			local detach = Owner.holdRoot(Owner.disposer(owner))
+			return orderAgainstTarget(target, detach), finished
+		end
+		local Blocks = loadBlocks()
+		local dispose, nodes = Blocks.mountInto(host, reactor, mounting, function(): { Node }
+			return { component() }
+		end, target, Blocks.nameOf(component))
+		return dispose, nodes[1]
+	end
+
+	return mount, mounting
+end
+
+return {
+	inspector = inspector,
+	createConstructors = createConstructors,
+	createMounting = createMounting,
+}

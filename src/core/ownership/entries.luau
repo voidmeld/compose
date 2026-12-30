@@ -1,20 +1,18 @@
 --!strict
 --!native
 
-local Nodes = require "../reactive/node"
-local OwnerTypes = require "./types"
-local Types = require "../reactive/types"
-local watchModule = require "../reactive/watch"
-local isReactive = Nodes.isReactive
-local releaseReactive = watchModule.releaseReactive
+local Evaluation = require "../reactive/evaluation"
+local Reactor = require "../reactive/reactor"
+local dropReactive = Evaluation.nodes.dropReactive
+local releaseReactive = Evaluation.nodes.releaseReactive
 
 local DISPOSED = 0
 
-type Release = OwnerTypes.Release
-type Subject = OwnerTypes.Subject
-type Dispose = Types.Dispose
+type Release = Evaluation.Release
+type Subject = Evaluation.Subject
+type Dispose = Evaluation.Dispose
 
-export type Owner = Types.Owner
+export type Owner = Evaluation.Owner
 export type Entry = Owner
 
 local function raiseAll(failures: { unknown })
@@ -47,9 +45,7 @@ local function releaseHeld(batch: Entry, keep: number)
 			batch[index] = nil
 			index -= 1
 			cursor = index
-			if isReactive(subject) then
-				releaseReactive(subject)
-			elseif type(release) == "function" then
+			if not dropReactive(subject) and type(release) == "function" then
 				release(subject)
 			end
 		end
@@ -344,6 +340,52 @@ disposeOwner = function(owner: Owner)
 	raiseAll(failures)
 end
 
+local function noop() end
+
+local function own(owner: Owner, dispose: Dispose, after: Dispose?): Dispose
+	if owner.nodeToken == DISPOSED then
+		dispose()
+		if after ~= nil then
+			after()
+		end
+		return noop
+	end
+	local entry = link(owner, dispose, after)
+	return function()
+		if owner.nodeToken == DISPOSED or entry.release == nil then
+			return
+		end
+		unlink(owner, entry)
+		if entry.after == nil then
+			local target = entry.release
+			entry.release = nil
+			if target ~= nil then
+				target()
+			end
+			return
+		end
+		local failures: { unknown } = {}
+		releaseEntry(entry, failures)
+		raiseAll(failures)
+	end
+end
+
+local detached: Evaluation.Reactor? = nil
+
+local function reactorOf(owner: Owner): Evaluation.Reactor
+	local current: Owner? = owner
+	while current ~= nil do
+		local reactor = current.reactor
+		if reactor ~= nil then
+			return reactor
+		end
+		current = current.parent
+	end
+	local fallback = detached or Reactor.create()
+	detached = fallback
+	return fallback
+end
+
 local function rollbackTo(owner: Owner, token: Entry?)
 	local failures: { unknown } = {}
 	local pending = owner.head
@@ -392,15 +434,15 @@ end
 return {
 	DISPOSED = DISPOSED,
 	raiseAll = raiseAll,
+	own = own,
+	reactorOf = reactorOf,
 	attach = attach,
 	link = link,
-	unlink = unlink,
 	holdSubject = holdSubject,
 	unholdSubject = unholdSubject,
 	heldCount = heldCount,
 	rollbackHeld = rollbackHeld,
 	rollbackTo = rollbackTo,
-	releaseEntry = releaseEntry,
 	dispose = disposeOwner,
 	size = size,
 }

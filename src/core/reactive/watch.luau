@@ -1,43 +1,129 @@
 --!strict
 --!native
 
+local Entries = require "../ownership/entries"
 local Evaluation = require "./evaluation"
+local Listeners = require "./listeners"
+local Tracking = require "./tracking"
+local Dynamic = Evaluation.dynamic
+local resumeSet = Tracking.graph.resumeSet
+local refreshIn = Tracking.refreshIn
+local release = Tracking.release
+local trim = Tracking.trim
+local use = Tracking.use
+local Nodes = Evaluation.nodes
 local stats = Evaluation.stats
+local statsOn = stats.state
 local evaluationCache = Evaluation.cache
 local validationState = Evaluation.validation
-local Dynamic = require "../dynamic"
-local Graph = require "./graph"
-local graphUse = Graph.use
-local trim = Graph.trim
-local Nodes = Graph.nodes
-local Types = require "./types"
-local statsOn = stats.state
 local runningThread = coroutine.running
 
-type Body = (use: Types.Use) -> ()
-type Node = Types.Node
-type Reactor = Types.Reactor
-type Dispose = Types.Dispose
+type Body = (use: Evaluation.Use) -> ()
+type Node = Evaluation.Node
+type Reactor = Evaluation.Reactor
+type Dispose = Evaluation.Dispose
 type Fresh = {
 	[number]: Node?,
 	reactor: Reactor,
 	effect: Body,
-	inherited: Types.Owner?,
-	ver1: number?,
+	inherited: Evaluation.Owner?,
+	ver1: number,
 	state: number,
 }
 
-local CLEAN = Graph.CLEAN
-local CHECK = Graph.CHECK
-local DIRTY = Graph.DIRTY
-local RETRY = Graph.RETRY
-local RELEASED = Graph.RELEASED
+local CLEAN = 0
+local CHECK = 1
+local RETRY = 3
+local RELEASED = 4
 
-local enterScope: (Node) -> () = function(_node: Node) end
-local leaveScope: (Node) -> () = function(_node: Node) end
+local function producerMoved(producer: Node, known: number): boolean
+	refreshIn(producer)
+	return producer.version ~= known
+end
 
-local function installScope(enter: (Node) -> (), leave: (Node) -> ())
-	enterScope, leaveScope = enter, leave
+local function dependenciesMoved(consumer: Node): boolean
+	local ver1 = consumer.ver1
+	if ver1 >= 0 then
+		return producerMoved(consumer[1], ver1)
+	end
+	local vers = consumer.vers
+	for slot = 1, -1 - ver1 do
+		if producerMoved(consumer[slot], vers[slot]) then
+			return true
+		end
+	end
+	return false
+end
+
+local function evaluate<A, T>(consumer: Node, body: (A) -> T, argument: A): T
+	local current, previousConsumer, previousOrder, previousReads = Evaluation.enterFrame(consumer, 0)
+	local ok, result = pcall(Evaluation.call, body, argument)
+	local reads = current.reads
+	Evaluation.leaveFrame(current, previousConsumer, previousOrder, previousReads)
+	if not ok then
+		if consumer.run == nil then
+			consumer.state = RETRY
+		end
+		error(result, 0)
+	end
+	if reads >= 0 then
+		trim(consumer, reads)
+	end
+	return result
+end
+
+local function runEffect(consumer: Node, within: Evaluation.Evaluation?)
+	local producer = consumer.coalesced
+	if producer ~= nil then
+		resumeSet(producer)
+	end
+	if within == nil then
+		local entered, enteredConsumer, enteredOrder, enteredReads = Evaluation.enterFrame(consumer, 0)
+		runEffect(consumer, entered)
+		Evaluation.leaveFrame(entered, enteredConsumer, enteredOrder, enteredReads)
+		return
+	end
+	local frame = within
+	local previousConsumer = frame.consumer
+	local previousReads = frame.reads
+	frame.consumer = consumer
+	frame.reads = 0
+	local effect = consumer.effect
+	if effect then
+		if validationState.validating then
+			Evaluation.call(effect, use, consumer)
+		else
+			effect(use, consumer)
+		end
+	end
+	local reads = frame.reads
+	frame.consumer = previousConsumer
+	frame.reads = previousReads
+	if evaluationCache.frame ~= frame then
+		evaluationCache.thread = runningThread()
+		evaluationCache.frame = frame
+	end
+	if reads >= 0 then
+		trim(consumer, reads)
+	end
+end
+
+local function untracked<T>(body: () -> T): T
+	local frame, previousConsumer, previousOrder, previousReads = Evaluation.enterFrame(nil)
+	local ok, result = pcall(body)
+	Evaluation.leaveFrame(frame, previousConsumer, previousOrder, previousReads)
+	if not ok then
+		error(result, 0)
+	end
+	return result
+end
+
+local function releaseScope(node: Node)
+	local child = node.child
+	if child ~= nil then
+		node.child = nil
+		Entries.dispose(child)
+	end
 end
 
 local function rerun(node: Node, frame: Evaluation.Evaluation?)
@@ -49,18 +135,14 @@ local function rerun(node: Node, frame: Evaluation.Evaluation?)
 		node.state = CLEAN
 	end
 	if node.inherited ~= nil then
-		enterScope(node)
+		releaseScope(node)
 	end
-	if frame ~= nil then
-		Graph.runEffectIn(frame, node)
-	else
-		Graph.runEffect(node)
-	end
+	runEffect(node, frame)
 end
 
 local function moved(node: Node): boolean
 	node.state = RETRY
-	local result = Graph.dependenciesMoved(node)
+	local result = dependenciesMoved(node)
 	if not result and node.state == RETRY then
 		node.state = CLEAN
 	end
@@ -69,7 +151,7 @@ end
 
 local function guardedMoved(node: Node): boolean
 	node.state = RETRY
-	local checked, result = pcall(Graph.dependenciesMoved, node)
+	local checked, result = pcall(dependenciesMoved, node)
 	if checked and not result then
 		if node.state == RETRY then
 			node.state = CLEAN
@@ -81,7 +163,7 @@ end
 
 local function drop(node: Node)
 	if node.state ~= RELEASED then
-		Graph.release(node)
+		release(node)
 		if node.queued then
 			node.queued = false
 		end
@@ -109,106 +191,6 @@ end
 
 WATCH.runIn = WATCH.run
 
-local TERMINAL = {}
-TERMINAL.__index = TERMINAL
-Nodes.adopt(TERMINAL)
-TERMINAL.state = CLEAN
-TERMINAL.group = true
-TERMINAL.kind = 4
-TERMINAL.groupReactor = false
-TERMINAL.drop = drop
-TERMINAL.queued = false
-
-local resume: Node? = nil
-
-local function sweep(leader: Node, _producer: Node, from: Node?)
-	local reactor = leader.reactor
-	local frame, previousConsumer, previousOrder, previousReads = Evaluation.enterFrame(leader)
-	local edge = from
-	while edge ~= nil do
-		local following = edge[4]
-		resume = following
-		local consumer = edge[2]
-		if
-			consumer ~= nil
-			and consumer ~= leader
-			and (consumer.ver1 or 0) >= -3
-			and consumer.state == DIRTY
-			and consumer.reactor == reactor
-			and not consumer.queued
-			and consumer.group
-		then
-			local runIn = consumer.runIn
-			if runIn ~= nil then
-				runIn(consumer, frame)
-			end
-		end
-		edge = following
-	end
-	Evaluation.leaveFrame(frame, previousConsumer, previousOrder, previousReads)
-end
-
-function TERMINAL.run(leader: Node, frame: Evaluation.Evaluation?)
-	local producer = leader.source
-	if producer ~= nil then
-		leader.source = nil
-	end
-	if leader.state ~= RELEASED then
-		if leader.state ~= CHECK or (moved(leader) and leader.state ~= RELEASED) then
-			rerun(leader, frame)
-		end
-	end
-	if producer == nil then
-		return
-	end
-	local first = producer.first
-	if first == nil or first.kind ~= nil or first[4] == nil then
-		return
-	end
-	local consumer, at, reads = Evaluation.snapshot()
-	local from = producer.first
-	local failures: { string }? = nil
-	while from ~= nil do
-		local previous = resume
-		resume = nil
-		local ok, err: unknown = pcall(sweep, leader, producer, from)
-		local following = resume
-		resume = previous
-		if ok then
-			break
-		end
-		Evaluation.leave(consumer, at, reads)
-		local collected = failures or {}
-		failures = collected
-		table.insert(collected, tostring(err))
-		from = following
-	end
-	if failures ~= nil then
-		if #failures == 1 then
-			error(failures[1], 0)
-		end
-		error(("Compose: %d fused bindings failed:\n  %s"):format(#failures, table.concat(failures, "\n  ")), 0)
-	end
-end
-
-function TERMINAL.runIn(node: Node, frame: Evaluation.Evaluation)
-	if node.source ~= nil or node.state == CHECK then
-		TERMINAL.run(node, frame)
-		return
-	end
-	if node.state == RELEASED then
-		return
-	end
-	if statsOn.enabled then
-		stats.bump "watchRuns"
-		statsOn.recorder.enterRun(node)
-	end
-	if node.state ~= CLEAN then
-		node.state = CLEAN
-	end
-	Graph.runEffectIn(frame, node)
-end
-
 local GUARDED = {}
 GUARDED.__index = GUARDED
 Nodes.adopt(GUARDED)
@@ -230,14 +212,14 @@ end
 
 GUARDED.runIn = GUARDED.run
 
-local function begin(reactor: Reactor, body: Body, class: {}, label: string?, scope: Types.Owner?): Node
+local function begin(reactor: Reactor, body: Body, class: {}, label: string?, scope: Evaluation.Owner?): Node
 	local fresh: Fresh = {
 		nil,
 		nil,
 		reactor = reactor,
 		effect = body,
 		inherited = scope,
-		ver1 = nil,
+		ver1 = -1,
 		state = CLEAN,
 	}
 	local node = Nodes.classify(fresh, class)
@@ -248,188 +230,46 @@ local function begin(reactor: Reactor, body: Body, class: {}, label: string?, sc
 	local ok, err: unknown = pcall(rerun, node, nil)
 	if not ok then
 		Evaluation.leave(consumer, at, reads)
-		Graph.release(node)
+		release(node)
 		if node.child ~= nil then
-			leaveScope(node)
+			releaseScope(node)
 		end
 		error(err, 0)
 	end
-	if Graph.dependencySpan(node) == 0 and not node.queued then
+	if node.ver1 == -1 and not node.queued then
 		node.effect = nil
 	end
 	return node
 end
 
-local function releaseReactive(subject: unknown)
-	local node = Nodes.asNode(subject)
-	if node ~= nil then
-		local drop = node.drop
-		if drop ~= nil then
-			drop(node)
-		end
-	end
-end
-
-local function start(reactor: Reactor, body: Body, class: {}, label: string?, scope: Types.Owner?): Dispose
+local function start(reactor: Reactor, body: Body, class: {}, label: string?, scope: Evaluation.Owner?): Dispose
 	local node = begin(reactor, body, class, label, scope)
 	return function()
 		if node.state == RELEASED then
 			return
 		end
-		Graph.release(node)
+		release(node)
 		node.queued = false
 		if node.child ~= nil then
-			leaveScope(node)
+			releaseScope(node)
 		end
 	end
 end
 
-local function watchGuarded(reactor: Reactor, body: Body, label: string?): Dispose
-	return start(reactor, body, GUARDED, label)
-end
-
-local function watchScoped(reactor: Reactor, body: Body, label: string?, scope: Types.Owner, guarded: boolean): Dispose
-	return start(reactor, body, if guarded then GUARDED else WATCH, label, scope)
-end
-
-local function watchTerminal(reactor: Reactor, body: Body): Dispose
-	return start(reactor, body, TERMINAL, nil)
-end
-
-type WriteFn = Graph.PropWrite
-type ReadFn = Graph.PropRead
-
-local propEffectClassFor = Nodes.propClassCached(function(reactor, write, liveRead, unwritten)
-	local class = {}
-	class.__index = class
-	Nodes.adopt(class)
-	class.reactor = reactor
-	class.state = CLEAN
-	class.group = true
-	class.kind = 4
-	class.groupReactor = false
-	class.drop = drop
-	class.queued = false
-	class.run = TERMINAL.run
-	class.runIn = function(node: Node, frame: Evaluation.Evaluation)
-		if node.state ~= DIRTY or statsOn.enabled or validationState.validating then
-			TERMINAL.run(node, frame)
-			return
-		end
-		node.state = CLEAN
-		local body = node.body
-		local subject = node.subject
-		local key = node.fastKey
-		if body == nil or subject == nil or key == nil then
-			return
-		end
-		local previousConsumer = frame.consumer
-		local previousReads = frame.reads
-		frame.consumer = node
-		frame.reads = 0
-		local current = body(graphUse)
-		local reads = frame.reads or 0
-		frame.consumer = previousConsumer
-		frame.reads = previousReads
-		if evaluationCache.frame ~= frame then
-			evaluationCache.thread = runningThread()
-			evaluationCache.frame = frame
-		end
-		local ver1 = node.ver1
-		if ver1 ~= nil and (reads == 0 or -1 - ver1 > reads) then
-			trim(node, reads)
-		end
-		if current == node.written and current ~= unwritten and liveRead ~= nil then
-			local ok, live = pcall(liveRead, subject, key)
-			if ok and live == current then
-				return
-			end
-		end
-		node.written = current
-		write(subject, key, current)
-	end
-	class.effect = function(use: Types.Use, node: Node?)
-		if node == nil then
-			return
-		end
-		local body = node.body
-		local subject = node.subject
-		local key = node.fastKey
-		if body == nil or subject == nil or key == nil then
-			return
-		end
-		local current = body(use)
-		if
-			current == node.written
-			and current ~= unwritten
-			and liveRead ~= nil
-			and Nodes.propUnchanged(node.written, current, unwritten, liveRead, subject, key)
-		then
-			return
-		end
-		node.written = current
-		write(subject, key, current)
-	end
-	class.liveRead = liveRead
-	class.unwritten = unwritten
-	return class
-end)
-
-local function propEffectNode(
-	reactor: Reactor,
-	source: (use: Types.NodeUse) -> ...unknown,
-	write: WriteFn,
-	liveRead: ReadFn?,
-	subject: {},
-	key: string,
-	unwritten: unknown
-): Node?
-	local node: Node = {
-		nil,
-		nil,
-		body = source,
-		subject = subject,
-		fastKey = key,
-		written = unwritten,
-		ver1 = nil,
-	}
-	Nodes.classify(node, propEffectClassFor(reactor, write, liveRead, unwritten))
-	if statsOn.enabled then
-		statsOn.recorder.born(node, nil)
-	end
-	local consumer, at, reads = Evaluation.snapshot()
-	local ok, err: unknown = pcall(rerun, node, nil)
-	if not ok then
-		Evaluation.leave(consumer, at, reads)
-		Graph.release(node)
-		error(err, 0)
-	end
-	if Graph.dependencySpan(node) == 0 and not node.queued then
-		return nil
-	end
-	return node
-end
-
-local function terminalNode(reactor: Reactor, body: Body, guarded: boolean?): Node
-	return begin(reactor, body, if guarded then GUARDED else TERMINAL, nil)
-end
-
-local function watchStatic<T>(reactor: Reactor, value: Types.ReadOnlyValue<T>, body: (value: T) -> ()): Dispose
-	return Graph.listen(reactor, Nodes.nodeOf(value), Dynamic.listener(body))
-end
-
-local function sample<T>(body: () -> T): T
-	return Graph.untracked(body)
+local function watchStatic<T>(reactor: Reactor, value: Evaluation.ReadOnlyValue<T>, body: (value: T) -> ()): Dispose
+	return Listeners.listen(reactor, Nodes.nodeOf(value), Dynamic.listener(body))
 end
 
 return {
-	watchGuarded = watchGuarded,
-	watchScoped = watchScoped,
-	installScope = installScope,
+	WATCH = WATCH,
+	GUARDED = GUARDED,
+	moved = moved,
+	drop = drop,
+	rerun = rerun,
+	runEffect = runEffect,
+	begin = begin,
+	start = start,
+	evaluate = evaluate,
+	sample = untracked,
 	watchStatic = watchStatic,
-	terminalNode = terminalNode,
-	propEffectNode = Dynamic.propEffect(propEffectNode),
-	releaseReactive = releaseReactive,
-	watchTerminal = watchTerminal,
-	sample = sample,
 }

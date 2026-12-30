@@ -1,28 +1,28 @@
 --!strict
 --!native
 
-local diagnostics = require "../raise"
-local Dynamic = require "../dynamic"
-local Edges = require "./edges"
 local Evaluation = require "./evaluation"
-local Types = require "./types"
+local Graph = require "./graph"
+local Dynamic = Evaluation.dynamic
+local diagnostics = Evaluation.diagnostics
 local stats = Evaluation.stats
 local statsOn = stats.state
 local evaluationCache = Evaluation.cache
 local validationState = Evaluation.validation
 local runningThread = coroutine.running
-local clock = Edges.clock
-local depend = Edges.depend
-local trim = Edges.trim
+local clock = Graph.clock
+local depend = Graph.depend
+local trim = Graph.trim
 
-type Node = Types.Node
+type Node = Evaluation.Node
 
 local CLEAN = 0
 local CHECK = 1
 local RETRY = 3
 local RELEASED = 4
-local UNKNOWN = Edges.UNKNOWN
+local UNKNOWN = Graph.UNKNOWN
 local UNSET = -1
+local NOBODY = Evaluation.NOBODY
 
 local dirtyRouters = 0
 
@@ -67,45 +67,40 @@ local function disposed(): never
 end
 
 local function useSlow(frame: Evaluation.Evaluation?, node: Node): unknown
-	local consumer = if frame ~= nil then frame.consumer else nil
 	if type(node) ~= "table" or node.version == nil then
 		return notANode("use", node)
 	end
-	if frame == nil or consumer == nil then
+	if frame == nil or frame.consumer == NOBODY then
 		return noEvaluation()
 	end
+	local consumer = frame.consumer
 	local at = frame.reads
 	local slot = 0
-	if at ~= nil then
-		if at > 0 and consumer[at - 1] == node and consumer[at + 1] ~= node then
-			slot = at - 1
+	if at >= 0 then
+		if at > 0 and consumer[at] == node and consumer[at + 1] ~= node then
+			slot = at
 		else
 			slot = at + 1
-			frame.reads = at + 2
+			frame.reads = slot
 			if consumer[slot] ~= node then
 				depend(consumer, at, node)
 			end
 		end
 	end
-	local version = node.version
-	if (version ~= nil and version < 0) or dirtyRouters > 0 then
+	if node.version < 0 or dirtyRouters > 0 then
 		local update = node.refresh
 		if update ~= nil then
 			update(node)
-			version = node.version
 			if node.state == RELEASED then
 				disposed()
 			end
 		end
 	end
 	if slot > 0 then
-		local known = if version ~= nil and version >= 0 then version else UNKNOWN
-		local ver1 = consumer.ver1
-		if ver1 ~= nil and ver1 < 0 then
-			local vers = consumer.vers
-			if vers ~= nil then
-				vers[slot] = known
-			end
+		local version = node.version
+		local known = if version >= 0 then version else UNKNOWN
+		if consumer.ver1 < 0 then
+			consumer.vers[slot] = known
 		else
 			consumer.ver1 = known
 		end
@@ -114,75 +109,35 @@ local function useSlow(frame: Evaluation.Evaluation?, node: Node): unknown
 end
 
 local function useNode(node: Node): unknown
+	if evaluationCache.thread ~= runningThread() then
+		return useSlow(Evaluation.activeFrame(), node)
+	end
 	local frame = evaluationCache.frame
-	if frame ~= nil and evaluationCache.thread == runningThread() then
-		local consumer = frame.consumer
-		if consumer ~= nil then
-			local at = frame.reads
-			if at ~= nil and dirtyRouters == 0 then
-				local slot = at + 1
-				local known = consumer[slot]
-				if known ~= nil and known == node then
-					local version = known.version
-					if version ~= nil and version >= 0 then
-						frame.reads = at + 2
-						local ver1 = consumer.ver1
-						if ver1 ~= nil and ver1 < 0 then
-							local vers = consumer.vers
-							if vers ~= nil then
-								vers[slot] = version
-							end
-						else
-							consumer.ver1 = version
-						end
-						return known.value
-					end
-				end
+	local consumer = frame.consumer
+	local slot = frame.reads + 1
+	if consumer[slot] == node and dirtyRouters == 0 then
+		local version = node.version
+		if version >= 0 then
+			frame.reads = slot
+			if consumer.ver1 >= 0 then
+				consumer.ver1 = version
+			else
+				consumer.vers[slot] = version
 			end
-			return useSlow(frame, node)
+			return node.value
 		end
 	end
-	return useSlow(Evaluation.activeFrame(), node)
+	return useSlow(if consumer == NOBODY then Evaluation.activeFrame() else frame, node)
 end
 
 local use = Dynamic.use(useNode)
 
-local function producerMoved(producer: Node, known: number?): boolean
-	local version = producer.version
-	if (version ~= nil and version < 0) or dirtyRouters > 0 then
-		local update = producer.refresh
-		if update ~= nil then
-			update(producer)
-		end
-	end
-	return producer.version ~= known
-end
-
-local function dependenciesMoved(consumer: Node): boolean
-	local ver1 = consumer.ver1
-	if ver1 == nil then
-		return false
-	end
-	if ver1 >= 0 then
-		local producer = consumer[1]
-		return producer ~= nil and producerMoved(producer, ver1)
-	end
-	local vers = consumer.vers
-	if vers ~= nil then
-		for slot = 1, -2 - ver1, 2 do
-			local producer = consumer[slot]
-			if producer ~= nil and producerMoved(producer, vers[slot]) then
-				return true
-			end
-		end
-	end
-	return false
-end
+local refresh: (Node) -> ()
 
 local function runFastFormula(
-	body: (use: Types.NodeUse) -> ...unknown,
+	body: (use: Evaluation.NodeUse) -> ...unknown,
 	consumer: Node,
-	vers: { number? },
+	vers: { number },
 	current: Evaluation.Evaluation
 ): (unknown, number)
 	local slot = 1
@@ -190,18 +145,17 @@ local function runFastFormula(
 	local function fastUse(node: Node): unknown
 		if active then
 			local at = slot
-			local known = consumer[at]
-			if known ~= nil and known == node then
-				local version = known.version
-				if version ~= nil and version >= 0 and dirtyRouters == 0 then
-					slot = at + 2
+			if consumer[at] == node and dirtyRouters == 0 then
+				local version = node.version
+				if version >= 0 then
+					slot = at + 1
 					vers[at] = version
-					return known.value
+					return node.value
 				end
 			end
 			current.reads = at - 1
 			local result = useNode(node)
-			slot = (current.reads or 0) + 1
+			slot = current.reads + 1
 			return result
 		end
 		return useNode(node)
@@ -221,7 +175,33 @@ local function compare(equals: unknown, current: unknown, incoming: unknown): bo
 	return result
 end
 
-local refresh: (Node) -> ()
+local refreshIn: (producer: Node, frame: Evaluation.Evaluation?) -> ()
+
+local function publish(self: Node, incoming: unknown)
+	local prior, version = self.value, self.version
+	local unchanged: boolean
+	if self.kind == 2 then
+		unchanged = version ~= UNSET and Evaluation.call(compare, self.equals, prior, incoming)
+	else
+		unchanged = Evaluation.call(same, prior, incoming)
+	end
+	if statsOn.enabled then
+		stats.bump "formulaRecomputations"
+		statsOn.recorder.recompute(self)
+		if unchanged then
+			stats.bump "formulaRecomputationsSuppressed"
+			statsOn.recorder.suppressedRecompute(self)
+		end
+	end
+	if unchanged and version ~= UNSET then
+		if version < 0 then
+			self.version = -1 - version
+		end
+		return
+	end
+	self.value = incoming
+	self.version = Graph.nextVersion()
+end
 
 local function evaluateFormula(self: Node, current: Evaluation.Evaluation)
 	local state = self.state
@@ -234,94 +214,68 @@ local function evaluateFormula(self: Node, current: Evaluation.Evaluation)
 	self.state = RETRY
 	if state == CHECK and self.version ~= UNSET then
 		local moved = false
-		if ver1 ~= nil then
-			local vers = if ver1 < 0 then self.vers else nil
-			local slot = 1
-			repeat
+		if ver1 >= 0 then
+			local producer = self[1]
+			if producer.version < 0 and producer.kind ~= nil then
+				evaluateFormula(producer, current)
+			elseif producer.version < 0 or dirtyRouters > 0 then
+				refreshIn(producer, current)
+			end
+			moved = producer.version ~= ver1
+		else
+			local vers = self.vers
+			for slot = 1, -1 - ver1 do
 				local producer = self[slot]
-				if producer ~= nil then
-					local version = producer.version
-					if (version ~= nil and version < 0) or dirtyRouters > 0 then
-						local update = producer.refresh
-						if update == refresh then
-							evaluateFormula(producer, current)
-						elseif update ~= nil then
-							update(producer)
-						end
-						version = producer.version
-					end
-					if vers == nil then
-						moved = version ~= ver1
-						break
-					elseif version ~= vers[slot] then
-						moved = true
-						break
-					end
+				if producer.version < 0 or dirtyRouters > 0 then
+					refreshIn(producer, current)
 				end
-				slot += 2
-			until slot > -2 - ver1
+				if producer.version ~= vers[slot] then
+					moved = true
+					break
+				end
+			end
 		end
 		if not moved then
 			if self.state ~= RELEASED then
 				self.state = CLEAN
 				local version = self.version
-				if version ~= nil and version < 0 then
+				if version < 0 then
 					self.version = -1 - version
 				end
 			end
 			return
 		end
 	end
-	local body = self.body
+	local instrumented = validationState.instrumented
 	local previousConsumer, previousReads = current.consumer, current.reads
 	current.consumer = self
 	current.reads = 0
-	local incoming: unknown = nil
-	local validating = validationState.validating
-	if body ~= nil then
-		if validating then
-			incoming = Evaluation.call(body, use)
-		elseif ver1 ~= nil and ver1 <= -17 and dirtyRouters == 0 then
-			incoming, current.reads = runFastFormula(body, self, self.vers or {}, current)
-		else
-			incoming = body(use)
-		end
+	local incoming: unknown
+	if instrumented then
+		incoming = Evaluation.call(self.body, use)
+	elseif ver1 <= -9 and dirtyRouters == 0 then
+		incoming, current.reads = runFastFormula(self.body, self, self.vers, current)
+	else
+		incoming = self.body(use)
 	end
-	local reads = current.reads or 0
+	local reads = current.reads
 	current.consumer = previousConsumer
 	current.reads = previousReads
-	ver1 = self.ver1
-	if ver1 ~= nil and (reads == 0 or -1 - ver1 > reads) then
-		trim(self, reads)
-	end
 	if self.state == RELEASED then
 		disposed()
 	end
 	self.state = CLEAN
-	if statsOn.enabled then
-		stats.bump "formulaRecomputations"
-		statsOn.recorder.recompute(self)
+	if reads == 0 or -1 - self.ver1 > reads then
+		trim(self, reads)
 	end
-	local prior = self.value
-	local equals = self.equals
-	local version = self.version or UNSET
-	local unchanged: boolean
-	if equals ~= nil then
-		unchanged = version ~= UNSET and Evaluation.call(compare, equals, prior, incoming)
-	elseif validating then
-		unchanged = Evaluation.call(same, prior, incoming)
-	else
-		unchanged = prior == incoming
+	if instrumented or self.kind ~= 1 then
+		publish(self, incoming)
+		return
 	end
-	if unchanged then
-		if version == UNSET then
-			self.version = Edges.nextVersion()
-		elseif version < 0 then
+	local version = self.version
+	if self.value == incoming and version ~= UNSET then
+		if version < 0 then
 			self.version = -1 - version
-		end
-		if statsOn.enabled then
-			stats.bump "formulaRecomputationsSuppressed"
-			statsOn.recorder.suppressedRecompute(self)
 		end
 		return
 	end
@@ -329,6 +283,19 @@ local function evaluateFormula(self: Node, current: Evaluation.Evaluation)
 	version = clock.now + 1
 	clock.now = version
 	self.version = version
+end
+
+refreshIn = function(producer: Node, frame: Evaluation.Evaluation?)
+	if producer.version < 0 or dirtyRouters > 0 then
+		if frame ~= nil and producer.kind ~= nil then
+			evaluateFormula(producer, frame)
+			return
+		end
+		local update = producer.refresh
+		if update ~= nil then
+			update(producer)
+		end
+	end
 end
 
 refresh = function(self: Node)
@@ -339,9 +306,7 @@ refresh = function(self: Node)
 	if state == RELEASED then
 		disposed()
 	end
-	local running = runningThread()
-	local cached = if running == evaluationCache.thread then evaluationCache.frame else nil
-	local current: Evaluation.Evaluation = if cached ~= nil then cached else Evaluation.frame()
+	local current = Evaluation.frame()
 	local previousConsumer, previousOrder, previousReads = current.consumer, current.order, current.reads
 	local order = evaluationCache.order + 1
 	evaluationCache.order = order
@@ -355,7 +320,7 @@ refresh = function(self: Node)
 		evaluationCache.active -= 1
 	end
 	if evaluationCache.frame ~= current then
-		evaluationCache.thread = running
+		evaluationCache.thread = runningThread()
 		evaluationCache.frame = current
 	end
 	if not ok then
@@ -365,27 +330,31 @@ refresh = function(self: Node)
 	end
 end
 
-local function refreshIn(producer: Node, frame: Evaluation.Evaluation?)
-	local version = producer.version
-	if (version ~= nil and version < 0) or dirtyRouters > 0 then
-		local update = producer.refresh
-		if update == refresh and frame ~= nil then
-			evaluateFormula(producer, frame)
-		elseif update ~= nil then
-			update(producer)
-		end
+local function release(consumer: Node)
+	if consumer.state == RELEASED then
+		return
+	end
+	consumer.state = RELEASED
+	if evaluationCache.active > 0 then
+		Evaluation.clearReads(consumer)
+	end
+	trim(consumer, 0)
+	if consumer.body ~= nil then
+		consumer.body = disposed
 	end
 end
 
 return {
+	graph = Graph,
 	use = use,
 	disposed = disposed,
 	notANode = notANode,
-	dependenciesMoved = dependenciesMoved,
 	markRouterDirty = markRouterDirty,
 	markRouterClean = markRouterClean,
 	refresh = refresh,
 	refreshIn = refreshIn,
+	release = release,
+	trim = trim,
 	same = same,
 	compare = compare,
 }

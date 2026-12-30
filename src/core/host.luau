@@ -2,122 +2,28 @@
 
 local Types = require "./reactive/types"
 
-export type Node = typeof((function(value: unknown)
-	if type(value) == "table" or type(value) == "userdata" then
-		return value
-	end
-	error "a host node must be a table or userdata"
-end)(nil))
-
-export type Plain = typeof((function(value: unknown)
-	if type(value) == "table" or type(value) == "function" then
-		error "a plain value is neither a table nor a function"
-	end
-	return value
-end)(nil))
-
-export type EventKey = {
-	composeKey: "event",
-	name: string,
-}
-
-export type PropertyKey = {
-	composeKey: "property",
-	name: string,
-}
-
-export type GroupKey = {
-	composeKey: "group",
-	names: { string },
-}
-
-export type StaticValue = {
-	composeValue: "static",
-	value: unknown,
-}
-
-export type PropFunction = (use: Types.Use) -> ...unknown
-
-export type PropMarker = { names: { string }? }
-
-export type PropValue = StaticValue | Types.ReadOnlyValue<unknown> | PropFunction | Plain
-
-export type PropKey = string | number | PropMarker
-
-export type PropTable = { [PropKey]: PropValue }
-
-export type Unsubscribe = () -> ()
-
-export type KeyKind = "property" | "event"
-
-export type Renderer = {
-	createNode: (kind: string) -> Node,
-	setProperty: (node: Node, key: string, value: unknown) -> (),
-	clearProperty: (node: Node, key: string) -> (),
-
-	setAttribute: ((node: Node, name: string, value: unknown) -> (boolean, string?))?,
-
-	insertChild: (parent: Node, child: Node, position: number?) -> (),
-
-	moveChild: ((parent: Node, child: Node, position: number) -> ())?,
-
-	removeChild: (parent: Node, child: Node) -> (),
-
-	destroyNode: (node: Node) -> (),
-}
-
-export type Events = {
-	connectEvent: <Args...>(node: Node, event: string, handler: (Args...) -> ()) -> Unsubscribe,
-	attachEvent: (<Args...>(node: Node, event: string, handler: (Args...) -> ()) -> unknown)?,
-	detachEvent: ((connection: unknown) -> ())?,
-
-	classifyKey: ((node: Node, key: string) -> KeyKind)?,
-}
-
-export type Observation = {
-	readProperty: (node: Node, key: string) -> unknown,
-	observeProperty: (node: Node, key: string, listener: () -> ()) -> Unsubscribe,
-	readStyledProperty: ((node: Node, key: string) -> unknown)?,
-	observeStyledProperty: ((node: Node, key: string, listener: () -> ()) -> Unsubscribe)?,
-}
-
-export type Naming = {
-
-	setName: (node: Node, label: string) -> (),
-}
-
-export type Frames = {
-	onFrame: (listener: (delta: number) -> ()) -> Unsubscribe,
-	now: () -> number,
-	onPhase: ((phase: string, listener: (delta: number) -> (), priority: number?) -> Unsubscribe)?,
-}
-
-export type Host = {
-	name: string,
-	render: Renderer,
-	events: Events?,
-	observation: Observation?,
-	frames: Frames?,
-	reducedMotion: (Types.ReadOnlyValue<boolean> | Types.Body<boolean>)?,
-	naming: Naming?,
-	describeNode: ((node: Node) -> string)?,
-	typeNameOf: ((value: unknown) -> string)?,
-}
-
-export type MountPoint = {
-	parent: Node,
-	insert: (node: Node, at: number?) -> (),
-	moveTo: (node: Node, at: number) -> (),
-
-	ordersChildren: boolean,
-	remove: (node: Node) -> (),
-	count: () -> number,
-	host: Host,
-}
-
-export type Directive = (MountPoint) -> ()
-
-export type Child = Node | Directive
+export type Node = Types.HostNode
+export type Plain = Types.Plain
+export type EventKey = Types.EventKey
+export type PropertyKey = Types.PropertyKey
+export type GroupKey = Types.GroupKey
+export type StaticValue = Types.StaticValue
+export type PropFunction = Types.PropFunction
+export type PropMarker = Types.PropMarker
+export type PropValue = Types.PropValue
+export type PropKey = Types.PropKey
+export type PropTable = Types.PropTable
+export type Unsubscribe = Types.Unsubscribe
+export type KeyKind = Types.KeyKind
+export type Renderer = Types.Renderer
+export type Events = Types.Events
+export type Observation = Types.Observation
+export type Naming = Types.Naming
+export type Frames = Types.Frames
+export type Host = Types.Host
+export type MountPoint = Types.MountPoint
+export type Directive = Types.Directive
+export type Child = Types.Child
 
 local errorsModule: typeof(require "./host-validation")? = nil
 

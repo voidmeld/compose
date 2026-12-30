@@ -4,7 +4,7 @@ local CoreTypes = require "../types"
 local Owners = require "../ownership/owner"
 local Active = require "../ownership/active"
 local Children = require "../runtime/children"
-local Block = Children.block
+local Block = require "../runtime/blocks"
 local Diagnostics = require "../diagnostics"
 local Dynamic = require "../dynamic"
 local Host = require "../host"
@@ -34,9 +34,9 @@ local function presence<T>(condition: Types.Source<T>, builder: Builder, options
 		Support.mountPointOf(mountPoint, "presence")
 		local exiting = cellModule.cell(false)
 		local phase: Phase = { exiting = exiting }
-		local current: Children.Block? = nil
+		local current: Block.Block? = nil
 		local shown: boolean? = nil
-		local leaving: Children.Block? = nil
+		local leaving: Block.Block? = nil
 		local stopWatchingExit: (() -> ())? = nil
 
 		local function forgetExit()

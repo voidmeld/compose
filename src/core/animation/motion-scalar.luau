@@ -180,7 +180,7 @@ local function createScalarMotion(
 			source = source,
 			policy = policy,
 		}
-		Owner.effectHeld(owner, function(use)
+		Owner.watching().effectHeld(owner, function(use)
 			retarget(state, owner, frames, use)
 		end)
 		local created = state.output

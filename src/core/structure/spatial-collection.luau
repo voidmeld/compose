@@ -39,7 +39,7 @@ local KNOWN_FIELDS: { [string]: true } = {
 
 local KNOWN_BUDGET: { [string]: true } = { mountsPerFrame = true }
 
-local identity = require("../reactive/node").identityKey
+local identity = require("../reactive/evaluation").nodes.identityKey
 
 local function numberOr(value: unknown, fallback: number): number
 	return if type(value) == "number" and value == value then value else fallback

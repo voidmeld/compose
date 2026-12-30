@@ -7,11 +7,11 @@ local Work = require "../support/work"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local FIRST_SCREEN: { [string]: string } = {
-	["core/"] = "dynamic features host init raise tooling types",
-	["core/ownership/"] = "active entries nodes owner types",
-	["core/reactive/"] = "cell edges effects evaluation formula graph listeners node propagation reactor tracking types watch",
-	["core/runtime/"] = "children constructors init keys mounting props types",
-	["roblox/"] = "engine host init signals styled",
+	["core/"] = "dynamic features host init types",
+	["core/ownership/"] = "active entries nodes owner",
+	["core/reactive/"] = "cell evaluation graph listeners reactor tracking types",
+	["core/runtime/"] = "children constructors init props",
+	["roblox/"] = "engine init",
 }
 describe("start-up work", function()
 	it("loads only the modules that a first screen uses", function()

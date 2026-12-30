@@ -22,7 +22,7 @@ local KNOWN_FIELDS: { [string]: true } = {
 	status = true,
 }
 
-local identity = require("../reactive/node").identityKey
+local identity = require("../reactive/evaluation").nodes.identityKey
 
 local function mountBudget<V, K>(options: Options<V, K>): Children.Directive
 	local settings = Support.optionsOf(options, "MountBudget", "from = ..., mountsPerFrame = ..., render = ...")

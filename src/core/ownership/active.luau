@@ -1,12 +1,11 @@
 --!strict
 --!native
 
-local diagnostics = require "../raise"
 local Owner = require "./owner"
 local Evaluation = require "../reactive/evaluation"
-local Types = require "../reactive/types"
+local diagnostics = Evaluation.diagnostics
 
-type Dispose = Types.Dispose
+type Dispose = Evaluation.Dispose
 
 local owners: { Owner.Owner } = {}
 local threads: { thread } = {}
@@ -93,14 +92,13 @@ local function resolve(): (Owner.Owner?, boolean)
 			return owners[last], true
 		end
 		local frame = evaluationCache.frame
-		if frame ~= nil and evaluationCache.thread == running and frame.order > 0 then
-			local context = frame.consumer
-			if context == nil or context.inherited == nil then
-				return owners[last], true
-			end
-			if evaluations[last] == frame.order then
-				return owners[last], true
-			end
+		local order = frame.order
+		if
+			evaluationCache.thread == running
+			and order > 0
+			and (evaluations[last] == order or frame.consumer.inherited == nil)
+		then
+			return owners[last], true
 		end
 	end
 	local owner = findOn(true, running)
@@ -113,8 +111,14 @@ local function push(owner: Owner.Owner): thread
 	local index = #threads + 1
 	threads[index] = running
 	owners[index] = owner
-	local _, evaluation = Evaluation.contextOn(running)
-	evaluations[index] = evaluation
+	local order = evaluationCache.frame.order
+	if evaluationCache.active == 0 then
+		order = 0
+	elseif order == 0 or evaluationCache.thread ~= running then
+		local _, evaluation = Evaluation.contextOn(running)
+		order = evaluation
+	end
+	evaluations[index] = order
 	return running
 end
 

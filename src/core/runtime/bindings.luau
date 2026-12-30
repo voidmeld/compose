@@ -5,13 +5,14 @@ local Weak = require "../weak"
 local Diagnostics = require "../diagnostics"
 local Dynamic = require "../dynamic"
 local Host = require "../host"
-local Keys = require "./keys"
 local Nodes = require "../ownership/nodes"
 local cellModule = require "../reactive/cell"
-local statsOn = require("../reactive/evaluation").stats.state
+local Evaluation = require "../reactive/evaluation"
+local propUnchanged = Evaluation.nodes.propUnchanged
+local statsOn = Evaluation.stats.state
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
-local mapped = Keys.mapped
+local mapped = cellModule.mapped
 local UNWRITTEN: unknown = newproxy(false)
 type Node = Host.Node
 local createWritten: (number, unknown?) -> { unknown } = table.create
@@ -383,7 +384,51 @@ local function propertyTarget(host: Host.Host, targets: Targets): Target
 	return target
 end
 
+local function refuseNodeValue(host: Host.Host, node: Node, key: string, value: unknown)
+	if not Nodes.isDestructible(value) then
+		return
+	end
+	return Diagnostics.raise("props/child-under-string-key", "a node was given as the value of a property", {
+		key = key,
+		node = Host.describeNode(host, node),
+		actual = ("a node this runtime will destroy: %s"):format(Host.describeNode(host, value)),
+		expected = "a value the host can store in a property",
+		contract = "a string key names a property to write; children live in the array part of the props table",
+		fix = ("drop the key -- write the node as a positional child rather than as %s = ...; "):format(key)
+			.. ("if this host really does take a node there, say so with %s = static(node)"):format(key),
+	})
+end
+
+local function bindGuarded(
+	owner: Owner.Owner,
+	node: Node,
+	name: string,
+	value: Host.PropValue,
+	write: (Node, string, unknown) -> (),
+	liveRead: ((Node, string) -> unknown)?
+): Types.Node?
+	local readable = if type(value) == "table" then cellModule.asValue(value) else nil
+	if readable == nil and type(value) ~= "function" then
+		return nil
+	end
+	local written: unknown = UNWRITTEN
+	local watcher = Owner.watching().effectHeld(owner, function(use: Types.Use)
+		local current = if readable ~= nil then use(readable) elseif type(value) == "function" then value(use) else nil
+		if current == written and propUnchanged(current, UNWRITTEN, liveRead, node, name) then
+			return
+		end
+		written = current
+		write(node, name, current)
+	end)
+	if watcher ~= nil then
+		watcher.fastKey = name
+	end
+	return watcher
+end
+
 return {
+	bindGuarded = bindGuarded,
+	refuseNodeValue = refuseNodeValue,
 	newTargets = function(): Targets
 		return {}
 	end,

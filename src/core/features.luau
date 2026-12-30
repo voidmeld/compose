@@ -23,15 +23,20 @@ local layerStackModule: typeof(require "./structure/layer-stack")? = nil
 local mountBudgetModule: typeof(require "./structure/mount-budget")? = nil
 local fragmentModule: typeof(require "./structure/fragment")? = nil
 local portalModule: typeof(require "./structure/portal")? = nil
+local geometryModule: typeof(require "./geometry")? = nil
+local cubicBezierModule: typeof(require "./animation/cubic-bezier")? = nil
+local springModule: typeof(require "./animation/spring")? = nil
+local reportModule: typeof(require "./ownership/report")? = nil
+local inspectModule: typeof(require "./ownership/inspect")? = nil
+local profileModule: typeof(require "./reactive/profile")? = nil
 
 local CoreTypes = require "./types"
-local HostProtocol = require "./host"
-local OwnerModule = require "./ownership/owner"
+local Evaluation = require "./reactive/evaluation"
 local Types = require "./reactive/types"
 
-type Builder = () -> HostProtocol.Node | Directive
-type NodesBuilder = () -> { read [number]: HostProtocol.Node }
-type Directive = HostProtocol.Directive
+type Builder = () -> Types.HostNode | Directive
+type NodesBuilder = () -> { read [number]: Types.HostNode }
+type Directive = Types.Directive
 
 export type SharedResourceFactory<T> = () -> (T, (() -> ())?)
 type AcquireSharedResource<T> = CoreTypes.AcquireSharedResource<T>
@@ -48,13 +53,13 @@ local function createContext<T>(default: T): CoreTypes.Context<T>
 	return loaded(default)
 end
 
-local function withRootOwner<T...>(body: (owner: OwnerModule.Owner) -> T..., reactor: Types.Reactor?): T...
+local function withRootOwner<T...>(body: (owner: Types.Owner) -> T..., reactor: Types.Reactor?): T...
 	local loaded = rootScopeModule or require "./ownership/root-scope"
 	rootScopeModule = loaded
 	return loaded.withRootOwner(body, reactor)
 end
 
-local function createRootOwner(body: (owner: OwnerModule.Owner) -> (), reactor: Types.Reactor?): CoreTypes.RootScope
+local function createRootOwner(body: (owner: Types.Owner) -> (), reactor: Types.Reactor?): CoreTypes.RootScope
 	local loaded = rootScopeModule or require "./ownership/root-scope"
 	rootScopeModule = loaded
 	return loaded.createRootOwner(body, reactor)
@@ -72,7 +77,7 @@ local function createKeyedCache<K, T>(options: CoreTypes.KeyedCacheOptions<K, T>
 	return loaded(options)
 end
 
-local function createSlot(explicit: OwnerModule.Owner?): CoreTypes.Slot
+local function createSlot(explicit: Types.Owner?): CoreTypes.Slot
 	local loaded = slotModule or require "./slot"
 	slotModule = loaded
 	return loaded(explicit)
@@ -92,7 +97,7 @@ end
 
 local function boundary(
 	builder: Builder,
-	fallback: (failure: unknown, retry: () -> ()) -> HostProtocol.Node | Directive
+	fallback: (failure: unknown, retry: () -> ()) -> Types.HostNode | Directive
 ): Directive
 	local loaded = boundaryModule or require "./async/boundary"
 	boundaryModule = loaded
@@ -185,11 +190,184 @@ local function fragment(builder: NodesBuilder): Directive
 	return loaded(builder)
 end
 
-local function portal(target: HostProtocol.Node, builder: NodesBuilder): Directive
+local function portal(target: Types.HostNode, builder: NodesBuilder): Directive
 	local loaded = portalModule or require "./structure/portal"
 	portalModule = loaded
 	return loaded(target, builder)
 end
+
+local geometry = table.freeze {
+	safeArea = function(
+		viewport: Types.GeometrySize,
+		insets: Types.GeometryInsets?,
+		margin: number?
+	): Types.GeometryFrame
+		local loaded = geometryModule or require "./geometry"
+		geometryModule = loaded
+		return loaded.safeArea(viewport, insets, margin)
+	end,
+	fit = function(
+		available: Types.GeometryBounds,
+		desired: Types.GeometrySize,
+		options: Types.GeometryFitOptions?
+	): Types.GeometryFrame
+		local loaded = geometryModule or require "./geometry"
+		geometryModule = loaded
+		return loaded.fit(available, desired, options)
+	end,
+	overlaps = function(a: Types.GeometryBounds, b: Types.GeometryBounds): boolean
+		local loaded = geometryModule or require "./geometry"
+		geometryModule = loaded
+		return loaded.overlaps(a, b)
+	end,
+	contains = function(outer: Types.GeometryBounds, inner: Types.GeometryBounds): boolean
+		local loaded = geometryModule or require "./geometry"
+		geometryModule = loaded
+		return loaded.contains(outer, inner)
+	end,
+	firstClear = function<T, R>(candidates: { T }, options: Types.GeometryClearOptions<R>?): (T?, number?)
+		local loaded = geometryModule or require "./geometry"
+		geometryModule = loaded
+		return loaded.firstClear(candidates, options)
+	end,
+}
+
+local function cubicBezier(x1: number, y1: number, x2: number, y2: number): CoreTypes.Easing
+	local loaded = cubicBezierModule or require "./animation/cubic-bezier"
+	cubicBezierModule = loaded
+	return loaded(x1, y1, x2, y2)
+end
+
+local function createSpringState(position: { number }, arity: number): CoreTypes.SpringState
+	local loaded = springModule or require "./animation/spring"
+	springModule = loaded
+	return loaded.createState(position, arity)
+end
+
+local function stepSpring(
+	state: CoreTypes.SpringState,
+	target: { number },
+	delta: number,
+	period: number,
+	damping: number
+): number
+	local loaded = springModule or require "./animation/spring"
+	springModule = loaded
+	return loaded.step(state, target, delta, period, damping)
+end
+
+local function springAtRest(
+	state: CoreTypes.SpringState,
+	target: { number },
+	reference: { number },
+	tolerance: number
+): boolean
+	local loaded = springModule or require "./animation/spring"
+	springModule = loaded
+	return loaded.atRest(state, target, reference, tolerance)
+end
+
+local function springCoefficients(period: number, damping: number): (number, number)
+	local loaded = springModule or require "./animation/spring"
+	springModule = loaded
+	return loaded.coefficients(period, damping)
+end
+
+local function inspectSnapshot(): Types.InspectReport
+	local loaded = reportModule or require "./ownership/report"
+	reportModule = loaded
+	return loaded.snapshot()
+end
+
+local function inspectOwner(subject: Types.Owner): Types.InspectOwnerReport?
+	local loaded = reportModule or require "./ownership/report"
+	reportModule = loaded
+	return loaded.owner(subject)
+end
+
+local function inspectOwned(subject: Types.Owner): Types.OwnedCounts?
+	local loaded = reportModule or require "./ownership/report"
+	reportModule = loaded
+	return loaded.owned(subject)
+end
+
+local function inspectNode(subject: Types.HostNode): Types.InspectNodeReport
+	local loaded = reportModule or require "./ownership/report"
+	reportModule = loaded
+	return loaded.node(subject)
+end
+
+local function inspectFormat(report: Types.InspectReport): string
+	local loaded = reportModule or require "./ownership/report"
+	reportModule = loaded
+	return loaded.format(report)
+end
+
+local function inspectData(report: Types.InspectReport): Types.InspectData
+	local loaded = reportModule or require "./ownership/report"
+	reportModule = loaded
+	return loaded.data(report)
+end
+
+local inspect = {
+	start = function(options: Types.InspectOptions?)
+		local loaded = inspectModule or require "./ownership/inspect"
+		inspectModule = loaded
+		loaded.start(options)
+	end,
+	stop = function()
+		local loaded = inspectModule or require "./ownership/inspect"
+		inspectModule = loaded
+		loaded.stop()
+	end,
+	active = function(): boolean
+		return Evaluation.inspecting.active
+	end,
+	label = function(owner: Types.Owner, name: string)
+		local loaded = inspectModule or require "./ownership/inspect"
+		inspectModule = loaded
+		loaded.label(owner, name)
+	end,
+	snapshot = inspectSnapshot,
+	owner = inspectOwner,
+	owned = inspectOwned,
+	node = inspectNode,
+	format = inspectFormat,
+	data = inspectData,
+}
+
+local profile = {
+	start = function(now: () -> number, options: Types.ProfileOptions?)
+		local loaded = profileModule or require "./reactive/profile"
+		profileModule = loaded
+		loaded.start(now, options)
+	end,
+	stop = function(): Types.ProfileReport
+		local loaded = profileModule or require "./reactive/profile"
+		profileModule = loaded
+		return loaded.stop()
+	end,
+	label = function(node: unknown, name: string)
+		local loaded = profileModule or require "./reactive/profile"
+		profileModule = loaded
+		loaded.label(node, name)
+	end,
+	active = function(): boolean
+		local loaded = profileModule or require "./reactive/profile"
+		profileModule = loaded
+		return loaded.isActive()
+	end,
+	format = function(report: Types.ProfileReport, limit: number?): string
+		local loaded = profileModule or require "./reactive/profile"
+		profileModule = loaded
+		return loaded.format(report, limit)
+	end,
+	data = function(report: Types.ProfileReport): Types.ProfileData
+		local loaded = profileModule or require "./reactive/profile"
+		profileModule = loaded
+		return loaded.data(report)
+	end,
+}
 
 return {
 	createSharedResource = createSharedResource,
@@ -216,4 +394,12 @@ return {
 	mountBudget = mountBudget,
 	fragment = fragment,
 	portal = portal,
+	geometry = geometry,
+	cubicBezier = cubicBezier,
+	createSpringState = createSpringState,
+	stepSpring = stepSpring,
+	springAtRest = springAtRest,
+	springCoefficients = springCoefficients,
+	inspect = inspect,
+	profile = profile,
 }

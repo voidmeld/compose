@@ -4,9 +4,9 @@ Compose follows [semantic versioning](https://semver.org). While the version is 
 
 ## 0.15.0
 
-- Reactive nodes, owners and keyed rows use smaller records. In a headless harness against `0.14.1` with a no-op host, a property fan-out through functions or formulas runs about 1.3x faster, mounting and disposing bound nodes about 1.1x faster, and bound nodes, formulas and springs retain 5% to 30% less memory. Host work dominates whole-scene benchmarks, so their gains are smaller.
+- Compose starts faster, updates faster and retains less. In luau-library-benchmarks like-for-like runs against `0.14.1`, `library-load` takes about 20% less time and retains 22% less memory, keyed prepends and 100-formula chains update about 15% faster, and the other update workloads run 3% to 15% faster. Mounting or clearing 1,000 rows is host-bound and stays within noise. Cold paths such as effects, multi-node mounts and host errors now load on first use, reads and writes check fewer optional fields, and direct property writes always take the short drain path.
 - Fixed two defects from `0.14.1`: after a batch wrote a shared cell twice, the next batch updated only the first property bound to it, and a formula whose first run failed could later return `nil` or report "has not initialized" instead of its own error.
-- Split the reactive graph, keyed reconciler, ownership, runtime, motion, Roblox host, API reference and CI workflow into focused files, removing every ratchet from `tools/bloat.policy`, and updated development dependency `voidmeld/verify` to `v0.33.0`. The [API reference](docs/api.md) is now an index over `docs/api/`. Public names, types and results are unchanged; disposed owners no longer carry an internal `disposed` field, so use `Compose.owner.isDisposed`.
+- Reorganized the reactive graph, keyed reconciler, ownership, runtime, motion, Roblox host, API reference and CI workflow into cohesive files under 500 lines, removing every ratchet from `tools/bloat.policy`, and updated development dependency `voidmeld/verify` to `v0.33.0`. The [API reference](docs/api.md) is now an index over `docs/api/`. Public names, types and results are unchanged; disposed owners no longer carry an internal `disposed` field, so use `Compose.owner.isDisposed`.
 
 ## 0.14.1
 

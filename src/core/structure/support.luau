@@ -7,15 +7,19 @@ local Host = require "../host"
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
-local diagnostics = require "../raise"
+
+local errorsModule: typeof(require "./support-errors")? = nil
+
+local function errors(): typeof(require "./support-errors")
+	local loaded = errorsModule or require "./support-errors"
+	errorsModule = loaded
+	return loaded
+end
 
 local function ownerFor(primitive: string): Owner.Owner
 	local owner = Active.current()
 	if owner == nil then
-		return diagnostics().raise("structure/no-active-owner", ("%s ran outside a mount"):format(primitive), {
-			contract = "structural primitives belong to the subtree that contains them",
-			fix = "use it as a child inside a constructor call, or inside runtime.mount(component, target)",
-		})
+		return errors().noOwner(primitive)
 	end
 	return owner
 end
@@ -24,37 +28,14 @@ local function mountPointOf(mountPoint: Children.MountPoint, primitive: string):
 	if type(mountPoint) == "table" and mountPoint.insert ~= nil then
 		return mountPoint
 	end
-	return diagnostics().raise(
-		"structure/directive-needs-a-mount-point",
-		("%s was called without a mount point"):format(primitive),
-		{
-			actual = diagnostics().describe(mountPoint),
-			expected = "a mount point, which the parent holding the directive supplies",
-			contract = "a structural directive is a child, not a component: it is placed in a parent's "
-				.. "children and handed a window on that parent's slot",
-			fix = ("use %s as a child inside a constructor call -- Frame { ... } -- and pass the "):format(primitive)
-				.. "component that returns that node to runtime.mount(component, target)",
-		}
-	)
+	return errors().noMountPoint(mountPoint, primitive)
 end
 
 local function writableOf<T>(value: Types.Value<T>, primitive: string, field: string): Types.Value<T>
 	if type(value) == "table" and type(value.set) == "function" then
 		return value
 	end
-	return diagnostics().raise(
-		"structure/status-not-a-cell",
-		("%s was given a %s it cannot write to"):format(primitive, field),
-		{
-			key = field,
-			actual = diagnostics().describe(value),
-			expected = "a cell, created with Compose.cell(...)",
-			contract = ("%s writes its report into the cell the caller names, so the caller can read it"):format(
-				primitive
-			),
-			fix = ("create it once -- local %s = Compose.cell(nil) -- and pass that cell"):format(field),
-		}
-	)
+	return errors().notWritable(value, primitive, field)
 end
 
 local function sourceOf<T>(value: Types.Source<T>, primitive: string, field: string): Types.Body<T>
@@ -67,17 +48,7 @@ local function sourceOf<T>(value: Types.Source<T>, primitive: string, field: str
 			return use(readable)
 		end
 	end
-	return diagnostics().raise(
-		"structure/source-not-readable",
-		("%s was given a %s it cannot read"):format(primitive, field),
-		{
-			primitive = primitive,
-			field = field,
-			actual = diagnostics().describe(value),
-			expected = "a cell, a formula, or a function taking `use`",
-			fix = ("pass the cell itself -- %s = items -- or a body that reads one"):format(field),
-		}
-	)
+	return errors().notReadable(value, primitive, field)
 end
 
 local function builderOf<F>(value: F, primitive: string, field: string): F
@@ -85,16 +56,7 @@ local function builderOf<F>(value: F, primitive: string, field: string): F
 	if type(value) == "function" then
 		return original
 	end
-	return diagnostics().raise(
-		"structure/builder-not-a-function",
-		("%s was given a %s it cannot call"):format(primitive, field),
-		{
-			primitive = primitive,
-			field = field,
-			actual = diagnostics().describe(value),
-			expected = "a function returning a node, or a list of nodes",
-		}
-	)
+	return errors().notABuilder(value, primitive, field)
 end
 
 local function mountBuilder(
@@ -122,14 +84,7 @@ local function mountBuilder(
 	local kind = type(produced)
 	if kind ~= "table" and kind ~= "userdata" then
 		Owner.dispose(owner)
-		return diagnostics().raise(
-			"mount/not-a-child",
-			("a %s branch returned neither a node nor a directive"):format(primitive),
-			{
-				actual = diagnostics().describe(produced),
-				expected = "a node, or a directive such as fragment(...) or keyed(...)",
-			}
-		)
+		return errors().notABranch(produced, primitive)
 	end
 
 	local inserted, err: unknown = pcall(mountPoint.insert, produced, 1)
@@ -145,53 +100,19 @@ end
 
 local function optionsOf<T>(value: T, primitive: string, fields: string): T
 	if cellModule.isValue(value) then
-		return diagnostics().raise(
-			"structure/options-not-a-table",
-			("%s takes one table of named options, and was given a source"):format(primitive),
-			{
-				primitive = primitive,
-				actual = "a cell or formula, passed positionally",
-				expected = ("{ %s }"):format(fields),
-				fix = ("write %s { %s } -- the arguments are named because they are not distinguishable"):format(
-					primitive,
-					fields
-				),
-			}
-		)
+		return errors().sourceAsOptions(primitive, fields)
 	end
 	if type(value) == "table" then
 		return value
 	end
-	return diagnostics().raise(
-		"structure/options-not-a-table",
-		("%s takes one table of named options"):format(primitive),
-		{
-			primitive = primitive,
-			actual = diagnostics().describe(value),
-			expected = ("{ %s }"):format(fields),
-			fix = ("write %s { %s }"):format(primitive, fields),
-		}
-	)
+	return errors().notOptions(value, primitive, fields)
 end
 
 local function noUnknownFields(options: unknown, primitive: string, known: { [string]: true })
 	assert(type(options) == "table")
 	for field in options do
 		if type(field) ~= "string" or known[field] == nil then
-			local names: { string } = {}
-			for name in known do
-				table.insert(names, name)
-			end
-			table.sort(names)
-			return diagnostics().raise(
-				"structure/unknown-option",
-				("%s was given an option it does not have"):format(primitive),
-				{
-					primitive = primitive,
-					option = tostring(field),
-					expected = table.concat(names, ", "),
-				}
-			)
+			errors().unknownOption(field, primitive, known)
 		end
 	end
 end

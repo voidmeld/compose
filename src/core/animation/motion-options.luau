@@ -3,7 +3,7 @@
 local Codec = require "./codec"
 local CoreTypes = require "../types"
 local Host = require "../host"
-local Nodes = require "../reactive/node"
+local Nodes = require("../reactive/evaluation").nodes
 local Spring = require "./spring"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"

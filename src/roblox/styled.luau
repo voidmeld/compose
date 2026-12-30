@@ -1,7 +1,6 @@
 --!strict
 
 local Compose = require "../core"
-local Signals = require "./signals"
 
 type Node = Compose.Node
 type Subscriber = { live: boolean, listener: () -> (), stopRaw: Compose.Unsubscribe? }
@@ -33,7 +32,8 @@ end
 
 return function(
 	readMember: (unknown, string) -> unknown,
-	observeProperty: (Node, string, () -> ()) -> Compose.Unsubscribe
+	observeProperty: (Node, string, () -> ()) -> Compose.Unsubscribe,
+	connectNative: (signal: unknown, handler: () -> ()) -> Compose.Unsubscribe
 ): (Node, string, () -> ()) -> Compose.Unsubscribe
 	local styledEntries: { [Node]: StyledEntry } = {}
 
@@ -74,7 +74,7 @@ return function(
 			local created: StyledEntry = { live = true, subscribers = {} }
 			styledEntries[node] = created
 			local ok, failure = attempt(function()
-				created.stopStyled = Signals.connectNative(readMember(node, "StyledPropertiesChanged"), function()
+				created.stopStyled = connectNative(readMember(node, "StyledPropertiesChanged"), function()
 					publish(created)
 				end)
 			end)

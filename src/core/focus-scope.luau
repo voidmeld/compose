@@ -6,7 +6,7 @@ local Diagnostics = require "./diagnostics"
 local Owner = require "./ownership/owner"
 local Types = require "./reactive/types"
 local cellModule = require "./reactive/cell"
-local formula = require "./reactive/formula"
+local formula = require("./reactive/cell").formula
 local Support = require "./structure/support"
 
 export type Options<V, K> = CoreTypes.FocusScopeOptions<V, K>
@@ -23,7 +23,7 @@ local KNOWN_FIELDS: { [string]: true } = {
 	autoFocus = true,
 }
 
-local identity = require("./reactive/node").identityKey
+local identity = require("./reactive/evaluation").nodes.identityKey
 
 local function finite(value: unknown): boolean
 	return type(value) == "number" and value == value and math.abs(value) ~= math.huge

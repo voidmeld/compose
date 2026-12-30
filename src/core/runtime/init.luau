@@ -2,59 +2,29 @@
 --!native
 
 local Active = require "./ownership/active"
-local diagnostics = require "./raise"
+local Constructors = require "@self/constructors"
+local CoreTypes = require "./types"
+local Evaluation = require "./reactive/evaluation"
 local Host = require "./host"
 local Owner = require "./ownership/owner"
 local Reactor = require "./reactive/reactor"
-local Props = require "@self/props"
-local CoreTypes = require "./types"
-local RuntimeTypes = require "@self/types"
-local createConstructors = require "@self/constructors"
-local createMounting = require "@self/mounting"
-local Types = require "./reactive/types"
+local diagnostics = Evaluation.diagnostics
+local inspector = Constructors.inspector
 
 local extensionsModule: typeof(require "@self/extensions")? = nil
 local motionModule: typeof(require "./animation/motion")? = nil
 
-export type Node = RuntimeTypes.Node
-export type Child = RuntimeTypes.Child
-export type Directive = RuntimeTypes.Directive
-export type MountPoint = RuntimeTypes.MountPoint
-export type Props = RuntimeTypes.Props
-export type SpringOptions = RuntimeTypes.SpringOptions
-export type TimelineOptions = RuntimeTypes.TimelineOptions
-export type Timeline = RuntimeTypes.Timeline
-export type TweenOptions = RuntimeTypes.TweenOptions
-export type RampOptions = RuntimeTypes.RampOptions
-export type Ramp<T> = RuntimeTypes.Ramp<T>
-export type Scheduler = RuntimeTypes.Scheduler
-export type ObserveOptions = RuntimeTypes.ObserveOptions
-export type ClockOptions = RuntimeTypes.ClockOptions
-export type FrameOptions = RuntimeTypes.FrameOptions
-export type SettledOptions<T, R = unknown> = RuntimeTypes.SettledOptions<T, R>
-export type SequenceOptions = RuntimeTypes.SequenceOptions
-export type SequenceStep = RuntimeTypes.SequenceStep
-export type Sequence = RuntimeTypes.Sequence
-export type Component = RuntimeTypes.Component
-export type Fragment = RuntimeTypes.Fragment
-export type Constructor = RuntimeTypes.Constructor
-export type Runtime = RuntimeTypes.Runtime
-type Dispose = Types.Dispose
-
-local inspectModule: typeof(require "./ownership/inspect")? = nil
-
-local function inspector(): typeof(require "./ownership/inspect")
-	local loaded = inspectModule or require "./ownership/inspect"
-	inspectModule = loaded
-	return loaded
-end
+type Node = Host.Node
+type Dispose = Evaluation.Dispose
+type Runtime = CoreTypes.Runtime
+type Constructor = CoreTypes.Constructor
 
 local function createRuntime(host: Host.Host): Runtime
 	local reactor = Reactor.create()
 
 	local rootOwner = Owner.createOwner(reactor)
 	Host.validate(host)
-	local targets: Props.Targets = {}
+	local targets: Constructors.Targets = {}
 	local supplied = host
 	local frameSource: Host.Frames? = nil
 	local shared: Host.Frames? = nil
@@ -89,7 +59,7 @@ local function createRuntime(host: Host.Host): Runtime
 		return owner
 	end
 
-	local registry = createConstructors(host, supplied, targets, requireOwner)
+	local registry = Constructors.createConstructors(host, supplied, targets, requireOwner)
 	local constructors, constructorKinds, pendingLabel = registry.constructors, registry.kinds, registry.pendingLabels
 	local destroyOwnedNode = registry.destroyOwnedNode
 
@@ -97,11 +67,10 @@ local function createRuntime(host: Host.Host): Runtime
 		return constructors[kind]
 	end
 
-	local mounting = createMounting(host, reactor)
-	local mount = mounting.mount
+	local mount, mounting = Constructors.createMounting(host, reactor)
 
-	local fragmentMount: ((Fragment, Node) -> (Dispose, { Node }))? = nil
-	local function mountFragment(fragment: Fragment, target: Node): (Dispose, { Node })
+	local fragmentMount: ((CoreTypes.Fragment, Node) -> (Dispose, { Node }))? = nil
+	local function mountFragment(fragment: CoreTypes.Fragment, target: Node): (Dispose, { Node })
 		local mounted = fragmentMount
 		if mounted == nil then
 			local loaded = extensionsModule or require "@self/extensions"
@@ -135,7 +104,7 @@ local function createRuntime(host: Host.Host): Runtime
 		return loaded.connect(host, requireOwner, node, event, handler)
 	end
 
-	local adopt: RuntimeTypes.Adopt = function(node)
+	local adopt: CoreTypes.Adopt = function(node)
 		local loaded = extensionsModule or require "@self/extensions"
 		extensionsModule = loaded
 		return loaded.adopt(host, requireOwner, destroyOwnedNode, inspector, node)
@@ -171,8 +140,8 @@ local function createRuntime(host: Host.Host): Runtime
 		return created
 	end
 
-	local timelines: ((options: TimelineOptions?) -> Timeline)? = nil
-	local function timeline(options: TimelineOptions?): Timeline
+	local timelines: ((options: CoreTypes.TimelineOptions?) -> CoreTypes.Timeline)? = nil
+	local function timeline(options: CoreTypes.TimelineOptions?): CoreTypes.Timeline
 		local made = timelines
 		if made ~= nil then
 			return made(options)
@@ -182,12 +151,12 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(options)
 	end
 
-	local function ramp(initial: number, options: RampOptions?): Ramp<number>
+	local function ramp(initial: number, options: CoreTypes.RampOptions?): CoreTypes.Ramp<number>
 		return motionOf().ramp(initial, options)
 	end
 
-	local schedulers: ((owner: Owner.Owner?) -> Scheduler)? = nil
-	local function scheduler(owner: Owner.Owner?): Scheduler
+	local schedulers: ((owner: Owner.Owner?) -> CoreTypes.Scheduler)? = nil
+	local function scheduler(owner: Owner.Owner?): CoreTypes.Scheduler
 		local made = schedulers
 		if made ~= nil then
 			return made(owner)
@@ -197,8 +166,13 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(owner)
 	end
 
-	local observers: ((node: Node, property: string, options: ObserveOptions?) -> Types.ReadOnlyValue<unknown>)? = nil
-	local function observe(node: Node, property: string, options: ObserveOptions?): Types.ReadOnlyValue<unknown>
+	local observers: ((node: Node, property: string, options: CoreTypes.ObserveOptions?) -> Evaluation.ReadOnlyValue<unknown>)? =
+		nil
+	local function observe(
+		node: Node,
+		property: string,
+		options: CoreTypes.ObserveOptions?
+	): Evaluation.ReadOnlyValue<unknown>
 		local made = observers
 		if made ~= nil then
 			return made(node, property, options)
@@ -208,8 +182,8 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(node, property, options)
 	end
 
-	local settles: (<T, R>(options: SettledOptions<T, R>) -> Types.ReadOnlyValue<boolean>)? = nil
-	local function settled<T, R>(options: SettledOptions<T, R>): Types.ReadOnlyValue<boolean>
+	local settles: (<T, R>(options: CoreTypes.SettledOptions<T, R>) -> Evaluation.ReadOnlyValue<boolean>)? = nil
+	local function settled<T, R>(options: CoreTypes.SettledOptions<T, R>): Evaluation.ReadOnlyValue<boolean>
 		local made = settles
 		if made ~= nil then
 			return made(options)
@@ -219,8 +193,8 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(options)
 	end
 
-	local clocks: ((options: ClockOptions?) -> Types.ReadOnlyValue<number>)? = nil
-	local function clock(options: ClockOptions?): Types.ReadOnlyValue<number>
+	local clocks: ((options: CoreTypes.ClockOptions?) -> Evaluation.ReadOnlyValue<number>)? = nil
+	local function clock(options: CoreTypes.ClockOptions?): Evaluation.ReadOnlyValue<number>
 		local made = clocks
 		if made ~= nil then
 			return made(options)
@@ -230,8 +204,8 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(options)
 	end
 
-	local frameBindings: ((listener: (delta: number) -> (), options: FrameOptions?) -> Dispose)? = nil
-	local function onFrame(listener: (delta: number) -> (), options: FrameOptions?): Dispose
+	local frameBindings: ((listener: (delta: number) -> (), options: CoreTypes.FrameOptions?) -> Dispose)? = nil
+	local function onFrame(listener: (delta: number) -> (), options: CoreTypes.FrameOptions?): Dispose
 		local made = frameBindings
 		if made ~= nil then
 			return made(listener, options)
@@ -241,8 +215,8 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(listener, options)
 	end
 
-	local sequences: ((options: SequenceOptions) -> Sequence)? = nil
-	local function sequence(options: SequenceOptions): Sequence
+	local sequences: ((options: CoreTypes.SequenceOptions) -> CoreTypes.Sequence)? = nil
+	local function sequence(options: CoreTypes.SequenceOptions): CoreTypes.Sequence
 		local made = sequences
 		if made ~= nil then
 			return made(options)
@@ -252,19 +226,25 @@ local function createRuntime(host: Host.Host): Runtime
 		return created(options)
 	end
 
-	local function spring(source: Types.Body<number>, options: SpringOptions?): Types.ReadOnlyValue<number>
+	local function spring(
+		source: Evaluation.Body<number>,
+		options: CoreTypes.SpringOptions?
+	): Evaluation.ReadOnlyValue<number>
 		return motionOf().spring(source, options)
 	end
 
-	local function tween(source: Types.Body<number>, options: TweenOptions?): Types.ReadOnlyValue<number>
+	local function tween(
+		source: Evaluation.Body<number>,
+		options: CoreTypes.TweenOptions?
+	): Evaluation.ReadOnlyValue<number>
 		return motionOf().tween(source, options)
 	end
 
-	local function running<T>(value: Types.ReadOnlyValue<T>): Types.ReadOnlyValue<boolean>
+	local function running<T>(value: Evaluation.ReadOnlyValue<T>): Evaluation.ReadOnlyValue<boolean>
 		return motionOf().running(value)
 	end
 
-	local function watch(_self: Runtime, body: (use: Types.Use) -> (), label: string?): Types.Dispose
+	local function watch(_self: Runtime, body: (use: Evaluation.Use) -> (), label: string?): Evaluation.Dispose
 		local active = Active.current()
 		local owner = active or rootOwner
 		return Owner.watch(owner, body, label)

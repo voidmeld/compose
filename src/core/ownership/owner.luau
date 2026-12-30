@@ -1,24 +1,22 @@
 --!strict
 --!native
 
-local Types = require "../reactive/types"
-local Nodes = require "./nodes"
-local Reactor = require "../reactive/reactor"
-local watchModule = require "../reactive/watch"
-local Graph = require "../reactive/graph"
-local Dynamic = require "../dynamic"
 local Entries = require "./entries"
+local Evaluation = require "../reactive/evaluation"
+local Listeners = require "../reactive/listeners"
+local Reactor = require "../reactive/reactor"
+local Dynamic = Evaluation.dynamic
 local raiseAll = Entries.raiseAll
 local link = Entries.link
-local unlink = Entries.unlink
+local own = Entries.own
+local reactorOf = Entries.reactorOf
 local holdSubject = Entries.holdSubject
-local releaseEntry = Entries.releaseEntry
 local disposeOwner = Entries.dispose
 local size = Entries.size
 local DISPOSED = Entries.DISPOSED
-local releaseReactive = watchModule.releaseReactive
+local releaseReactive = Evaluation.nodes.releaseReactive
 
-local inspecting = Nodes.inspecting
+local inspecting = Evaluation.inspecting
 
 local inspectModule: typeof(require "./inspect")? = nil
 
@@ -28,36 +26,18 @@ local function inspector(): typeof(require "./inspect")
 	return loaded
 end
 
-type Dispose = Types.Dispose
+type Dispose = Evaluation.Dispose
 
 export type Boundary = {
 	report: (failure: unknown) -> (),
 }
 
-export type Owner = Types.Owner
+export type Owner = Evaluation.Owner
 
 export type Entry = Owner
 
 local currentOwner: () -> Owner? = function(): Owner?
 	return nil
-end
-
-local detached: Reactor.Reactor? = nil
-
-local function noop() end
-
-local function reactorOf(owner: Owner): Reactor.Reactor
-	local current: Owner? = owner
-	while current ~= nil do
-		local reactor = current.reactor
-		if reactor ~= nil then
-			return reactor
-		end
-		current = current.parent
-	end
-	local fallback = detached or Reactor.create()
-	detached = fallback
-	return fallback
 end
 
 local function isOwner(candidate: unknown): boolean
@@ -78,7 +58,7 @@ local function installCurrentOwner(current: () -> Owner?)
 	currentOwner = current
 end
 
-local function runScopeOf(consumer: Types.Node): RunScope?
+local function runScopeOf(consumer: Evaluation.Node): RunScope?
 	if consumer.inherited ~= nil then
 		return consumer
 	end
@@ -92,34 +72,6 @@ local function createOwner(inherited: Reactor.Reactor?, parent: Owner?): Owner
 		head = nil,
 		nodeToken = nil,
 	}
-end
-
-local function own(owner: Owner, dispose: Dispose, after: Dispose?): Dispose
-	if owner.nodeToken == DISPOSED then
-		dispose()
-		if after ~= nil then
-			after()
-		end
-		return noop
-	end
-	local entry = link(owner, dispose, after)
-	return function()
-		if owner.nodeToken == DISPOSED or entry.release == nil then
-			return
-		end
-		unlink(owner, entry)
-		if entry.after == nil then
-			local target = entry.release
-			entry.release = nil
-			if target ~= nil then
-				target()
-			end
-			return
-		end
-		local failures: { unknown } = {}
-		releaseEntry(entry, failures)
-		raiseAll(failures)
-	end
 end
 
 local function adopt(owner: Owner, dispose: Dispose)
@@ -166,159 +118,62 @@ local function createChild(owner: Owner): Owner
 	return child
 end
 
-local function startWatch<A, B>(
-	owner: Owner,
-	factory: (reactor: Reactor.Reactor, first: A, second: B) -> Dispose,
-	first: A,
-	second: B,
-	after: Dispose?
-): Dispose
-	if after == nil then
-		return own(owner, factory(reactorOf(owner), first, second))
-	end
-	local ok, dispose = pcall(factory, reactorOf(owner), first, second)
-	if not ok then
-		after()
-		error(dispose, 0)
-	end
-	return own(owner, dispose, after)
-end
-
-local function guarded(boundary: Boundary?, body: (Types.Use) -> ()): (Types.Use) -> ()
-	if boundary == nil then
-		return body
-	end
-	return function(use: Types.Use)
-		local ok, failure: unknown = pcall(body, use)
-		if not ok then
-			boundary.report(failure)
-		end
-	end
-end
-
-local function watchStatic<T>(
-	owner: Owner,
-	producer: Types.ReadOnlyValue<T>,
-	body: (value: T) -> (),
-	after: Dispose?
-): Dispose
-	if inspecting.active then
-		inspector().watch(owner)
-	end
-	local boundary = owner.boundary
-	if boundary == nil then
-		return startWatch(owner, watchModule.watchStatic, producer, body, after)
-	end
-	return startWatch(
-		owner,
-		watchModule.watchGuarded,
-		guarded(boundary, function(use: Types.Use)
-			body(use(producer))
-		end),
-		nil,
-		after
-	)
-end
-
 local function listenPropHeld(
 	owner: Owner,
-	producer: Types.Node,
+	producer: Evaluation.Node,
 	write: (subject: {}, key: string, value: unknown) -> (),
 	subject: {},
 	key: string
-): Types.Node
+): Evaluation.Node
 	if inspecting.active then
 		inspector().watch(owner)
 	end
-	local edge = Graph.listenProp(reactorOf(owner), producer, write, subject, key)
+	local edge = Listeners.listenProp(reactorOf(owner), producer, write, subject, key)
 	holdSubject(owner, releaseReactive, edge)
 	return edge
 end
 
 local function listenMappedHeld(
 	owner: Owner,
-	producer: Types.Node,
+	producer: Evaluation.Node,
 	write: (subject: {}, key: string, value: unknown) -> (),
 	liveRead: ((subject: {}, key: string) -> unknown)?,
 	subject: {},
 	key: string,
 	transform: (unknown) -> unknown,
 	unwritten: unknown
-): Types.Node
+): Evaluation.Node
 	if inspecting.active then
 		inspector().watch(owner)
 	end
-	local edge = Graph.listenMapped(reactorOf(owner), producer, write, liveRead, subject, key, transform, unwritten)
+	local edge = Listeners.listenMapped(reactorOf(owner), producer, write, liveRead, subject, key, transform, unwritten)
 	holdSubject(owner, releaseReactive, edge)
 	return edge
 end
 
-local function propEffectHeld(
+local watchingModule: typeof(require "./watching")? = nil
+
+local function watching(): typeof(require "./watching")
+	local loaded = watchingModule or require "./watching"
+	watchingModule = loaded
+	return loaded
+end
+
+local function watch(owner: Owner, body: (use: Evaluation.Use) -> (), label: string?, after: Dispose?): Dispose
+	return watching().watch(owner, body, label, after)
+end
+
+local function watchStatic<T>(
 	owner: Owner,
-	source: (use: Types.Use) -> ...unknown,
-	write: (subject: {}, key: string, value: unknown) -> (),
-	liveRead: ((subject: {}, key: string) -> unknown)?,
-	subject: {},
-	key: string,
-	unwritten: unknown
-): Types.Node?
-	if inspecting.active then
-		inspector().watch(owner)
-	end
-	local node = watchModule.propEffectNode(reactorOf(owner), source, write, liveRead, subject, key, unwritten)
-	if node == nil then
-		return nil
-	end
-	holdSubject(owner, releaseReactive, node)
-	return node
+	producer: Evaluation.ReadOnlyValue<T>,
+	body: (value: T) -> (),
+	after: Dispose?
+): Dispose
+	return watching().watchStatic(owner, producer, body, after)
 end
 
-local function effectHeld(owner: Owner, body: (use: Types.Use) -> ()): Types.Node?
-	if inspecting.active then
-		inspector().watch(owner)
-	end
-	local boundary = owner.boundary
-	local run = guarded(boundary, body)
-	local node = watchModule.terminalNode(reactorOf(owner), run, boundary ~= nil)
-	if node.effect == nil then
-		return nil
-	end
-	holdSubject(owner, releaseReactive, node)
-	return node
-end
-
-local function watchTerminal(owner: Owner, body: (use: Types.Use) -> (), after: Dispose?): Dispose
-	if inspecting.active then
-		inspector().watch(owner)
-	end
-	return startWatch(owner, watchModule.watchTerminal, guarded(owner.boundary, body), nil, after)
-end
-
-local function releaseScope(node: Types.Node)
-	local child = node.child
-	if child ~= nil then
-		node.child = nil
-		disposeOwner(child)
-	end
-end
-
-watchModule.installScope(releaseScope, releaseScope)
-
-local function watch(owner: Owner, body: (use: Types.Use) -> (), label: string?, after: Dispose?): Dispose
-	if inspecting.active then
-		inspector().watch(owner)
-	end
-	local boundary = owner.boundary
-	local run = guarded(boundary, body)
-	if after == nil then
-		return own(owner, watchModule.watchScoped(reactorOf(owner), run, label, owner, boundary ~= nil))
-	end
-	local ok, dispose = pcall(watchModule.watchScoped, reactorOf(owner), run, label, owner, boundary ~= nil)
-	if not ok then
-		after()
-		error(dispose, 0)
-	end
-	return own(owner, dispose, after)
+local function watchTerminal(owner: Owner, body: (use: Evaluation.Use) -> (), after: Dispose?): Dispose
+	return watching().watchTerminal(owner, body, after)
 end
 
 local function disposer(owner: Owner): Dispose
@@ -384,8 +239,7 @@ return {
 	unholdSubject = Entries.unholdSubject,
 	listenPropHeld = listenPropHeld,
 	listenMappedHeld = listenMappedHeld,
-	propEffectHeld = propEffectHeld,
-	effectHeld = effectHeld,
+	watching = watching,
 	heldCount = Entries.heldCount,
 	rollbackHeld = Entries.rollbackHeld,
 	watch = watch,

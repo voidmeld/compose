@@ -7,7 +7,6 @@ local inputModule: typeof(require "@self/input")? = nil
 
 local Compose = require "./core"
 local Engine = require "@self/engine"
-local buildHost = require "@self/host"
 
 local readAnyMember = Engine.readMember
 
@@ -20,6 +19,211 @@ export type Viewport = Engine.Viewport
 export type ViewportOptions = Engine.ViewportOptions
 export type PreferredInputClass = Engine.PreferredInputClass
 export type PreferredInputSpec = Engine.PreferredInputSpec
+
+local function connectSignal<Args...>(signal: Engine.Signal<Args...>, handler: (Args...) -> ()): Compose.Unsubscribe
+	local connection = signal:Connect(handler)
+	local disconnected = false
+	return function()
+		if not disconnected then
+			disconnected = true
+			connection:Disconnect()
+		end
+	end
+end
+
+local function connectNative<Args...>(signal: unknown, handler: (Args...) -> ()): Compose.Unsubscribe
+	local connection = Engine.invoke(readAnyMember, signal, "Connect", handler)
+	local disconnected = false
+	return function()
+		if not disconnected then
+			disconnected = true
+			Engine.invoke(readAnyMember, connection, "Disconnect")
+		end
+	end
+end
+
+type Node = Compose.Node
+
+local function buildHost(engine: Engine.Engine): Compose.Host
+	local readMember: (unknown, string) -> unknown = engine.readProperty or readAnyMember
+	local writeMember: (unknown, string, unknown) -> () = engine.writeProperty or Engine.writeMember
+
+	local classified: { [string]: { [string]: Compose.KeyKind } } = {}
+
+	local function readClassName(node: Node): string
+		local name = readMember(node, "ClassName")
+		assert(type(name) == "string")
+		return name
+	end
+
+	local function hasConnectMethod(value: unknown): boolean
+		return type(readAnyMember(value, "Connect")) == "function"
+	end
+
+	local function classNameOf(node: Node): string
+		local ok, name = pcall(readClassName, node)
+		if ok and type(name) == "string" then
+			return name
+		end
+		return "<unknown class>"
+	end
+
+	local loadedExtras: typeof((require "@self/host-extras")(engine, readMember, writeMember))? = nil
+	local function extras(): typeof((require "@self/host-extras")(engine, readMember, writeMember))
+		local loaded = loadedExtras or (require "@self/host-extras")(engine, readMember, writeMember)
+		loadedExtras = loaded
+		return loaded
+	end
+
+	local function writeAttribute(node: Node, name: string, value: unknown): boolean
+		Engine.invoke(readMember, node, "SetAttribute", name, value)
+		return true
+	end
+
+	local function setAttribute(node: Node, name: string, value: unknown): (boolean, string?)
+		local ok, result = pcall(writeAttribute, node, name, value)
+		if ok then
+			return true, nil
+		end
+		return false, tostring(result)
+	end
+
+	local function clearProperty(node: Node, key: string)
+		extras().clearProperty(node, key)
+	end
+
+	local function insertChild(parent: Node, child: Node, _position: number?)
+		local ok, failure = pcall(writeMember, child, "Parent", parent)
+		if ok then
+			return
+		end
+		extras().refuseInsert(parent, child, failure)
+	end
+
+	local function removeChild(parent: Node, child: Node)
+		if readMember(child, "Parent") == parent then
+			writeMember(child, "Parent", nil)
+		end
+	end
+
+	local function signalOf(node: Node, event: string): unknown
+		local read, found = pcall(readMember, node, event)
+		local signal = (if read then found else nil)
+		local inspected, connected = pcall(hasConnectMethod, signal)
+		if signal == nil or not inspected or not connected then
+			extras().refuseEvent(node, event)
+		end
+
+		return signal
+	end
+
+	local function connectEvent<Args...>(node: Node, event: string, handler: (Args...) -> ()): Compose.Unsubscribe
+		return connectNative(signalOf(node, event), handler)
+	end
+
+	local function attachEvent<Args...>(node: Node, event: string, handler: (Args...) -> ()): unknown
+		return (Engine.invoke(readAnyMember, signalOf(node, event), "Connect", handler))
+	end
+
+	local function detachEvent(connection: unknown)
+		Engine.invoke(readAnyMember, connection, "Disconnect")
+	end
+
+	local function classifyKey(node: Node, key: string): Compose.KeyKind
+		local class = classNameOf(node)
+		local byKey = classified[class]
+		if byKey ~= nil then
+			local known: Compose.KeyKind? = byKey[key]
+			if known ~= nil then
+				return known
+			end
+		end
+
+		local kind: Compose.KeyKind = "property"
+		local ok, value = pcall(readMember, node, key)
+		if ok and value ~= nil then
+			local connectOk, hasConnect = pcall(hasConnectMethod, value)
+			if connectOk and hasConnect then
+				kind = "event"
+			end
+		end
+
+		if class ~= "<unknown class>" then
+			if byKey == nil then
+				local created: { [string]: Compose.KeyKind } = {}
+				classified[class] = created
+				byKey = created
+			end
+			byKey[key] = kind
+		end
+		return kind
+	end
+
+	local function observeProperty(node: Node, key: string, listener: () -> ()): Compose.Unsubscribe
+		return connectSignal(engine.propertyChanged(node, key), listener)
+	end
+
+	local observeStyled: typeof((require "@self/styled")(readMember, observeProperty, connectNative))? = nil
+	local function observeStyledProperty(node: Node, key: string, listener: () -> ()): Compose.Unsubscribe
+		local observe = observeStyled or (require "@self/styled")(readMember, observeProperty, connectNative)
+		observeStyled = observe
+		return observe(node, key, listener)
+	end
+
+	local function onFrame(listener: (delta: number) -> ()): Compose.Unsubscribe
+		return connectSignal(engine.heartbeat, listener)
+	end
+
+	local phaseOf = engine.phase
+	local onPhase = if phaseOf
+		then function(phase: string, listener: (delta: number) -> (), priority: number?): Compose.Unsubscribe
+			return connectSignal(phaseOf(phase, priority), listener)
+		end
+		else nil
+
+	return {
+		name = "roblox",
+		render = {
+			createNode = engine.new,
+			setProperty = writeMember,
+			setAttribute = setAttribute,
+			clearProperty = clearProperty,
+			insertChild = insertChild,
+			removeChild = removeChild,
+			destroyNode = engine.destroy,
+		},
+		events = {
+			connectEvent = connectEvent,
+			attachEvent = attachEvent,
+			detachEvent = detachEvent,
+			classifyKey = classifyKey,
+		},
+		observation = {
+			readProperty = readMember,
+			observeProperty = observeProperty,
+			readStyledProperty = function(node: Node, key: string): unknown
+				return (Engine.invoke(readMember, node, "GetStyled", key))
+			end,
+			observeStyledProperty = observeStyledProperty,
+		},
+		naming = {
+			setName = function(node: Node, label: string)
+				writeMember(node, "Name", label)
+			end,
+		},
+		frames = {
+			onFrame = onFrame,
+			now = engine.clock,
+			onPhase = onPhase,
+		},
+		describeNode = function(node: Node): string
+			return extras().describeNode(node)
+		end,
+		typeNameOf = function(value: unknown): string
+			return engine.typeName(value)
+		end,
+	}
+end
 
 local sharedHost: Compose.Host? = nil
 
@@ -78,20 +282,7 @@ local function codecs(engine: CodecSource?): Codecs
 end
 
 local function animatableTypes(engine: Engine.Engine?): { string }
-	local supplied = codecs(engine)
-	local names: { string } = {}
-	local function include(name: string, codec: unknown)
-		if codec ~= nil then
-			table.insert(names, name)
-		end
-	end
-	include("CFrame", supplied.CFrame)
-	include("Color3", supplied.Color3)
-	include("UDim", supplied.UDim)
-	include("UDim2", supplied.UDim2)
-	include("Vector2", supplied.Vector2)
-	include("Vector3", supplied.Vector3)
-	return names
+	return (require "@self/codecs").namesOf(codecs(engine))
 end
 
 local function cleanup(value: unknown): Compose.Dispose

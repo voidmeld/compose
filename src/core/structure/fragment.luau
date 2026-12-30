@@ -1,7 +1,7 @@
 --!strict
 
 local Children = require "../runtime/children"
-local Block = Children.block
+local Block = require "../runtime/blocks"
 local Host = require "../host"
 local Support = require "./support"
 

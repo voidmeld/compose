@@ -6,6 +6,7 @@ local Host = require "../host"
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
 local Graph = require "../reactive/graph"
+local nodeOf = require("../reactive/evaluation").nodes.nodeOf
 local Cell = require "../reactive/cell"
 local ownedFrame = require "../ownership/frame"
 
@@ -47,7 +48,7 @@ return function(host: Host.Host, ownerOf: (string) -> Owner.Owner)
 				else elapsed
 		end
 		local value = Cell.cell(read())
-		local producer = Graph.nodes.nodeOf(value)
+		local producer = nodeOf(value)
 		local hasLimit = duration ~= nil or deadline ~= nil
 		local function finished(current: number): boolean
 			return hasLimit and current == 0

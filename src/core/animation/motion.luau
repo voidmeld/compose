@@ -106,7 +106,7 @@ local function createMotion<T>(
 		local owner = ownerOf(primitive)
 		local state: State<T>? = nil
 		local typeName = ""
-		Owner.effectHeld(owner, function(use)
+		Owner.watching().effectHeld(owner, function(use)
 			local wanted = source(use)
 			local reduced = reducedMotion ~= nil and reducedMotion(use) == true
 			local currentState = state

@@ -1,6 +1,6 @@
 --!strict
 
-local diagnostics = require "../raise"
+local diagnostics = require("../dynamic").diagnostics
 
 local function notANumber<R...>(value: unknown): R...
 	return diagnostics().raise("animation/no-codec", "numeric motion requires a number", {

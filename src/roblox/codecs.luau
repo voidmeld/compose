@@ -146,7 +146,24 @@ local function create(engine: Source): Codecs
 	return codecs
 end
 
+local function namesOf(supplied: Engine.Codecs): { string }
+	local names: { string } = {}
+	local function include(name: string, codec: unknown)
+		if codec ~= nil then
+			table.insert(names, name)
+		end
+	end
+	include("CFrame", supplied.CFrame)
+	include("Color3", supplied.Color3)
+	include("UDim", supplied.UDim)
+	include("UDim2", supplied.UDim2)
+	include("Vector2", supplied.Vector2)
+	include("Vector3", supplied.Vector3)
+	return names
+end
+
 return {
+	namesOf = namesOf,
 	create = create,
 	quaternionFromRotation = quaternionFromRotation,
 	rotationFromQuaternion = rotationFromQuaternion,
