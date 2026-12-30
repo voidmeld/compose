@@ -48,7 +48,6 @@ export type Rows<V, K, S> = {
 	base: number,
 	count: number,
 	epoch: number,
-	passes: number,
 	failed: boolean,
 	aliased: boolean,
 }
@@ -135,18 +134,12 @@ local function clear<V, K, S>(rows: Rows<V, K, S>)
 	table.clear(rows.diffKeys)
 end
 
-local function mountRow<V, K, S>(rows: Rows<V, K, S>, index: number, itemKey: K, at: number, item: V): Entry<V, K, S>?
-	local pass = rows.passes
+local function mountRow<V, K, S>(rows: Rows<V, K, S>, index: number, itemKey: K, at: number, item: V): Entry<V, K, S>
 	local mountPoint = rows.mountPoint
 	local value = cellModule.cell(item)
 	local second = rows.shared or cellModule.nodeCell(secondValue(rows, index))
 	local node, rowOwner =
 		Children.mountRow(mountPoint, rows.owner, rows.render, value, second, itemKey, "keyed row", at)
-	if rows.passes ~= pass then
-		Children.releaseNode(mountPoint, node)
-		Owners.dispose(rowOwner)
-		return nil
-	end
 	local entry: Entry<V, K, S> = {
 		owner = rowOwner,
 		node = node,

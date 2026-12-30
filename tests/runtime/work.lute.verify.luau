@@ -9,8 +9,8 @@ type Costs = { [string]: Work.Cost }
 
 local RECORDED: Costs = {
 	["animate-many"] = { steps = 15092, created = 3 },
-	["rows-create"] = { steps = 16698, created = 1024 },
-	["rows-swap"] = { steps = 768, created = 0 },
+	["rows-create"] = { steps = 16700, created = 1024 },
+	["rows-swap"] = { steps = 767, created = 0 },
 	["start-up"] = { steps = 58, created = 416 },
 	["teardown"] = { steps = 7689, created = 8 },
 	["value-per-frame"] = { steps = 24193, created = 0 },

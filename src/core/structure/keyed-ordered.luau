@@ -55,8 +55,8 @@ local function placeForward<V, K, S>(
 	prefix: number,
 	newEnd: number,
 	complete: boolean
-): (boolean, { string }?)
-	local order, matched, pass = rows.order, rows.matched, rows.passes
+): { string }?
+	local order, matched = rows.order, rows.matched
 	local failures: { string }? = nil
 	local live = prefix
 	for index = prefix + 1, newEnd do
@@ -64,9 +64,6 @@ local function placeForward<V, K, S>(
 		live += 1
 		if entry == nil then
 			local ok, made = pcall(mountRow, rows, index, wantedKeys[index], live, list[index])
-			if rows.passes ~= pass then
-				return false, nil
-			end
 			if ok then
 				table.insert(order, live, assert(made))
 				reindex(rows, live, #order)
@@ -87,7 +84,7 @@ local function placeForward<V, K, S>(
 	for index = #order, live + #list - newEnd + 1, -1 do
 		order[index] = nil
 	end
-	return true, failures
+	return failures
 end
 
 local function placeBackward<V, K, S>(
@@ -97,8 +94,8 @@ local function placeBackward<V, K, S>(
 	prefix: number,
 	newEnd: number,
 	stays: { number }
-): (boolean, { string }?)
-	local order, matched, pass = rows.order, rows.matched, rows.passes
+): { string }?
+	local order, matched = rows.order, rows.matched
 	local retainedTargets, mountPoint = rows.retainedTargets, rows.mountPoint
 	local failures: { string }? = nil
 	local anchor: Entry<V, K, S>? = if newEnd < #list then matched[newEnd + 1] else nil
@@ -108,9 +105,6 @@ local function placeBackward<V, K, S>(
 		local anchorLive = if anchor ~= nil then anchor.position else #order + 1
 		if entry == nil then
 			local ok, made = pcall(mountRow, rows, index, wantedKeys[index], anchorLive, list[index])
-			if rows.passes ~= pass then
-				return false, nil
-			end
 			if not ok then
 				failures = noteFailure(failures, made)
 				continue
@@ -131,7 +125,7 @@ local function placeBackward<V, K, S>(
 		end
 		anchor = entry
 	end
-	return true, failures
+	return failures
 end
 
 return function<V, K, S>(
@@ -173,15 +167,13 @@ return function<V, K, S>(
 			return
 		end
 	end
-	local settled: boolean, failures: { string }?
+	local failures: { string }?
 	if ordered then
-		settled, failures = placeForward(rows, list, wantedKeys, prefix, newEnd, complete)
+		failures = placeForward(rows, list, wantedKeys, prefix, newEnd, complete)
 	else
 		local stays = longestIncreasingSubsequence(retainedPositions, retained)
-		settled, failures = placeBackward(rows, list, wantedKeys, prefix, newEnd, stays)
+		failures = placeBackward(rows, list, wantedKeys, prefix, newEnd, stays)
 	end
-	if settled then
-		rows.count = #rows.order
-		State.raiseFailures(rows, failures)
-	end
+	rows.count = #rows.order
+	State.raiseFailures(rows, failures)
 end

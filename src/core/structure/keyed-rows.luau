@@ -38,7 +38,7 @@ local function duplicate(index: number, earlier: number): never
 end
 
 local function mountAll<V, K, S>(rows: Rows<V, K, S>, list: { V }, wantedKeys: { K }, wanted: number)
-	local pass, order = rows.passes, rows.order
+	local order = rows.order
 	local seen: { [K]: number } = {}
 	for index = 1, wanted do
 		local itemKey = wantedKeys[index]
@@ -52,9 +52,6 @@ local function mountAll<V, K, S>(rows: Rows<V, K, S>, list: { V }, wantedKeys: {
 	local live = 0
 	for index = 1, wanted do
 		local ok, made = pcall(mountRow, rows, index, wantedKeys[index], live + 1, list[index])
-		if rows.passes ~= pass then
-			return
-		end
 		if ok then
 			live += 1
 			local mounted = assert(made)
@@ -94,13 +91,9 @@ local function trimHead<V, K, S>(rows: Rows<V, K, S>, list: { V }, wantedKeys: {
 	for index = 1, kept do
 		sync(rows, order[base + index], list[index], index)
 	end
-	local pass = rows.passes
 	local failures: { string }? = nil
 	for index = kept + 1, wanted do
 		local ok, made = pcall(mountRow, rows, index, wantedKeys[index], rows.count + 1, list[index])
-		if rows.passes ~= pass then
-			return true
-		end
 		if not ok then
 			failures = noteFailure(failures, made)
 		elseif made ~= nil then
@@ -126,7 +119,7 @@ local function placeUnordered<V, K, S>(
 	newEnd: number,
 	previousCount: number
 )
-	local order, entries, pass, wanted = rows.order, rows.entries, rows.passes, #list
+	local order, entries, wanted = rows.order, rows.entries, #list
 	local shift, suffixCount = newEnd - oldEnd, wanted - newEnd
 	local live = prefix
 	local failures: { string }? = nil
@@ -138,9 +131,6 @@ local function placeUnordered<V, K, S>(
 		local entry = entries[itemKey]
 		if entry == nil then
 			local ok, made = pcall(mountRow, rows, index, itemKey, live + 1, list[index])
-			if rows.passes ~= pass then
-				return
-			end
 			if not ok then
 				failures = noteFailure(failures, made)
 				continue
@@ -406,7 +396,6 @@ local function keyedRows<V, K, S>(
 			base = 0,
 			count = 0,
 			epoch = 0,
-			passes = 0,
 			failed = false,
 			aliased = false,
 		}
@@ -419,8 +408,7 @@ local function keyedRows<V, K, S>(
 			State.clear(rows)
 		end)
 
-		local function reconcile(use: Types.Use)
-			rows.passes += 1
+		Owners.watching().watchHeld(owner, function(use: Types.Use)
 			local list = source(use)
 			local wanted = #list
 			if wanted == 0 then
@@ -431,31 +419,7 @@ local function keyedRows<V, K, S>(
 			elseif not reconcileSteady(rows, list, wanted) then
 				reconcileDiff(rows, list, wanted)
 			end
-		end
-
-		local running = false
-		local function reconcileNested(use: Types.Use)
-			local keys, matched, held = rows.keys, rows.matched, rows.scratch
-			rows.keys, rows.matched, rows.scratch = {}, {}, {}
-			local seconds = rows.seconds
-			local ok, failure: unknown = pcall(reconcile, use)
-			rows.keys, rows.matched, rows.scratch, rows.seconds = keys, matched, held, seconds
-			if not ok then
-				error(failure, 0)
-			end
-		end
-		Owners.watch(owner, function(use)
-			if running then
-				reconcileNested(use)
-				return
-			end
-			running = true
-			local ok, failure: unknown = pcall(reconcile, use)
-			running = false
 			rows.seconds = rows.scratch
-			if not ok then
-				error(failure, 0)
-			end
 		end)
 	end
 end

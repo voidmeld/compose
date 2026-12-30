@@ -54,7 +54,15 @@ local function watch(owner: Owner, body: (use: Evaluation.Use) -> (), label: str
 	noteWatch(owner)
 	local boundary = owner.boundary
 	local class = if boundary ~= nil then GUARDED else WATCH
-	return held(owner, after, pcall(start, reactorOf(owner), guarded(boundary, body), class, label, owner))
+	return held(owner, after, pcall(start, reactorOf(owner), guarded(boundary, body), class, label, owner, nil))
+end
+
+local function watchHeld(owner: Owner, body: (use: Evaluation.Use) -> ()): Dispose
+	noteWatch(owner)
+	local boundary = owner.boundary
+	local class = if boundary ~= nil then GUARDED else WATCH
+	local run = guarded(boundary, body)
+	return held(owner, nil, pcall(start, reactorOf(owner), run, class, nil, owner, true))
 end
 
 local function watchTerminal(owner: Owner, body: (use: Evaluation.Use) -> (), after: Dispose?): Dispose
@@ -62,7 +70,7 @@ local function watchTerminal(owner: Owner, body: (use: Evaluation.Use) -> (), af
 	return held(
 		owner,
 		after,
-		pcall(start, reactorOf(owner), guarded(owner.boundary, body), terminal().TERMINAL, nil, nil)
+		pcall(start, reactorOf(owner), guarded(owner.boundary, body), terminal().TERMINAL, nil, nil, nil)
 	)
 end
 
@@ -80,7 +88,7 @@ local function watchStatic<T>(
 	local run = guarded(boundary, function(use: Evaluation.Use)
 		body(use(producer))
 	end)
-	return held(owner, after, pcall(start, reactorOf(owner), run, GUARDED, nil, nil))
+	return held(owner, after, pcall(start, reactorOf(owner), run, GUARDED, nil, nil, nil))
 end
 
 local function propEffectHeld(
@@ -115,6 +123,7 @@ end
 
 return {
 	watch = watch,
+	watchHeld = watchHeld,
 	watchStatic = watchStatic,
 	watchTerminal = watchTerminal,
 	propEffectHeld = propEffectHeld,

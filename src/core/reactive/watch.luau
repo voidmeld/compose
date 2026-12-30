@@ -6,6 +6,7 @@ local Evaluation = require "./evaluation"
 local Listeners = require "./listeners"
 local Tracking = require "./tracking"
 local Dynamic = Evaluation.dynamic
+local Scheduler = Tracking.graph.reactor
 local resumeSet = Tracking.graph.resumeSet
 local refreshIn = Tracking.refreshIn
 local release = Tracking.release
@@ -212,7 +213,27 @@ end
 
 GUARDED.runIn = GUARDED.run
 
-local function begin(reactor: Reactor, body: Body, class: {}, label: string?, scope: Evaluation.Owner?): Node
+local function runHeld(node: Node)
+	if statsOn.enabled then
+		stats.bump "watchRuns"
+		statsOn.recorder.enterRun(node)
+	end
+	node.state = CHECK
+	runEffect(node)
+	if node.state ~= RELEASED and (node.state ~= CHECK or moved(node)) then
+		Scheduler.enqueue(node)
+		Scheduler.settleTouched()
+	end
+end
+
+local function begin(
+	reactor: Reactor,
+	body: Body,
+	class: {},
+	label: string?,
+	scope: Evaluation.Owner?,
+	hold: boolean?
+): Node
 	local fresh: Fresh = {
 		nil,
 		nil,
@@ -227,7 +248,12 @@ local function begin(reactor: Reactor, body: Body, class: {}, label: string?, sc
 		statsOn.recorder.born(node, label)
 	end
 	local consumer, at, reads = Evaluation.snapshot()
-	local ok, err: unknown = pcall(rerun, node, nil)
+	local ok, err: unknown
+	if hold then
+		ok, err = pcall(runHeld, node)
+	else
+		ok, err = pcall(rerun, node, nil)
+	end
 	if not ok then
 		Evaluation.leave(consumer, at, reads)
 		release(node)
@@ -242,8 +268,15 @@ local function begin(reactor: Reactor, body: Body, class: {}, label: string?, sc
 	return node
 end
 
-local function start(reactor: Reactor, body: Body, class: {}, label: string?, scope: Evaluation.Owner?): Dispose
-	local node = begin(reactor, body, class, label, scope)
+local function start(
+	reactor: Reactor,
+	body: Body,
+	class: {},
+	label: string?,
+	scope: Evaluation.Owner?,
+	hold: boolean?
+): Dispose
+	local node = begin(reactor, body, class, label, scope, hold)
 	return function()
 		if node.state == RELEASED then
 			return
