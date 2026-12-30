@@ -2,6 +2,10 @@
 
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release may change a public contract.
 
+## 0.15.1
+
+- Updated development dependency `voidmeld/verify` to `v0.34.0`.
+
 ## 0.15.0
 
 - Compose starts faster, updates faster and retains less. In luau-library-benchmarks like-for-like runs against `0.14.1`, `library-load` takes about 20% less time and retains 22% less memory, keyed prepends and 100-formula chains update about 15% faster, and the other update workloads run 3% to 15% faster. Mounting or clearing 1,000 rows is host-bound and stays within noise. Cold paths such as effects, multi-node mounts and host errors now load on first use, reads and writes check fewer optional fields, and direct property writes always take the short drain path.
@@ -245,18 +249,9 @@ Nothing is removed, and existing calls keep their behaviour. Check these points 
 
 ## 0.4.0
 
-- `Design.emit` writes source that StyLua keeps unchanged when `sort_requires` is enabled. It sorts each run of
-  adjacent `local Name = require(...)` declarations by name in byte order, and each run of adjacent
-  `local Name = game:GetService(...)` declarations the same way. Before, the header kept the library prelude, the
-  emit prelude and the retained type imports in that order, so a formatter that sorts requires changed a generated
-  module and the canonical source check then refused it. A blank line or any other statement ends a run, and a
-  dependent declaration stays in place behind a blank prelude line.
-- A sequence step that sets a state value, or that is wider than the source width, is written with one field on
-  each line. A source without header declarations has one blank line after `--!strict`, not two. StyLua changed
-  both forms under every configuration.
-- Emitted bytes change for a module with one of these forms. Regenerate each generated Design module once: parse it
-  and write the emitted source, or let the design editor rewrite it on the next edit. After that, remove the
-  generated modules from the formatter's exclusions.
+- `Design.emit` writes source that StyLua keeps unchanged when `sort_requires` is enabled. It sorts each run of adjacent `local Name = require(...)` declarations by name in byte order, and each run of adjacent `local Name = game:GetService(...)` declarations the same way. Before, the header kept the library prelude, the emit prelude and the retained type imports in that order, so a formatter that sorts requires changed a generated module and the canonical source check then refused it. A blank line or any other statement ends a run, and a dependent declaration stays in place behind a blank prelude line.
+- A sequence step that sets a state value, or that is wider than the source width, is written with one field on each line. A source without header declarations has one blank line after `--!strict`, not two. StyLua changed both forms under every configuration.
+- Emitted bytes change for a module with one of these forms. Regenerate each generated Design module once: parse it and write the emitted source, or let the design editor rewrite it on the next edit. After that, remove the generated modules from the formatter's exclusions.
 - Verify, the development dependency, moves to `v0.15.0`.
 
 ## 0.3.0
