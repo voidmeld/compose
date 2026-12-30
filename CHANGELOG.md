@@ -2,6 +2,10 @@
 
 Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release may change a public contract.
 
+## 0.15.2
+
+- Updated development dependency `voidmeld/verify` to `v0.35.0`.
+
 ## 0.15.1
 
 - Updated development dependency `voidmeld/verify` to `v0.34.0`.
