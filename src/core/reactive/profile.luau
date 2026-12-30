@@ -2,7 +2,7 @@
 local Weak = require "../weak"
 
 local Types = require "./types"
-local Nodes = require "./node"
+local Nodes = require("./evaluation").nodes
 local stats = require("./evaluation").stats
 
 export type Options = Types.ProfileOptions

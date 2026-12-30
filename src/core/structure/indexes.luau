@@ -4,7 +4,7 @@
 local CoreTypes = require "../types"
 local Owners = require "../ownership/owner"
 local Children = require "../runtime/children"
-local Block = Children.block
+local Block = require "../runtime/blocks"
 local Support = require "./support"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
@@ -47,7 +47,7 @@ local function indexes<V>(source: Types.Source<{ V }>, render: Render<V>): Child
 					local node, rowOwner = Block.mountRows(mountPoint, owner, build, value, index, "indexed row")
 					if node ~= nil then
 						Owners.adopt(rowOwner, function()
-							Block.releaseNode(mountPoint, node)
+							Children.releaseNode(mountPoint, node)
 						end)
 					end
 					rows[index] = { owner = rowOwner, value = value }

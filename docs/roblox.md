@@ -1,6 +1,6 @@
 # The Roblox adapter
 
-Connects a Compose runtime to Roblox `Instance`s while keeping `src/core` engine-free (enforced by [`tools/check-boundary.luau`](../tools/check-boundary.luau)). See [API reference](api.md#srcroblox).
+Connects a Compose runtime to Roblox `Instance`s while keeping `src/core` engine-free (enforced by [`tools/check-boundary.luau`](../tools/check-boundary.luau)). See [API reference](api/hosts.md#srcroblox).
 
 ```luau
 local runtime = ComposeRoblox.createRuntime()
@@ -28,8 +28,8 @@ end, runtime.reactor)
 
 - **Events**: discovered by reading the member; use `[Compose.event("Activated")]` or `[Compose.property("Changed")]` when explicit disambiguation is needed. Invalid events raise `host/not-an-event`; placing a destroyed node raises `host/node-destroyed`.
 - **Clearing borrowed properties**: resets to a lazily sampled, cached class default (one temporary Instance per class/property pair), not the prior value. Owned nodes are destroyed instead. See [ownership.md](ownership.md#subscriptions-are-always-owned).
-- **Attributes**: written via `Instance:SetAttribute` (`nil` clears; engine errors convert to `false, reason`). See [Attributes](api.md#attributes) and [attribute store rules](host-protocol.md#hosts-with-an-attribute-store).
-- **Cleanup**: use [`ComposeRoblox.cleanup`](api.md#composerobloxcleanup) for connections, threads and `Instance`s.
+- **Attributes**: written via `Instance:SetAttribute` (`nil` clears; engine errors convert to `false, reason`). See [Attributes](api/composition.md#attributes) and [attribute store rules](host-protocol.md#hosts-with-an-attribute-store).
+- **Cleanup**: use [`ComposeRoblox.cleanup`](api/hosts.md#composerobloxcleanup) for connections, threads and `Instance`s.
 
 ## Sibling order
 
@@ -43,7 +43,7 @@ Roblox has no child-order API (`Instance.Parent` appends), so the adapter omits 
 
 [`src/roblox/engine.luau`](../src/roblox/engine.luau) defines the injected engine boundary (with optional `readProperty`/`writeProperty`), letting [`tests/roblox`](../tests/roblox) run the real adapter without Roblox via [`test-scene/roblox.luau`](../test-scene/roblox.luau).
 
-[Verify](https://github.com/voidmeld/verify/blob/main/docs/api.md) supplies Instances, signals, virtual time and disposal counts for [`RobloxEmulator.create`](api.md#robloxemulatorcreate) (example: [`examples/roblox-emulator.luau`](../examples/roblox-emulator.luau)).
+[Verify](https://github.com/voidmeld/verify/blob/main/docs/api.md) supplies Instances, signals, virtual time and disposal counts for [`RobloxEmulator.create`](api/hosts.md#robloxemulatorcreate) (example: [`examples/roblox-emulator.luau`](../examples/roblox-emulator.luau)).
 
 ### What the simulation cannot check
 

@@ -1,6 +1,6 @@
 # Design editor
 
-`design-editor` sits beside `src`; shipped games mount only `src`, while Studio authoring mounts both. All chrome and stage operations run through the supplied runtime's host without ambient engine lookups. See [API reference](api.md#design-editor).
+`design-editor` sits beside `src`; shipped games mount only `src`, while Studio authoring mounts both. All chrome and stage operations run through the supplied runtime's host without ambient engine lookups. See [API reference](api/design-editor.md#design-editor).
 
 ## Mount on Roblox
 
@@ -67,7 +67,7 @@ The Device control switches between profiles or **All devices** grid (UI only; 3
 ## Motion, Studio plugin and prompts
 
 - **Motion**: libraries supply `motion = { call, roles, animate }` and `sequence = { call, toward, build }`; event `{ play = "id" }` emits `sequences.id.play`.
-- **Studio plugin**: build `studio/design/plugin.project.json`. Opens selected Design module (or `ReplicatedStorage.Designs.Screen`), syncs emitted components bidirectionally, previews literal Roblox3D scenes ([`Design.parseScene`](api.md#designparsescene)) read-only, and discovers kits via `composeDesign(): Kit` (`ComposeDesignKit = true` prioritized; see [`DesignEditor.kit`](api.md#designeditorkit)).
+- **Studio plugin**: build `studio/design/plugin.project.json`. Opens selected Design module (or `ReplicatedStorage.Designs.Screen`), syncs emitted components bidirectionally, previews literal Roblox3D scenes ([`Design.parseScene`](api/design.md#designparsescene)) read-only, and discovers kits via `composeDesign(): Kit` (`ComposeDesignKit = true` prioritized; see [`DesignEditor.kit`](api/design-editor.md#designeditorkit)).
 - **Prompt & theme**: `prompt` enables 1–3 side-by-side read-only variant drafts (`pick`/`discard`); `theme` exposes shared color/type/spacing token controls.
 
 ## Vendor the module tree

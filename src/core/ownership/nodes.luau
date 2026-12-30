@@ -2,18 +2,13 @@
 --!native
 local WEAK_KEYS = table.freeze { __mode = "ks" }
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
-local Host = require "../host"
-local Owners = require "./types"
+local Evaluation = require "../reactive/evaluation"
+local diagnostics = Evaluation.diagnostics
+local inspecting = Evaluation.inspecting
 
-type Node = Host.Node
+type Node = Evaluation.HostNode
 
-export type Custody = "owned" | "adopted" | "borrowed"
+export type Custody = Evaluation.Custody
 
 local custody: { [unknown]: Custody | number | Node } = {}
 local preservedEvents: { [Node]: unknown } = {}
@@ -27,8 +22,6 @@ setmetatable(custody, WEAK_KEYS)
 setmetatable(preservedEvents, WEAK_KEYS)
 
 local tracked = { dependents = 0, labels = 0, charges = 0 }
-
-local inspecting = { active = false }
 
 local function assertReference(node: Node, operation: string)
 	local kind = type(node)
@@ -56,7 +49,7 @@ local function markOwned(node: Node, token: number)
 	custody[node] = token
 end
 
-local function belongsTo<R>(node: Node, owner: Owners.Owner<R>): boolean
+local function belongsTo(node: Node, owner: Evaluation.Owner): boolean
 	local known = custody[node]
 	if type(known) == "table" or type(known) == "userdata" then
 		for index = 1, #owner do
@@ -98,10 +91,10 @@ local function isOwnedDestructible(node: Node, token: number?): boolean?
 	return false
 end
 
-local function foreignLeaves<R>(
-	children: { [number]: Host.Child? },
+local function foreignLeaves(
+	children: { [number]: Evaluation.Child? },
 	first: number,
-	owner: Owners.Owner<R>
+	owner: Evaluation.Owner
 ): { [unknown]: true }?
 	local pending = 0
 	for index = first, #children do
@@ -204,7 +197,7 @@ end
 local function isDestructible(node: unknown): boolean
 	local known = custody[node]
 	if type(known) == "number" then
-		return math.abs(known) % TOKEN_STRIDE ~= BORROWED_TAG
+		return (if known > 0 then known else -known) % TOKEN_STRIDE ~= BORROWED_TAG
 	end
 	return known == "owned" or known == "adopted" or type(known) == "table" or type(known) == "userdata"
 end
@@ -309,7 +302,7 @@ local function labelOf(node: Node): string?
 	return labels[node]
 end
 
-export type OwnedCounts = { ownedNodes: number, borrowedNodes: number }
+export type OwnedCounts = Evaluation.OwnedCounts
 
 type Charges = typeof((require "./charges")(tracked))
 local charges: Charges? = nil

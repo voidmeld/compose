@@ -5,7 +5,7 @@ local RobloxEmulator = require "../test-scene/roblox"
 local TestScene = require "../test-scene"
 local VerifyRoblox = require "@verify/src/roblox"
 local Records = require "../tools/lib/records"
-local ReactiveNodes = require "../src/core/reactive/node"
+local ReactiveNodes = require("../src/core/reactive/evaluation").nodes
 local Dynamic = require "../src/core/dynamic"
 
 export type Instance = VerifyRoblox.Instance

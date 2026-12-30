@@ -8,17 +8,17 @@ local Test = require "../harness"
 local describe, it, expect = Test.describe, Test.it, Test.expect
 
 local RECORDED: { [string]: { [string]: number } } = {
-	["src/core/reactive/cell.luau"] = { ["set"] = 464, ["set 2"] = 61, ["set 3"] = 44 },
-	["src/core/reactive/graph.luau"] = {
-		["fastUse"] = 48,
-		["markStale"] = 305,
-		["readCached"] = 10,
-		["refreshInner"] = 384,
-		["runFastFormula"] = 19,
-		["subscribe"] = 104,
-		["useNode"] = 466,
+	["src/core/reactive/cell.luau"] = { ["publish"] = 129, ["set"] = 74, ["set 2"] = 18, ["set 3"] = 37 },
+	["src/core/reactive/graph.luau"] = { ["link"] = 61, ["markStale"] = 187, ["subscribe"] = 41 },
+	["src/core/reactive/listeners.luau"] = { ["deliver"] = 64, ["run"] = 68 },
+	["src/core/reactive/reactor.luau"] = { ["drain"] = 211, ["runNow"] = 101, ["runQueue"] = 184 },
+	["src/core/reactive/tracking.luau"] = {
+		["evaluateFormula"] = 253,
+		["fastUse"] = 40,
+		["runFastFormula"] = 22,
+		["useNode"] = 66,
+		["useSlow"] = 114,
 	},
-	["src/core/reactive/reactor.luau"] = { ["drain"] = 325, ["runNow"] = 210 },
 }
 
 local function measure(path: string): { [string]: number }

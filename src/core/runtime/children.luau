@@ -1,33 +1,27 @@
 --!strict
 --!native
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
 local Active = require "../ownership/active"
-local Host = require "../host"
+local Evaluation = require "../reactive/evaluation"
 local Owner = require "../ownership/owner"
-local Dynamic = require "../dynamic"
+local diagnostics = Evaluation.diagnostics
 
-type Node = Host.Node
+type Node = Evaluation.HostNode
 
 export type ChildList = {
-	host: Host.Host,
-	direct: Host.Host,
+	host: Evaluation.Host,
+	direct: Evaluation.Host,
 	parent: Node,
 	[number]: number,
 
 	total: number,
 }
 
-export type MountPoint = Host.MountPoint
+export type MountPoint = Evaluation.MountPoint
 
-export type Directive = Host.Directive
+export type Directive = Evaluation.Directive
 
-local function createList(host: Host.Host, parent: Node, direct: Host.Host?): ChildList
+local function createList(host: Evaluation.Host, parent: Node, direct: Evaluation.Host?): ChildList
 	return { host = host, direct = direct or host, parent = parent, total = 0 }
 end
 
@@ -142,33 +136,10 @@ local function insertStatic(list: ChildList, slot: number, node: Node)
 	list.total += 1
 end
 
-local function wholeOf(host: Host.Host, parent: Node): MountPoint
+local function wholeOf(host: Evaluation.Host, parent: Node): MountPoint
 	local list = createList(host, parent)
 	local slot = addSlot(list)
 	return mountPointFor(list, slot)
-end
-
-export type Block = {
-	nodes: { Node },
-	owner: Owner.Owner,
-}
-
-local function nameOf<A..., R...>(component: (A...) -> R...): string
-	if type(component) ~= "function" then
-		return "<not a component>"
-	end
-	local name = debug.info(component, "n")
-	if name ~= "" then
-		return name
-	end
-	return "<anonymous component>"
-end
-
-local function listOf(produced: unknown): { Node }?
-	if type(produced) ~= "table" then
-		return nil
-	end
-	return Dynamic.nodeList(produced)
 end
 
 local function builderHint(value: unknown): string?
@@ -176,117 +147,6 @@ local function builderHint(value: unknown): string?
 		return 'Missing props table? Finish the named constructor with {}. Use Control "Name" {} for a literal or Control(expression) {} for a computed name.'
 	end
 	return nil
-end
-
-local function requireNodes(produced: unknown, label: string): { Node }
-	local nodes = listOf(produced)
-	if nodes == nil then
-		local diag = diagnostics()
-		return diag.raise("mount/not-a-node-list", "a component returned something that is not a list of nodes", {
-			component = label,
-			actual = diag.describe(produced),
-			expected = "a node, or an array of nodes",
-		})
-	end
-	for index, node in nodes do
-		if type(node) ~= "table" and type(node) ~= "userdata" then
-			local diag = diagnostics()
-			return diag.raise("mount/not-a-node", "a component returned something that is not a node", {
-				component = label,
-				index = index,
-				actual = diag.describe(node),
-				expected = "a node created through runtime.create, or adopted from the host",
-				fix = builderHint(node),
-			})
-		end
-	end
-	return nodes
-end
-
-local function releaseNodes(mountPoint: MountPoint, nodes: { Node })
-	for index = #nodes, 1, -1 do
-		mountPoint.remove(nodes[index])
-	end
-end
-
-local inserted = 0
-
-local function insertAll(mountPoint: MountPoint, built: { Node }, at: number?)
-	local base = if at ~= nil then at else mountPoint.count() + 1
-	for index, node in built do
-		mountPoint.insert(node, base + index - 1)
-		inserted = index
-	end
-end
-
-local function validNodes(produced: unknown): { Node }?
-	local nodes = listOf(produced)
-	if nodes == nil then
-		return nil
-	end
-	for _, node in nodes do
-		local kind = type(node)
-		if kind ~= "table" and kind ~= "userdata" then
-			return nil
-		end
-	end
-	return nodes
-end
-
-local function place(
-	mountPoint: MountPoint,
-	owner: Owner.Owner,
-	ok: boolean,
-	produced: unknown,
-	label: string,
-	at: number?,
-	detached: boolean?
-): { Node }
-	if not ok then
-		Owner.dispose(owner)
-		error(produced, 0)
-	end
-	local built = validNodes(produced)
-	if built == nil then
-		local _, failure = pcall(requireNodes, produced, label)
-		Owner.dispose(owner)
-		error(failure, 0)
-	end
-
-	local outer = inserted
-	inserted = 0
-	local insertOk, insertErr: unknown = pcall(insertAll, mountPoint, built, at)
-	local count = inserted
-	inserted = outer
-	if not insertOk then
-		for index = count, 1, -1 do
-			pcall(mountPoint.remove, built[index])
-		end
-		Owner.dispose(owner)
-		error(insertErr, 0)
-	end
-
-	if not detached then
-		Owner.adopt(owner, function()
-			releaseNodes(mountPoint, built)
-		end)
-	end
-	return built
-end
-
-local function mountBlock(
-	mountPoint: MountPoint,
-	parentOwner: Owner.Owner,
-	produce: () -> { read [number]: Node },
-	label: string,
-	at: number?,
-	detached: boolean?
-): Block
-	local owner = Owner.createChild(parentOwner)
-	local running = Active.push(owner)
-	local ok, produced = pcall(produce)
-	Active.pop(owner, running)
-	return { nodes = place(mountPoint, owner, ok, produced, label, at, detached), owner = owner }
 end
 
 local function mountRow<A, B, C>(
@@ -326,97 +186,14 @@ local function mountRow<A, B, C>(
 	return produced, owner
 end
 
-local function rowOutputs(ok: boolean, first: unknown, ...: unknown): (boolean, unknown, { unknown }?)
-	if first ~= nil and select("#", ...) == 0 then
-		return ok, first, nil
-	end
-	return ok, nil, { first, ... }
-end
-
-local function mountRows<A, B>(
-	mountPoint: MountPoint,
-	parentOwner: Owner.Owner,
-	render: (A, B) -> Node,
-	first: A,
-	second: B,
-	label: string
-): (Node?, Owner.Owner)
-	local owner = Owner.createChild(parentOwner)
-	local running = Active.push(owner)
-	local ok, node, nodes = rowOutputs(pcall(render, first, second))
-	Active.pop(owner, running)
-	if nodes ~= nil or not ok then
-		place(mountPoint, owner, ok, if ok then nodes else node, label, nil, nil)
-	elseif type(node) == "table" or type(node) == "userdata" then
-		local inserted, failure = pcall(mountPoint.insert, node, nil)
-		if not inserted then
-			Owner.dispose(owner)
-			error(failure, 0)
-		end
-		return node, owner
-	else
-		place(mountPoint, owner, true, { node }, label, nil, nil)
-	end
-	return nil, owner
-end
-
-local function mountSingle(
-	host: Host.Host,
-	target: Node,
-	parentOwner: Owner.Owner,
-	component: () -> ...unknown
-): (Owner.Owner, Node)
-	local owner = Owner.createChild(parentOwner)
-	local running = Active.push(owner)
-	local ok, node, nodes = rowOutputs(pcall(component))
-	Active.pop(owner, running)
-	if ok and nodes == nil and (type(node) == "table" or type(node) == "userdata") then
-		local render = host.render
-		local inserted, failure = pcall(render.insertChild, target, node, 1)
-		if not inserted then
-			Owner.dispose(owner)
-			error(failure, 0)
-		end
-		Owner.adopt(owner, function()
-			render.removeChild(target, node)
-		end)
-		return owner, node
-	end
-	local built =
-		place(wholeOf(host, target), owner, ok, if ok then nodes or { node } else node, nameOf(component), nil, nil)
-	return owner, built[1]
-end
-
-local function finishSingle(
-	host: Host.Host,
-	target: Node,
-	owner: Owner.Owner,
-	component: () -> ...unknown,
-	ok: boolean,
-	...: unknown
-): Node
-	local ran, node, nodes = rowOutputs(ok, ...)
-	local built =
-		place(wholeOf(host, target), owner, ran, if ran then nodes or { node } else node, nameOf(component), nil, nil)
-	return built[1]
-end
-
 local function releaseNode(mountPoint: MountPoint, node: Node)
 	mountPoint.remove(node)
 end
 
 return {
-	block = {
-		mountBlock = mountBlock,
-		mountRow = mountRow,
-		mountRows = mountRows,
-		mountSingle = mountSingle,
-		finishSingle = finishSingle,
-		releaseNode = releaseNode,
-		releaseNodes = releaseNodes,
-		nameOf = nameOf,
-		requireNodes = requireNodes,
-	},
+	builderHint = builderHint,
+	mountRow = mountRow,
+	releaseNode = releaseNode,
 	createList = createList,
 	addSlot = addSlot,
 	mountPointFor = mountPointFor,

@@ -1,7 +1,33 @@
 --!strict
-local Owners = require "../ownership/types"
 
-export type Owner = Owners.Owner<Reactor>
+export type Subject = typeof((function(value: unknown)
+	if type(value) == "function" then
+		error "a held subject cannot be a function"
+	end
+	return value
+end)(nil))
+
+export type Release = (subject: unknown) -> ()
+
+export type Slot = Subject | Release
+
+export type Owner = {
+	parent: Owner?,
+	nodeToken: number?,
+	reactor: Reactor?,
+	boundary: { report: (unknown) -> () }?,
+	head: Owner?,
+	previous: Owner?,
+	following: Owner?,
+	release: (() -> ())?,
+	after: (() -> ())?,
+	batchRelease: Release?,
+	[number]: Slot,
+}
+
+export type Custody = "owned" | "adopted" | "borrowed"
+
+export type OwnedCounts = { ownedNodes: number, borrowedNodes: number }
 
 export type Dispose = () -> ()
 
@@ -130,67 +156,53 @@ export type NodeUse = <T>(Versioned<T>) -> T
 export type Node = {
 	read peek: (<S>(Cache<S>) -> S)?,
 	kind: number?,
-	[number]: Node?,
-	version: number?,
+	[number]: Node,
+	version: number,
 	value: unknown,
-	cache: { read value: unknown }?,
 	first: Node?,
 	refresh: ((Node) -> ())?,
-	body: ((use: NodeUse) -> ...unknown)?,
+	body: (use: NodeUse) -> ...unknown,
 	initial: (() -> unknown)?,
 	activity: { active: boolean, value: Value<boolean>? }?,
 	equals: unknown,
-	state: number?,
-	reads: number?,
-	run: ((Node, ...{ consumer: Node?, order: number }) -> ())?,
-	runIn: ((Node, { consumer: Node?, order: number }) -> ())?,
+	state: number,
+	run: ((Node, ...Frame) -> ())?,
+	runIn: ((Node, Frame) -> ())?,
 	effect: ((use: Use, consumer: Node?) -> ())?,
 	listener: ((unknown, ...Node) -> ())?,
 	listenerGroup: boolean?,
 	groupReactor: (Reactor | false)?,
-	subject: {}?,
+	subject: {},
 	transform: ((unknown) -> unknown)?,
 	written: unknown,
 	queued: boolean?,
-	released: boolean?,
-	retry: boolean?,
-	reactor: Reactor?,
+	reactor: Reactor,
 	coalescing: number?,
 	coalesced: Node?,
 	group: boolean?,
 	source: Node?,
-	fastKey: string?,
+	fastKey: string,
 	fastNext: Node?,
 	write: (({}, string, unknown) -> ())?,
 	liveRead: (({}, string) -> unknown)?,
 	unwritten: unknown,
 	cellWrite: ((({}, string, unknown) -> ()) | false)?,
-	cellMappedWrite: ((({}, string, unknown) -> ()) | false)?,
+	mappedWrite: (({}, string, unknown) -> ())?,
 	invalidate: ((Node) -> ())?,
 	onStale: (() -> ())?,
 	cutoff: ((Node) -> ())?,
+	drop: ((Node) -> ())?,
 	owner: Owner?,
-	dep1: Node?,
-	ver1: number?,
-	depCount: number?,
-	deps: { Node? }?,
-	vers: { number? }?,
-	edges: { [number]: Node? }?,
+	ver1: number,
+	vers: { number },
+	links: { Node }?,
 	inherited: Owner?,
 	child: Owner?,
 }
 
-export type Mapping = { source: Node & ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
+export type Frame = { consumer: Node, order: number, reads: number }
 
-export type Class = {
-	read __index: {
-		read coalescing: number?,
-		read peek: <S>(self: Cache<S>) -> S,
-		read set: <S>(self: Value<S>, value: S) -> (),
-		read update: <S>(self: Value<S>, change: (previous: S) -> S) -> (),
-		read dispose: <S>(self: Value<S>) -> (),
-	},
-}
+export type Mapping = { source: Node & ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
 
 export type InspectOptions = {
 	maxOwners: number?,
@@ -257,5 +269,122 @@ export type GeometryFrame = { left: number, top: number, right: number, bottom: 
 export type GeometryBounds = { left: number, top: number, right: number, bottom: number }
 export type GeometryFitOptions = { min: GeometrySize?, max: GeometrySize?, anchor: GeometryAnchor? }
 export type GeometryClearOptions<R> = { within: unknown?, reserved: { R }? }
+
+export type HostNode = typeof((function(value: unknown)
+	if type(value) == "table" or type(value) == "userdata" then
+		return value
+	end
+	error "a host node must be a table or userdata"
+end)(nil))
+
+export type Plain = typeof((function(value: unknown)
+	if type(value) == "table" or type(value) == "function" then
+		error "a plain value is neither a table nor a function"
+	end
+	return value
+end)(nil))
+
+export type EventKey = {
+	composeKey: "event",
+	name: string,
+}
+
+export type PropertyKey = {
+	composeKey: "property",
+	name: string,
+}
+
+export type GroupKey = {
+	composeKey: "group",
+	names: { string },
+}
+
+export type StaticValue = {
+	composeValue: "static",
+	value: unknown,
+}
+
+export type PropFunction = (use: Use) -> ...unknown
+
+export type PropMarker = { names: { string }? }
+
+export type PropValue = StaticValue | ReadOnlyValue<unknown> | PropFunction | Plain
+
+export type PropKey = string | number | PropMarker
+
+export type PropTable = { [PropKey]: PropValue }
+
+export type Unsubscribe = () -> ()
+
+export type KeyKind = "property" | "event"
+
+export type Renderer = {
+	createNode: (kind: string) -> HostNode,
+	setProperty: (node: HostNode, key: string, value: unknown) -> (),
+	clearProperty: (node: HostNode, key: string) -> (),
+
+	setAttribute: ((node: HostNode, name: string, value: unknown) -> (boolean, string?))?,
+
+	insertChild: (parent: HostNode, child: HostNode, position: number?) -> (),
+
+	moveChild: ((parent: HostNode, child: HostNode, position: number) -> ())?,
+
+	removeChild: (parent: HostNode, child: HostNode) -> (),
+
+	destroyNode: (node: HostNode) -> (),
+}
+
+export type Events = {
+	connectEvent: <Args...>(node: HostNode, event: string, handler: (Args...) -> ()) -> Unsubscribe,
+	attachEvent: (<Args...>(node: HostNode, event: string, handler: (Args...) -> ()) -> unknown)?,
+	detachEvent: ((connection: unknown) -> ())?,
+
+	classifyKey: ((node: HostNode, key: string) -> KeyKind)?,
+}
+
+export type Observation = {
+	readProperty: (node: HostNode, key: string) -> unknown,
+	observeProperty: (node: HostNode, key: string, listener: () -> ()) -> Unsubscribe,
+	readStyledProperty: ((node: HostNode, key: string) -> unknown)?,
+	observeStyledProperty: ((node: HostNode, key: string, listener: () -> ()) -> Unsubscribe)?,
+}
+
+export type Naming = {
+
+	setName: (node: HostNode, label: string) -> (),
+}
+
+export type Frames = {
+	onFrame: (listener: (delta: number) -> ()) -> Unsubscribe,
+	now: () -> number,
+	onPhase: ((phase: string, listener: (delta: number) -> (), priority: number?) -> Unsubscribe)?,
+}
+
+export type Host = {
+	name: string,
+	render: Renderer,
+	events: Events?,
+	observation: Observation?,
+	frames: Frames?,
+	reducedMotion: (ReadOnlyValue<boolean> | Body<boolean>)?,
+	naming: Naming?,
+	describeNode: ((node: HostNode) -> string)?,
+	typeNameOf: ((value: unknown) -> string)?,
+}
+
+export type MountPoint = {
+	parent: HostNode,
+	insert: (node: HostNode, at: number?) -> (),
+	moveTo: (node: HostNode, at: number) -> (),
+
+	ordersChildren: boolean,
+	remove: (node: HostNode) -> (),
+	count: () -> number,
+	host: Host,
+}
+
+export type Directive = (MountPoint) -> ()
+
+export type Child = HostNode | Directive
 
 return {}

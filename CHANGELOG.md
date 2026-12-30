@@ -1,7 +1,12 @@
 # Changelog
 
-Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor
-release may change a public contract.
+Compose follows [semantic versioning](https://semver.org). While the version is `0.x`, a minor release may change a public contract.
+
+## 0.15.0
+
+- Compose starts faster, updates faster and retains less. In luau-library-benchmarks like-for-like runs against `0.14.1`, `library-load` takes about 20% less time and retains 22% less memory, keyed prepends and 100-formula chains update about 15% faster, and the other update workloads run 3% to 15% faster. Mounting or clearing 1,000 rows is host-bound and stays within noise. Cold paths such as effects, multi-node mounts and host errors now load on first use, reads and writes check fewer optional fields, and direct property writes always take the short drain path.
+- Fixed three defects from `0.14.1`: `Compose.keyed` and `Compose.OrderedCollection` built a row twice when its first build updated the list that was mounting it, and `recycle` rows never cleaned up the extra build; such an update now waits until the first pass ends. After a batch wrote a shared cell twice, the next batch updated only the first property bound to it. A formula whose first run failed could later return `nil` or report "has not initialized" instead of its own error.
+- Reorganized the reactive graph, keyed reconciler, ownership, runtime, motion, Roblox host, API reference and CI workflow into cohesive files under 500 lines, removing every ratchet from `tools/bloat.policy`, and updated development dependency `voidmeld/verify` to `v0.33.0`. The [API reference](docs/api.md) is now an index over `docs/api/`. Public names, types and results are unchanged; disposed owners no longer carry an internal `disposed` field, so use `Compose.owner.isDisposed`. The required `Library benchmarks` check now compares every scene-composition workload across 5 shards instead of 11 workloads in one job.
 
 ## 0.14.1
 
@@ -262,8 +267,7 @@ Nothing is removed, and existing calls keep their behaviour. Check these points 
 
 ## 0.1.1
 
-- The package publishes the Compose skill (`.agents/skills/compose`), so a consumer that mirrors
-  the skill reads it from the installed package.
+- The package publishes the Compose skill (`.agents/skills/compose`), so a consumer that mirrors the skill reads it from the installed package.
 - Verify, the development dependency, moves to 0.1.1.
 
 ## 0.1.0

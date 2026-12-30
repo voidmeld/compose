@@ -4,181 +4,21 @@
 local CoreTypes = require "../types"
 local Ramp = require "./ramp"
 local Codec = require "./codec"
-local Dynamic = require "../dynamic"
 local Easing = require "./easing"
 local Host = require "../host"
 local Owner = require "../ownership/owner"
 local Spring = require "./spring"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
-local watchModule = require "../reactive/watch"
-local Nodes = require("../reactive/graph").nodes
-local Reactor = require "../reactive/reactor"
-local diagnostics = Codec.diagnostics
+local MotionSet = require "./motion-set"
+local Options = require "./motion-options"
+local createScalarMotion = require "./motion-scalar"
 
 export type ReducedMotion = CoreTypes.ReducedMotion
 export type SpringOptions = CoreTypes.SpringOptions
 export type Duration = CoreTypes.Duration
 export type TweenOptions = CoreTypes.TweenOptions
 export type Motion<T> = CoreTypes.Motion<T>
-
-local DEFAULT_PERIOD = 0.5
-local DEFAULT_DAMPING = 1
-local DEFAULT_TOLERANCE = 1e-4
-local DEFAULT_SECONDS = 0.25
-local FIXED_STEP = 1 / 120
-local MAX_DELTA = 0.25
-
-type ScalarState = {
-	[number]: number,
-	ease: Easing.Easing?,
-	duration: (() -> number)?,
-	output: Types.Node & Types.Value<number>,
-	active: boolean,
-	value: Types.Value<boolean>?,
-}
-
-local function running<V>(value: Types.ReadOnlyValue<V>): Types.ReadOnlyValue<boolean>
-	local node = Nodes.asValueNode(value)
-	local activity = if node ~= nil then node.activity else nil
-	if activity == nil then
-		return diagnostics().raise("animation/not-animated", "running needs an animated value", {
-			expected = "a spring, tween or ramp value",
-		})
-	end
-	local signal = activity.value
-	if signal == nil then
-		local created = cellModule.cell(activity.active)
-		activity.value = created
-		return created
-	end
-	return signal
-end
-
-local function framesOf(host: Host.Host, primitive: string): Host.Frames
-	local frames = host.frames
-	if frames == nil then
-		return diagnostics().raise("animation/no-frames", ("host %q cannot drive %s"):format(host.name, primitive), {
-			contract = "animation needs a frame loop, which is the host frames capability",
-			fix = "implement host.frames.onFrame and host.frames.now, or animate outside Compose",
-		})
-	end
-	return frames
-end
-
-local function policyOf(value: ReducedMotion?, primitive: string): Types.Body<boolean>?
-	if value == nil or type(value) == "function" then
-		return value
-	end
-	if cellModule.isValue(value) then
-		local readable = value
-		return function(use: Types.Use): boolean
-			return use(readable)
-		end
-	end
-	return diagnostics().raise(
-		"animation/bad-reduced-motion",
-		("%s cannot read this reduced motion policy"):format(primitive),
-		{
-			key = "reducedMotion",
-			actual = diagnostics().describe(value),
-			expected = "a cell, a formula or a body returning a boolean",
-			contract = "the policy is read reactively, because the setting changes while the application runs",
-		}
-	)
-end
-
-local function typeChanged(primitive: string, expected: string, actual: string): ()
-	return diagnostics().raise(
-		"animation/type-changed",
-		("%s was given a different type mid-flight"):format(primitive),
-		{
-			expected = expected,
-			actual = actual,
-			contract = "an animated value keeps one type for its lifetime",
-			fix = "use show or switch to swap between differently-typed values",
-		}
-	)
-end
-
-local function badSeconds(seconds: unknown): ()
-	return diagnostics().raise("animation/bad-duration", "a tween's duration source produced a bad length", {
-		actual = tostring(seconds),
-		expected = "positive seconds, e.g. 0.25",
-		contract = "a duration source yields positive seconds at every retarget",
-	})
-end
-
-local function springSettings(options: SpringOptions?): (number, number, number)
-	local period = if options ~= nil and options.period ~= nil then options.period else DEFAULT_PERIOD
-	local damping = if options ~= nil and options.damping ~= nil then options.damping else DEFAULT_DAMPING
-	if period <= 0 then
-		return diagnostics().raise("animation/bad-period", "a spring needs a positive period", {
-			actual = tostring(period),
-			expected = "seconds for one undamped oscillation, e.g. 0.4",
-		})
-	end
-	local stiffness, drag = Spring.coefficients(period, damping)
-	return stiffness, drag, if options ~= nil and options.tolerance ~= nil then options.tolerance else DEFAULT_TOLERANCE
-end
-
-local function tweenDuration(options: TweenOptions?): (number, (() -> number)?)
-	local wanted: Duration = if options ~= nil and options.seconds ~= nil then options.seconds else DEFAULT_SECONDS
-	if type(wanted) == "number" then
-		if wanted <= 0 then
-			return diagnostics().raise("animation/bad-duration", "a tween needs a positive duration", {
-				actual = tostring(wanted),
-				expected = "seconds, e.g. 0.25",
-			})
-		end
-		return wanted, nil
-	elseif type(wanted) == "function" then
-		return DEFAULT_SECONDS,
-			function(): number
-				return watchModule.sample(function()
-					return wanted(function<S>(value: Types.ReadOnlyValue<S>): S
-						return value:peek()
-					end)
-				end)
-			end
-	elseif cellModule.isValue(wanted) then
-		return DEFAULT_SECONDS, function(): number
-			return wanted:peek()
-		end
-	end
-	return diagnostics().raise("animation/bad-duration", "a tween duration must be seconds or a source of seconds", {
-		actual = type(wanted),
-		expected = "a number, a cell, a formula, or a body, e.g. 0.25",
-		contract = "TweenOptions.seconds is a number or a source of one",
-	})
-end
-
-local function collect(failures: { unknown }?, problem: unknown): { unknown }
-	local collected = failures or {}
-	table.insert(collected, problem)
-	return collected
-end
-
-local function runSweep(sweep: (number) -> (), delta: number): { unknown }?
-	local failures: { unknown }? = nil
-	while true do
-		local ok, problem: unknown = pcall(sweep, delta)
-		if ok then
-			break
-		end
-		failures = collect(failures, problem)
-	end
-	return failures
-end
-
-local function runBatched(reactor: Types.Reactor, sweep: (number) -> (), delta: number): { unknown }?
-	local failures: { unknown }? = nil
-	local ok, problem: unknown = pcall(Reactor.batch, reactor, function(): unknown
-		failures = runSweep(sweep, delta)
-		return nil
-	end)
-	return if ok then failures else collect(failures, problem)
-end
 
 type Settings = {
 	[number]: number,
@@ -187,6 +27,7 @@ type Settings = {
 }
 
 type State<T> = Spring.State & {
+	slot: number,
 	current: { number },
 	target: { number },
 	reference: { number },
@@ -236,86 +77,24 @@ local function createMotion<T>(
 	defaultPolicy: Types.Body<boolean>?
 ): Motion<T>
 	Codec.validate(codec)
-	local active: { State<T>? } = {}
-	local count, live = 0, 0
-	local unsubscribe: Host.Unsubscribe? = nil
-	local dispatching = false
-	local cursor, limit = 0, 0
+	local set: MotionSet.Set<State<T>> = MotionSet.create<<State<T>>>()
 
-	local function compact()
-		if dispatching or count == live then
-			return
-		end
-		local write = 0
-		for index = 1, count do
-			local state = active[index]
-			if state then
-				write += 1
-				active[write] = state
-				state.settings[4] = write
-			end
-		end
-		for index = count, write + 1, -1 do
-			active[index] = nil
-		end
-		count = write
+	local function stop(state: State<T>)
+		MotionSet.stop(set, state, state.activity)
 	end
-
-	local function stop(subject: unknown)
-		local index = Dynamic.raw(subject, 4)
-		if type(index) ~= "number" then
-			return
-		end
-		local state = active[index]
-		if state == nil or state.settings ~= subject then
-			return
-		end
-		active[index] = nil
-		state.settings[4] = 0
-		live -= 1
-		if live == 0 then
-			if unsubscribe then
-				local release = unsubscribe
-				unsubscribe = nil
-				release()
-			end
-			if not dispatching and count > 64 then
-				active = {}
-				count = 0
-			end
-		end
-		state.activity.active = false
-		local running = state.activity.value
-		if running ~= nil then
-			running:set(false)
-		end
-	end
+	local release = MotionSet.releaser(set, stop)
 
 	local function sweep(delta: number)
-		while cursor < limit do
-			cursor += 1
-			local state = active[cursor]
+		while set.cursor < set.limit do
+			set.cursor += 1
+			local state = set.members[set.cursor]
 			if state and advance(state, delta, codec) then
-				stop(state.settings)
+				stop(state)
 			end
 		end
 	end
 
-	local function onFrame(delta: number)
-		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
-		cursor, limit, dispatching = 0, count, true
-		local failures: { unknown }?
-		if reactor == nil or reactor.batching then
-			failures = runSweep(sweep, delta)
-		else
-			failures = runBatched(reactor, sweep, delta)
-		end
-		cursor, limit, dispatching = previousCursor, previousLimit, previousDispatching
-		compact()
-		if failures then
-			Owner.raiseAll(failures)
-		end
-	end
+	local onFrame = MotionSet.dispatcher(set, reactor, sweep)
 
 	local function animate(
 		primitive: string,
@@ -323,12 +102,11 @@ local function createMotion<T>(
 		settings: Settings,
 		reducedMotion: Types.Body<boolean>?
 	): Types.ReadOnlyValue<T>
-		local frames = framesOf(host, primitive)
+		local frames = Options.framesOf(host, primitive)
 		local owner = ownerOf(primitive)
-		settings[4] = 0
 		local state: State<T>? = nil
 		local typeName = ""
-		Owner.effectHeld(owner, function(use)
+		Owner.watching().effectHeld(owner, function(use)
 			local wanted = source(use)
 			local reduced = reducedMotion ~= nil and reducedMotion(use) == true
 			local currentState = state
@@ -341,6 +119,7 @@ local function createMotion<T>(
 				codec.encode(wanted, target)
 				codec.encode(wanted, reference)
 				local created: State<T> = {
+					slot = 0,
 					current = current,
 					target = target,
 					reference = reference,
@@ -353,11 +132,11 @@ local function createMotion<T>(
 				}
 				state = created
 				created.output.activity = created.activity
-				Owner.holdSubject(owner, stop, settings)
+				Owner.holdSubject(owner, release, created)
 				return
 			end
 			if Host.typeNameOf(host, wanted) ~= typeName then
-				return typeChanged(primitive, typeName, Host.typeNameOf(host, wanted))
+				return Options.typeChanged(primitive, typeName, Host.typeNameOf(host, wanted))
 			end
 			local current, target, reference = currentState.current, currentState.target, currentState.reference
 			for index = 1, codec.arity do
@@ -365,7 +144,7 @@ local function createMotion<T>(
 			end
 			codec.encode(wanted, target)
 			if reduced then
-				stop(settings)
+				stop(currentState)
 				if settings.ease == nil then
 					Spring.settle(currentState, target)
 				end
@@ -381,29 +160,13 @@ local function createMotion<T>(
 			end
 			local duration = settings.duration
 			if duration then
-				local seconds = duration()
-				if type(seconds) ~= "number" or seconds <= 0 then
-					return badSeconds(seconds)
-				end
-				settings[2] = seconds
+				settings[2] = Options.secondsOf(duration)
 			end
 			if settings.ease then
 				settings[1] = 0
 			end
-			if settings[4] == 0 and not Owner.isDisposed(owner) then
-				compact()
-				count += 1
-				live += 1
-				settings[4] = count
-				active[count] = currentState
-				if unsubscribe == nil then
-					unsubscribe = frames.onFrame(onFrame)
-				end
-				currentState.activity.active = true
-				local running = currentState.activity.value
-				if running ~= nil then
-					running:set(true)
-				end
+			if currentState.slot == 0 and not Owner.isDisposed(owner) then
+				MotionSet.start(set, currentState, currentState.activity, frames, onFrame)
 			end
 		end)
 		local output: Types.ReadOnlyValue<T>
@@ -414,273 +177,29 @@ local function createMotion<T>(
 	end
 
 	local function spring(source: Types.Body<T>, options: SpringOptions?): Types.ReadOnlyValue<T>
-		local stiffness, drag, tolerance = springSettings(options)
-		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy
+		local stiffness, drag, tolerance = Options.springSettings(options)
+		local policy = Options.policyOf(if options ~= nil then options.reducedMotion else nil, "spring")
+			or defaultPolicy
 		return animate("spring", source, { stiffness, drag, tolerance }, policy)
 	end
 
 	local function tween(source: Types.Body<T>, options: TweenOptions?): Types.ReadOnlyValue<T>
-		local seconds, duration = tweenDuration(options)
+		local seconds, duration = Options.tweenDuration(options)
 		local ease = if options and options.ease then options.ease else Easing.linear
-		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
+		local policy = Options.policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
 		return animate("tween", source, { 0, seconds, ease = ease, duration = duration }, policy)
 	end
 
-	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy) }
-end
-
-local function createScalarMotion(
-	host: Host.Host,
-	ownerOf: (primitive: string) -> Owner.Owner,
-	reactor: Types.Reactor?,
-	defaultPolicy: Types.Body<boolean>?
-): Motion<number>
-	local active: { ScalarState? } = {}
-	local count, live = 0, 0
-	local unsubscribe: Host.Unsubscribe? = nil
-	local dispatching = false
-	local cursor, limit = 0, 0
-
-	local function compact()
-		if dispatching or count == live then
-			return
-		end
-		local write = 0
-		for index = 1, count do
-			local state = active[index]
-			if state then
-				write += 1
-				active[write] = state
-				state[8] = write
-			end
-		end
-		for index = count, write + 1, -1 do
-			active[index] = nil
-		end
-		count = write
-	end
-
-	local function stop(subject: unknown)
-		local slot = Dynamic.raw(subject, 8)
-		if type(slot) ~= "number" or slot == 0 then
-			return
-		end
-		local state = active[slot]
-		if state == nil or state ~= subject then
-			return
-		end
-		active[slot] = nil
-		state[8] = 0
-		live -= 1
-		if live == 0 then
-			if unsubscribe then
-				local release = unsubscribe
-				unsubscribe = nil
-				release()
-			end
-			if not dispatching and count > 64 then
-				active = {}
-				count = 0
-			end
-		end
-		state.active = false
-		local runningSignal = state.value
-		if runningSignal ~= nil then
-			runningSignal:set(false)
-		end
-	end
-
-	local function sweep(delta: number)
-		local simulated = if delta > 0 then (if delta > MAX_DELTA then MAX_DELTA else delta) else 0
-		while cursor < limit do
-			cursor += 1
-			local state = active[cursor]
-			if state == nil then
-				continue
-			end
-			local ease = state.ease
-			if ease == nil then
-				local pos = state[1]
-				local vel = state[2]
-				local tgt = state[3]
-				local stiffness = state[5]
-				local drag = state[6]
-				local remaining = simulated
-				while remaining > 0 do
-					local h = if remaining > FIXED_STEP then FIXED_STEP else remaining
-					remaining -= h
-					vel += (-stiffness * (pos - tgt) - drag * vel) * h
-					pos += vel * h
-				end
-				local epsilon = state[4]
-				if math.abs(pos - tgt) <= epsilon and math.abs(vel) * FIXED_STEP <= epsilon then
-					state[1] = tgt
-					state[2] = 0
-					state.output:set(tgt)
-					stop(state)
-				else
-					state[1] = pos
-					state[2] = vel
-					state.output:set(pos)
-				end
-			else
-				local duration = state[6]
-				local elapsed = math.min(state[5] + delta, duration)
-				state[5] = elapsed
-				local arrived = elapsed >= duration
-				local value: number
-				if arrived then
-					value = state[3]
-				else
-					local t = ease(elapsed / duration)
-					local ref = state[4]
-					value = ref + (state[3] - ref) * t
-				end
-				state[1] = value
-				state.output:set(value)
-				if arrived then
-					stop(state)
-				end
-			end
-		end
-	end
-
-	local function onFrame(delta: number)
-		local previousCursor, previousLimit, previousDispatching = cursor, limit, dispatching
-		cursor, limit, dispatching = 0, count, true
-		local failures: { unknown }?
-		if reactor == nil or reactor.batching then
-			failures = runSweep(sweep, delta)
-		else
-			failures = runBatched(reactor, sweep, delta)
-		end
-		cursor, limit, dispatching = previousCursor, previousLimit, previousDispatching
-		compact()
-		if failures then
-			Owner.raiseAll(failures)
-		end
-	end
-
-	local function requireNumber(wanted: unknown): number
-		if type(wanted) ~= "number" then
-			return Codec.notANumber(wanted)
-		end
-		return wanted
-	end
-
-	local function animate(
-		primitive: string,
-		source: Types.Body<number>,
-		a: number,
-		b: number,
-		c: number,
-		ease: Easing.Easing?,
-		duration: (() -> number)?,
-		reducedMotion: Types.Body<boolean>?
-	): Types.ReadOnlyValue<number>
-		local frames = framesOf(host, primitive)
-		local owner = ownerOf(primitive)
-		local state: ScalarState? = nil
-		local typeName = ""
-		Owner.effectHeld(owner, function(use)
-			local wanted = source(use)
-			local reduced = reducedMotion ~= nil and reducedMotion(use) == true
-			local currentState = state
-			if currentState == nil then
-				typeName = Host.typeNameOf(host, wanted)
-				local initial = requireNumber(wanted)
-				local output = cellModule.nodeCell(initial)
-				local created: ScalarState = {
-					initial,
-					0,
-					initial,
-					if ease == nil then c else initial,
-					a,
-					b,
-					c,
-					0,
-					ease = ease,
-					duration = duration,
-					output = output,
-					active = false,
-				}
-				state = created
-				output.activity = created
-				Owner.holdSubject(owner, stop, created)
-				return
-			end
-			if Host.typeNameOf(host, wanted) ~= typeName then
-				return typeChanged(primitive, typeName, Host.typeNameOf(host, wanted))
-			end
-			local goal = requireNumber(wanted)
-			if currentState.ease == nil then
-				local tol = currentState[7]
-				local travelled = math.abs(currentState[1] - goal)
-				currentState[4] = if travelled * tol > tol then travelled * tol else tol
-			else
-				currentState[4] = currentState[1]
-			end
-			currentState[3] = goal
-			if reduced then
-				stop(currentState)
-				currentState[1] = goal
-				currentState[2] = 0
-				currentState[4] = if currentState.ease == nil then currentState[7] else goal
-				currentState.output:set(goal)
-				return
-			end
-			local dynamicDuration = currentState.duration
-			if dynamicDuration then
-				local seconds = dynamicDuration()
-				if type(seconds) ~= "number" or seconds <= 0 then
-					return badSeconds(seconds)
-				end
-				currentState[6] = seconds
-			end
-			if currentState.ease then
-				currentState[5] = 0
-			end
-			if currentState[8] == 0 and not Owner.isDisposed(owner) then
-				compact()
-				count += 1
-				live += 1
-				currentState[8] = count
-				active[count] = currentState
-				if unsubscribe == nil then
-					unsubscribe = frames.onFrame(onFrame)
-				end
-				currentState.active = true
-				local runningSignal = currentState.value
-				if runningSignal ~= nil then
-					runningSignal:set(true)
-				end
-			end
-		end)
-		local output: Types.ReadOnlyValue<number>
-		if state ~= nil then
-			output = state.output
-		end
-		return output
-	end
-
-	local function spring(source: Types.Body<number>, options: SpringOptions?): Types.ReadOnlyValue<number>
-		local stiffness, drag, tolerance = springSettings(options)
-		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "spring") or defaultPolicy
-		return animate("spring", source, stiffness, drag, tolerance, nil, nil, policy)
-	end
-
-	local function tween(source: Types.Body<number>, options: TweenOptions?): Types.ReadOnlyValue<number>
-		local seconds, duration = tweenDuration(options)
-		local ease = if options and options.ease then options.ease else Easing.linear
-		local policy = policyOf(if options ~= nil then options.reducedMotion else nil, "tween") or defaultPolicy
-		return animate("tween", source, 0, seconds, 0, ease, duration, policy)
-	end
-
-	return { spring = spring, tween = tween, running = running, ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy) }
+	return {
+		spring = spring,
+		tween = tween,
+		running = Options.running,
+		ramp = Ramp.createRamps(tween, ownerOf, defaultPolicy),
+	}
 end
 
 return {
-	policyOf = policyOf,
+	policyOf = Options.policyOf,
 	createMotion = createMotion,
 	createScalarMotion = createScalarMotion,
 }

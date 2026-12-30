@@ -1,6 +1,6 @@
 # Design documents
 
-Workflow for plain-data Design documents, reuse, variants and build-time emission. See [API reference](api.md#design) and [design-editor.md](design-editor.md).
+Workflow for plain-data Design documents, reuse, variants and build-time emission. See [API reference](api/design.md#design) and [design-editor.md](design-editor.md).
 
 Examples run by the gate: [`design-render.luau`](../examples/design-render.luau), [`design-imports.luau`](../examples/design-imports.luau), [`design-variants.luau`](../examples/design-variants.luau), [`design-build.luau`](../examples/design-build.luau).
 
@@ -12,7 +12,7 @@ Set `document.targets` on a new document or a `Design.document.copy` and validat
 
 ## Document model and forms
 
-A `Document` is plain data: a name, a `Contract` (`inputs` and `outputs`), and a tree of nodes (`id`, `kind`, `name`, `props`, `children`, plus structural `bind`, `when` and `$slot`). The application supplies the `Library` of kinds. Edit only through [`Design.document`](api.md#designdocument) so every document stays valid.
+A `Document` is plain data: a name, a `Contract` (`inputs` and `outputs`), and a tree of nodes (`id`, `kind`, `name`, `props`, `children`, plus structural `bind`, `when` and `$slot`). The application supplies the `Library` of kinds. Edit only through [`Design.document`](api/design.md#designdocument) so every document stays valid.
 
 - **Document** (in memory): created by `Design.document`, `Design.parse`, or `Design.variants.apply`.
 - **Source** (typed Luau + header): produced by `Design.emit` and read back without execution by `Design.parse` (byte-stable after first parse; custom code is refused).
@@ -28,8 +28,8 @@ Choose by where the variation lives:
 | Difference | Mechanism | Selected |
 | --- | --- | --- |
 | Conditional child nodes on an enum | `Design.document.showWhen(..., options)` | Component call or per row |
-| Alternate root or row root kind | [`setRootVariant` / `setRowVariant`](api.md#designdocument) | Component or row build |
-| Overrides, removals, additions across a family | Variant module ([`Design.variants`](api.md#designvariants)) | Before render or emit |
+| Alternate root or row root kind | [`setRootVariant` / `setRowVariant`](api/design.md#designdocument) | Component or row build |
+| Overrides, removals, additions across a family | Variant module ([`Design.variants`](api/design.md#designvariants)) | Before render or emit |
 
 A variant module (`schema = "compose-design-variant/1"`) addresses base nodes by name paths (`/Roof/Thatch`, `/Post#2`) so ids can change safely. `Design.variants.apply(base, variant, library)` returns a complete validated document; `Design.variants.diff(base, edited)` records a variant with `expect` guards (kind + sibling count for all touched/referenced nodes and ancestors).
 
@@ -44,7 +44,7 @@ Prefer `Design.emit` at build time for shipped games (typed `Props`, zero parse/
 ### The build-time workflow
 
 1. Check in base designs (emitted source) and variant modules; keep generated views out of version control.
-2. In your build script, plan views with [`authoring/design-views`](api.md#authoringdesign-views) and write/check with [`Author.bake.outputs`](api.md#authorbake):
+2. In your build script, plan views with [`authoring/design-views`](api/authoring.md#authoringdesign-views) and write/check with [`Author.bake.outputs`](api/authoring.md#authorbake):
 
 ```luau
 local files = DesignViews.designViews { library = library, designs = designs }

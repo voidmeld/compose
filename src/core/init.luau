@@ -1,73 +1,27 @@
 --!strict
 
-local sharedModule: typeof(require "@self/async/shared")? = nil
-local contextModule: typeof(require "@self/context")? = nil
-local geometryModule: typeof(require "@self/geometry")? = nil
-local rootScopeModule: typeof(require "@self/ownership/root-scope")? = nil
-local cubicBezierModule: typeof(require "@self/animation/cubic-bezier")? = nil
-local springModule: typeof(require "@self/animation/spring")? = nil
-local poolModule: typeof(require "@self/pool")? = nil
-local keyedCacheModule: typeof(require "@self/keyed-cache")? = nil
-local slotModule: typeof(require "@self/slot")? = nil
-local accumulatorModule: typeof(require "@self/accumulator")? = nil
-local selectorModule: typeof(require "@self/selector")? = nil
-local boundaryModule: typeof(require "@self/async/boundary")? = nil
-local focusScopeModule: typeof(require "@self/focus-scope")? = nil
-local focusNeighborModule: typeof(require "@self/focus-neighbor")? = nil
-local presenceModule: typeof(require "@self/structure/presence")? = nil
-local showModule: typeof(require "@self/structure/show")? = nil
-local switchModule: typeof(require "@self/structure/switch")? = nil
-local keyedModule: typeof(require "@self/structure/keyed")? = nil
-local indexesModule: typeof(require "@self/structure/indexes")? = nil
-local orderedCollectionModule: typeof(require "@self/structure/ordered-collection")? = nil
-local spatialCollectionModule: typeof(require "@self/structure/spatial-collection")? = nil
-local tileCollectionModule: typeof(require "@self/structure/tile-collection")? = nil
-local layerStackModule: typeof(require "@self/structure/layer-stack")? = nil
-local mountBudgetModule: typeof(require "@self/structure/mount-budget")? = nil
-local fragmentModule: typeof(require "@self/structure/fragment")? = nil
-local portalModule: typeof(require "@self/structure/portal")? = nil
-local reportModule: typeof(require "@self/ownership/report")? = nil
-local inspectModule: typeof(require "@self/ownership/inspect")? = nil
-local profileModule: typeof(require "@self/reactive/profile")? = nil
-
 local Active = require "@self/ownership/active"
-local Dynamic = require "@self/dynamic"
-local Graph = require "@self/reactive/graph"
-local HostProtocol = require "@self/host"
-local Props = require "@self/runtime/props"
-local OwnerModule = require "@self/ownership/owner"
 local CoreTypes = require "@self/types"
+local Evaluation = require "@self/reactive/evaluation"
+local Features = require "@self/features"
+local OwnerModule = require "@self/ownership/owner"
+local Props = require "@self/runtime/props"
 local RuntimeModule = require "@self/runtime"
+local Tracking = require "@self/reactive/tracking"
 local Types = require "@self/reactive/types"
 local cellModule = require "@self/reactive/cell"
 local nodes = require "@self/ownership/nodes"
-local formulaModule = require "@self/reactive/formula"
 local reactorModule = require "@self/reactive/reactor"
-local watchModule = require "@self/reactive/watch"
-local Evaluation = require "@self/reactive/evaluation"
+local Dynamic = Evaluation.dynamic
+local loadDiagnostics = Evaluation.diagnostics
 local stats = Evaluation.stats
 
 local easingModule: typeof(require "@self/animation/easing")? = nil
-local diagnosticsModule: typeof(require "@self/diagnostics")? = nil
 
 local function loadEasing(): typeof(require "@self/animation/easing")
-	local loaded = easingModule
-	if loaded ~= nil then
-		return loaded
-	end
-	local required = require "@self/animation/easing"
-	easingModule = required
-	return required
-end
-
-local function loadDiagnostics(): typeof(require "@self/diagnostics")
-	local loaded = diagnosticsModule
-	if loaded ~= nil then
-		return loaded
-	end
-	local required = require "@self/diagnostics"
-	diagnosticsModule = required
-	return required
+	local loaded = easingModule or require "@self/animation/easing"
+	easingModule = loaded
+	return loaded
 end
 
 export type Dispose = Types.Dispose
@@ -78,35 +32,35 @@ export type Value<T> = Types.Value<T>
 export type ReadOnlyValue<T> = Types.ReadOnlyValue<T>
 export type Input<T> = Types.Input<T>
 export type Equals<T> = Types.Equals<T>
-export type Reactor = reactorModule.Reactor
+export type Reactor = Types.Reactor
 export type AccumulatorOptions<T, E> = Types.AccumulatorOptions<T, E>
 
 export type Owner = OwnerModule.Owner
 export type Context<T> = CoreTypes.Context<T>
 export type RootScope = CoreTypes.RootScope
-export type Custody = nodes.Custody
+export type Custody = Types.Custody
 
-export type Node = HostProtocol.Node
-export type Host = HostProtocol.Host
-export type Renderer = HostProtocol.Renderer
-export type Events = HostProtocol.Events
-export type Observation = HostProtocol.Observation
-export type Frames = HostProtocol.Frames
-export type Naming = HostProtocol.Naming
-export type KeyKind = HostProtocol.KeyKind
-export type Unsubscribe = HostProtocol.Unsubscribe
+export type Node = Types.HostNode
+export type Host = Types.Host
+export type Renderer = Types.Renderer
+export type Events = Types.Events
+export type Observation = Types.Observation
+export type Frames = Types.Frames
+export type Naming = Types.Naming
+export type KeyKind = Types.KeyKind
+export type Unsubscribe = Types.Unsubscribe
 
-export type Runtime = RuntimeModule.Runtime
-export type Constructor = RuntimeModule.Constructor
-export type Component = RuntimeModule.Component
-export type Fragment = RuntimeModule.Fragment
-export type Child = RuntimeModule.Child
-export type Props = RuntimeModule.Props
-export type Directive = RuntimeModule.Directive
+export type Runtime = CoreTypes.Runtime
+export type Constructor = CoreTypes.Constructor
+export type Component = CoreTypes.Component
+export type Fragment = CoreTypes.Fragment
+export type Child = Types.Child
+export type Props = CoreTypes.Props
+export type Directive = Types.Directive
 export type PresenceOptions = CoreTypes.PresenceOptions
 export type PresencePhase = CoreTypes.PresencePhase
 export type Exiting = CoreTypes.Exiting
-export type MountPoint = RuntimeModule.MountPoint
+export type MountPoint = Types.MountPoint
 
 export type FocusScope<K> = CoreTypes.FocusScope<K>
 export type FocusScopeOptions<V, K> = CoreTypes.FocusScopeOptions<V, K>
@@ -124,19 +78,19 @@ export type Easing = CoreTypes.Easing
 export type Codec<T> = CoreTypes.Codec<T>
 export type Motion<T> = CoreTypes.Motion<T>
 export type SpringState = CoreTypes.SpringState
-export type SpringOptions = RuntimeModule.SpringOptions
+export type SpringOptions = CoreTypes.SpringOptions
 export type ReducedMotion = CoreTypes.ReducedMotion
-export type TweenOptions = RuntimeModule.TweenOptions
-export type RampOptions = RuntimeModule.RampOptions
-export type Ramp<T> = RuntimeModule.Ramp<T>
-export type Scheduler = RuntimeModule.Scheduler
-export type ObserveOptions = RuntimeModule.ObserveOptions
-export type ClockOptions = RuntimeModule.ClockOptions
-export type FrameOptions = RuntimeModule.FrameOptions
-export type SettledOptions<T, R = unknown> = RuntimeModule.SettledOptions<T, R>
-export type SequenceOptions = RuntimeModule.SequenceOptions
-export type SequenceStep = RuntimeModule.SequenceStep
-export type Sequence = RuntimeModule.Sequence
+export type TweenOptions = CoreTypes.TweenOptions
+export type RampOptions = CoreTypes.RampOptions
+export type Ramp<T> = CoreTypes.Ramp<T>
+export type Scheduler = CoreTypes.Scheduler
+export type ObserveOptions = CoreTypes.ObserveOptions
+export type ClockOptions = CoreTypes.ClockOptions
+export type FrameOptions = CoreTypes.FrameOptions
+export type SettledOptions<T, R = unknown> = CoreTypes.SettledOptions<T, R>
+export type SequenceOptions = CoreTypes.SequenceOptions
+export type SequenceStep = CoreTypes.SequenceStep
+export type Sequence = CoreTypes.Sequence
 export type Slot = CoreTypes.Slot
 
 export type GeometrySize = Types.GeometrySize
@@ -147,7 +101,7 @@ export type GeometryBounds = Types.GeometryBounds
 export type GeometryFitOptions = Types.GeometryFitOptions
 export type GeometryClearOptions<R> = Types.GeometryClearOptions<R>
 
-export type SharedResourceFactory<T> = () -> (T, (() -> ())?)
+export type SharedResourceFactory<T> = Features.SharedResourceFactory<T>
 
 export type KeyedRender<V, K> = CoreTypes.KeyedRender<V, K>
 export type IndexedRender<V> = CoreTypes.IndexedRender<V>
@@ -193,284 +147,13 @@ export type InspectOptions = Types.InspectOptions
 export type InspectReport = Types.InspectReport
 export type InspectOwner = Types.InspectOwnerReport
 export type InspectNode = Types.InspectNodeReport
-export type InspectOwnedCounts = nodes.OwnedCounts
+export type InspectOwnedCounts = Types.OwnedCounts
 export type InspectData = Types.InspectData
-
-type Builder = () -> HostProtocol.Node | Directive
-type NodesBuilder = () -> { read [number]: HostProtocol.Node }
 
 export type AcquireSharedResource<T> = CoreTypes.AcquireSharedResource<T>
 
-local function createSharedResource<T>(factory: SharedResourceFactory<T>): AcquireSharedResource<T>
-	local loaded = sharedModule or require "@self/async/shared"
-	sharedModule = loaded
-	return loaded(factory)
-end
-
-local function createContext<T>(default: T): CoreTypes.Context<T>
-	local loaded = contextModule or require "@self/context"
-	contextModule = loaded
-	return loaded(default)
-end
-
-local geometry = table.freeze {
-	safeArea = function(
-		viewport: Types.GeometrySize,
-		insets: Types.GeometryInsets?,
-		margin: number?
-	): Types.GeometryFrame
-		local loaded = geometryModule or require "@self/geometry"
-		geometryModule = loaded
-		return loaded.safeArea(viewport, insets, margin)
-	end,
-	fit = function(
-		available: Types.GeometryBounds,
-		desired: Types.GeometrySize,
-		options: Types.GeometryFitOptions?
-	): Types.GeometryFrame
-		local loaded = geometryModule or require "@self/geometry"
-		geometryModule = loaded
-		return loaded.fit(available, desired, options)
-	end,
-	overlaps = function(a: Types.GeometryBounds, b: Types.GeometryBounds): boolean
-		local loaded = geometryModule or require "@self/geometry"
-		geometryModule = loaded
-		return loaded.overlaps(a, b)
-	end,
-	contains = function(outer: Types.GeometryBounds, inner: Types.GeometryBounds): boolean
-		local loaded = geometryModule or require "@self/geometry"
-		geometryModule = loaded
-		return loaded.contains(outer, inner)
-	end,
-	firstClear = function<T, R>(candidates: { T }, options: Types.GeometryClearOptions<R>?): (T?, number?)
-		local loaded = geometryModule or require "@self/geometry"
-		geometryModule = loaded
-		return loaded.firstClear(candidates, options)
-	end,
-}
-
-local function withRootOwner<T...>(body: (owner: OwnerModule.Owner) -> T..., reactor: Types.Reactor?): T...
-	local loaded = rootScopeModule or require "@self/ownership/root-scope"
-	rootScopeModule = loaded
-	return loaded.withRootOwner(body, reactor)
-end
-
-local function createRootOwner(body: (owner: OwnerModule.Owner) -> (), reactor: Types.Reactor?): CoreTypes.RootScope
-	local loaded = rootScopeModule or require "@self/ownership/root-scope"
-	rootScopeModule = loaded
-	return loaded.createRootOwner(body, reactor)
-end
-
-local function cubicBezier(x1: number, y1: number, x2: number, y2: number): CoreTypes.Easing
-	local loaded = cubicBezierModule or require "@self/animation/cubic-bezier"
-	cubicBezierModule = loaded
-	return loaded(x1, y1, x2, y2)
-end
-
-local function createSpringState(position: { number }, arity: number): CoreTypes.SpringState
-	local loaded = springModule or require "@self/animation/spring"
-	springModule = loaded
-	return loaded.createState(position, arity)
-end
-
-local function stepSpring(
-	state: CoreTypes.SpringState,
-	target: { number },
-	delta: number,
-	period: number,
-	damping: number
-): number
-	local loaded = springModule or require "@self/animation/spring"
-	springModule = loaded
-	return loaded.step(state, target, delta, period, damping)
-end
-
-local function springAtRest(
-	state: CoreTypes.SpringState,
-	target: { number },
-	reference: { number },
-	tolerance: number
-): boolean
-	local loaded = springModule or require "@self/animation/spring"
-	springModule = loaded
-	return loaded.atRest(state, target, reference, tolerance)
-end
-
-local function springCoefficients(period: number, damping: number): (number, number)
-	local loaded = springModule or require "@self/animation/spring"
-	springModule = loaded
-	return loaded.coefficients(period, damping)
-end
-
-local function createPool<T>(options: CoreTypes.PoolOptions<T>): CoreTypes.Pool<T>
-	local loaded = poolModule or require "@self/pool"
-	poolModule = loaded
-	return loaded(options)
-end
-
-local function createKeyedCache<K, T>(options: CoreTypes.KeyedCacheOptions<K, T>): CoreTypes.KeyedCache<K, T>
-	local loaded = keyedCacheModule or require "@self/keyed-cache"
-	keyedCacheModule = loaded
-	return loaded(options)
-end
-
-local function createSlot(explicit: OwnerModule.Owner?): CoreTypes.Slot
-	local loaded = slotModule or require "@self/slot"
-	slotModule = loaded
-	return loaded(explicit)
-end
-
-local function accumulator<T, E>(options: Types.AccumulatorOptions<T, E>): Types.ReadOnlyValue<T>
-	local loaded = accumulatorModule or require "@self/accumulator"
-	accumulatorModule = loaded
-	return loaded(options)
-end
-
-local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Types.ReadOnlyValue<boolean>
-	local loaded = selectorModule or require "@self/selector"
-	selectorModule = loaded
-	return loaded(source)
-end
-
-local function boundary(
-	builder: Builder,
-	fallback: (failure: unknown, retry: () -> ()) -> HostProtocol.Node | Directive
-): Directive
-	local loaded = boundaryModule or require "@self/async/boundary"
-	boundaryModule = loaded
-	return loaded(builder, fallback)
-end
-
-local function createFocusScope<V, K>(options: CoreTypes.FocusScopeOptions<V, K>): CoreTypes.FocusScope<K>
-	local loaded = focusScopeModule or require "@self/focus-scope"
-	focusScopeModule = loaded
-	return loaded(options)
-end
-
-local function focusNeighbor(
-	from: CoreTypes.FocusRect,
-	candidates: { CoreTypes.FocusRect },
-	direction: CoreTypes.FocusDirection
-): number?
-	local loaded = focusNeighborModule or require "@self/focus-neighbor"
-	focusNeighborModule = loaded
-	return loaded(from, candidates, direction)
-end
-
-local function presence<T>(
-	condition: Types.Source<T>,
-	builder: CoreTypes.PresenceBuilder,
-	options: CoreTypes.PresenceOptions?
-): Directive
-	local loaded = presenceModule or require "@self/structure/presence"
-	presenceModule = loaded
-	return loaded(condition, builder, options)
-end
-
-local function show<T>(condition: Types.Source<T>, builder: Builder, fallback: Builder?): Directive
-	local loaded = showModule or require "@self/structure/show"
-	showModule = loaded
-	return loaded(condition, builder, fallback)
-end
-
-local function switch<K>(source: Types.Source<K>, branches: { [K]: Builder }, fallback: Builder?): Directive
-	local loaded = switchModule or require "@self/structure/switch"
-	switchModule = loaded
-	return loaded(source, branches, fallback)
-end
-
-local function keyed<V, K>(options: CoreTypes.KeyedOptions<V, K>): Directive
-	local loaded = keyedModule or require "@self/structure/keyed"
-	keyedModule = loaded
-	return loaded(options)
-end
-
-local function indexes<V>(source: Types.Source<{ V }>, render: CoreTypes.IndexedRender<V>): Directive
-	local loaded = indexesModule or require "@self/structure/indexes"
-	indexesModule = loaded
-	return loaded(source, render)
-end
-
-local function orderedCollection<V, K>(options: CoreTypes.OrderedCollectionOptions<V, K>): Directive
-	local loaded = orderedCollectionModule or require "@self/structure/ordered-collection"
-	orderedCollectionModule = loaded
-	return loaded(options)
-end
-
-local function spatialCollection<V, K>(options: CoreTypes.SpatialCollectionOptions<V, K>): Directive
-	local loaded = spatialCollectionModule or require "@self/structure/spatial-collection"
-	spatialCollectionModule = loaded
-	return loaded(options)
-end
-
-local function tileCollection<V>(options: CoreTypes.TileCollectionOptions<V>): Directive
-	local loaded = tileCollectionModule or require "@self/structure/tile-collection"
-	tileCollectionModule = loaded
-	return loaded(options)
-end
-
-local function layerStack<V, K>(options: CoreTypes.LayerStackOptions<V, K>): Directive
-	local loaded = layerStackModule or require "@self/structure/layer-stack"
-	layerStackModule = loaded
-	return loaded(options)
-end
-
-local function mountBudget<V, K>(options: CoreTypes.MountBudgetOptions<V, K>): Directive
-	local loaded = mountBudgetModule or require "@self/structure/mount-budget"
-	mountBudgetModule = loaded
-	return loaded(options)
-end
-
-local function fragment(builder: NodesBuilder): Directive
-	local loaded = fragmentModule or require "@self/structure/fragment"
-	fragmentModule = loaded
-	return loaded(builder)
-end
-
-local function portal(target: HostProtocol.Node, builder: NodesBuilder): Directive
-	local loaded = portalModule or require "@self/structure/portal"
-	portalModule = loaded
-	return loaded(target, builder)
-end
-
-local function inspectSnapshot(): Types.InspectReport
-	local loaded = reportModule or require "@self/ownership/report"
-	reportModule = loaded
-	return loaded.snapshot()
-end
-
-local function inspectOwner(subject: OwnerModule.Owner): Types.InspectOwnerReport?
-	local loaded = reportModule or require "@self/ownership/report"
-	reportModule = loaded
-	return loaded.owner(subject)
-end
-
-local function inspectOwned(subject: OwnerModule.Owner): nodes.OwnedCounts?
-	local loaded = reportModule or require "@self/ownership/report"
-	reportModule = loaded
-	return loaded.owned(subject)
-end
-
-local function inspectNode(subject: HostProtocol.Node): Types.InspectNodeReport
-	local loaded = reportModule or require "@self/ownership/report"
-	reportModule = loaded
-	return loaded.node(subject)
-end
-
-local function inspectFormat(report: Types.InspectReport): string
-	local loaded = reportModule or require "@self/ownership/report"
-	reportModule = loaded
-	return loaded.format(report)
-end
-
-local function inspectData(report: Types.InspectReport): Types.InspectData
-	local loaded = reportModule or require "@self/ownership/report"
-	reportModule = loaded
-	return loaded.data(report)
-end
-
 local function formula<T>(body: Types.Body<T>, equals: Types.Equals<T>?): Types.Value<T>
-	return formulaModule(body, equals, Active.current())
+	return cellModule.formula(body, equals, Active.current())
 end
 
 local formatDiagnostic: typeof(require("@self/diagnostics").format) = function(code, summary, fields)
@@ -501,157 +184,33 @@ local function watch(body: (use: Types.Use) -> (), label: string?): Types.Dispos
 	return OwnerModule.watch(owner, body, label)
 end
 
-local function cleanup(value: unknown): Types.Dispose
-	local teardown: Types.Dispose
-	if type(value) == "function" then
-		teardown = Dynamic.teardown(value)
-	elseif type(value) == "table" then
-		local object = value
-		if type(Dynamic.read(object, "destroy")) == "function" then
-			teardown = function()
-				Dynamic.invoke(Dynamic.read(object, "destroy"), object)
-			end
-		elseif type(Dynamic.read(object, "dispose")) == "function" then
-			teardown = function()
-				Dynamic.invoke(Dynamic.read(object, "dispose"), object)
-			end
-		else
-			return loadDiagnostics().raise("owner/uncleanable", "cleanup was given a table it cannot tear down", {
-				actual = "table with neither destroy nor dispose",
-				expected = "a function, or a table with a destroy or dispose method",
-			})
-		end
-	else
-		local diag = loadDiagnostics()
-		return diag.raise("owner/uncleanable", "cleanup was given something it cannot tear down", {
-			actual = diag.describe(value),
-			expected = "a function, or a table with a destroy or dispose method",
-		})
-	end
-	local holder = Active.current()
-	if holder ~= nil and nodes.inspecting.active then
-		local loaded = inspectModule or require "@self/ownership/inspect"
-		inspectModule = loaded
-		loaded.cleanup(holder)
-	end
-	return Active.own(teardown, "cleanup")
+local lifetimeModule: typeof(require "@self/lifetime")? = nil
+
+local function lifetime(): typeof(require "@self/lifetime")
+	local loaded = lifetimeModule or require "@self/lifetime"
+	lifetimeModule = loaded
+	return loaded
 end
 
-local function sampleRead<T>(node: Types.ReadOnlyValue<T>): T
-	if cellModule.isValue(node) then
-		return node:peek()
-	end
-	return Graph.notANode("the reader Compose.sample passes to a body", node)
+local function cleanup(value: unknown): Types.Dispose
+	return lifetime().cleanup(value)
 end
 
 local function sample<T>(source: Types.Source<T>): T
-	if type(source) ~= "function" then
-		if cellModule.isValue(source) then
-			return source:peek()
-		end
-		local diag = loadDiagnostics()
-		local actual = diag.describe(source)
-		return diag.raise("reactive/not-a-source", ("Compose.sample was given a %s it cannot read"):format(actual), {
-			actual = actual,
-			expected = "a cell, a formula, or a function taking `use`",
-			contract = "sample reads a source's current value once, without recording a dependency",
-			fix = "pass the cell or formula itself, or a body that reads one",
-		})
-	end
-	local body = source
-	return watchModule.sample(function(): T
-		return body(sampleRead)
-	end)
+	return lifetime().sample(source)
 end
 
-local withOwner = Active.withOwner
-
 local function bindOwner<Args..., Rets...>(body: (Args...) -> Rets...): (Args...) -> Rets...
-	if type(body) ~= "function" then
-		local diag = loadDiagnostics()
-		return diag.raise("owner/bind-body-not-a-function", "bindOwner expects the function to bind", {
-			actual = diag.describe(body),
-			expected = "a function to run later under the owner active now",
-			contract = "bindOwner exists to carry one callback back into its owner; there is nothing else to bind",
-		})
-	end
-	local owner = Active.current()
-	if owner == nil then
-		return loadDiagnostics().raise("owner/no-active-owner", "bindOwner has no owner to bind to", {
-			contract = "a bound callback re-enters the owner that created it, so there has to be one to capture",
-			fix = "call Compose.bindOwner inside the component or mount whose owner the callback belongs to",
-		})
-	end
-	return Active.bind(owner, body)
+	return lifetime().bindOwner(body)
 end
 
 local function resetForTests()
 	Active.resetForTests()
 	OwnerModule.disposeRoots()
 	nodes.resetForTests()
-	Graph.clock.now = 0
+	Tracking.graph.clock.now = 0
 	stats.reset()
 end
-
-local inspect = {
-	start = function(options: Types.InspectOptions?)
-		local loaded = inspectModule or require "@self/ownership/inspect"
-		inspectModule = loaded
-		loaded.start(options)
-	end,
-	stop = function()
-		local loaded = inspectModule or require "@self/ownership/inspect"
-		inspectModule = loaded
-		loaded.stop()
-	end,
-	active = function(): boolean
-		return nodes.inspecting.active
-	end,
-	label = function(owner: Owner, name: string)
-		local loaded = inspectModule or require "@self/ownership/inspect"
-		inspectModule = loaded
-		loaded.label(owner, name)
-	end,
-	snapshot = inspectSnapshot,
-	owner = inspectOwner,
-	owned = inspectOwned,
-	node = inspectNode,
-	format = inspectFormat,
-	data = inspectData,
-}
-
-local profile = {
-	start = function(now: () -> number, options: Types.ProfileOptions?)
-		local loaded = profileModule or require "@self/reactive/profile"
-		profileModule = loaded
-		loaded.start(now, options)
-	end,
-	stop = function(): Types.ProfileReport
-		local loaded = profileModule or require "@self/reactive/profile"
-		profileModule = loaded
-		return loaded.stop()
-	end,
-	label = function(node: unknown, name: string)
-		local loaded = profileModule or require "@self/reactive/profile"
-		profileModule = loaded
-		loaded.label(node, name)
-	end,
-	active = function(): boolean
-		local loaded = profileModule or require "@self/reactive/profile"
-		profileModule = loaded
-		return loaded.isActive()
-	end,
-	format = function(report: Types.ProfileReport, limit: number?): string
-		local loaded = profileModule or require "@self/reactive/profile"
-		profileModule = loaded
-		return loaded.format(report, limit)
-	end,
-	data = function(report: Types.ProfileReport): Types.ProfileData
-		local loaded = profileModule or require "@self/reactive/profile"
-		profileModule = loaded
-		return loaded.data(report)
-	end,
-}
 
 local numberCodec: CoreTypes.Codec<number> = {
 	arity = 1,
@@ -675,9 +234,9 @@ return {
 	lazyCell = cellModule.lazyCell,
 	sharedCell = cellModule.cell,
 	formula = formula,
-	map = Props.map,
-	accumulator = accumulator,
-	selector = selector,
+	map = cellModule.map,
+	accumulator = Features.accumulator,
+	selector = Features.selector,
 	watch = watch,
 	sample = sample,
 	isValue = cellModule.isValue,
@@ -690,53 +249,53 @@ return {
 
 	createOwner = OwnerModule.createOwner,
 	owner = OwnerModule.api,
-	withOwner = withOwner,
+	withOwner = Active.withOwner,
 	bindOwner = bindOwner,
-	withRootOwner = withRootOwner,
-	createRootOwner = createRootOwner,
+	withRootOwner = Features.withRootOwner,
+	createRootOwner = Features.createRootOwner,
 	currentOwner = Active.current,
 	cleanup = cleanup,
 	custodyOf = nodes.custodyOf,
 	labelOf = nodes.labelOf,
 
 	createRuntime = RuntimeModule.createRuntime,
-	version = "0.14.1",
+	version = "0.15.0",
 	event = Props.event,
 	group = Props.group,
 	property = Props.property,
 	static = Props.static,
 
-	presence = presence,
-	show = show,
-	switch = switch,
-	keyed = keyed,
-	indexes = indexes,
-	OrderedCollection = orderedCollection,
-	SpatialCollection = spatialCollection,
-	TileCollection = tileCollection,
-	LayerStack = layerStack,
-	MountBudget = mountBudget,
-	fragment = fragment,
-	portal = portal,
+	presence = Features.presence,
+	show = Features.show,
+	switch = Features.switch,
+	keyed = Features.keyed,
+	indexes = Features.indexes,
+	OrderedCollection = Features.orderedCollection,
+	SpatialCollection = Features.spatialCollection,
+	TileCollection = Features.tileCollection,
+	LayerStack = Features.layerStack,
+	MountBudget = Features.mountBudget,
+	fragment = Features.fragment,
+	portal = Features.portal,
 
-	createFocusScope = createFocusScope,
-	focusNeighbor = focusNeighbor,
-	createPool = createPool,
-	createKeyedCache = createKeyedCache,
-	createSlot = createSlot,
-	geometry = geometry,
+	createFocusScope = Features.createFocusScope,
+	focusNeighbor = Features.focusNeighbor,
+	createPool = Features.createPool,
+	createKeyedCache = Features.createKeyedCache,
+	createSlot = Features.createSlot,
+	geometry = Features.geometry,
 
 	easing = easing,
-	cubicBezier = cubicBezier,
+	cubicBezier = Features.cubicBezier,
 	numberCodec = numberCodec,
-	createSpringState = createSpringState,
-	stepSpring = stepSpring,
-	springAtRest = springAtRest,
-	springCoefficients = springCoefficients,
+	createSpringState = Features.createSpringState,
+	stepSpring = Features.stepSpring,
+	springAtRest = Features.springAtRest,
+	springCoefficients = Features.springCoefficients,
 
-	createSharedResource = createSharedResource,
-	createContext = createContext,
-	boundary = boundary,
+	createSharedResource = Features.createSharedResource,
+	createContext = Features.createContext,
+	boundary = Features.boundary,
 
 	formatDiagnostic = formatDiagnostic,
 	parseDiagnostic = parseDiagnostic,
@@ -744,8 +303,8 @@ return {
 	readWorkCounters = stats.read,
 	resetWorkCounters = stats.reset,
 	setYieldChecking = Evaluation.setValidating,
-	profile = profile,
-	inspect = inspect,
+	profile = Features.profile,
+	inspect = Features.inspect,
 	outstandingMounts = OwnerModule.rootSize,
 
 	__resetForTests = resetForTests,

@@ -1,11 +1,6 @@
 --!strict
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require("../dynamic").diagnostics
 
 local function notANumber<R...>(value: unknown): R...
 	return diagnostics().raise("animation/no-codec", "numeric motion requires a number", {

@@ -32,17 +32,17 @@ Read the contract for your task:
 - [API](../../../docs/api.md): public calls, types and failures. Host constructors belong to the runtime; reactive helpers belong to core.
 - [Ownership](../../../docs/ownership.md): node custody, disposal and failed-build cleanup. Choose the owner before building. Components return composition; the root controls lifetime.
 - [Reactivity](../../../docs/reactive.md): dependency tracking and scheduling.
-- [Structure](../../../docs/api.md#structure): conditional branches and collections.
+- [Structure](../../../docs/api/structure.md#structure): conditional branches and collections.
 - [Animation and frames](../../../docs/animation.md): motion primitives, `runtime.onFrame` and frame order.
 - [Design documents](../../../docs/design.md): variants, and emitting at build time or rendering at run time.
 - [Roblox](../../../docs/roblox.md): engine adapter and native verification.
-- [Diagnostics](../../../docs/api.md#diagnostics): work counters, profiling and retention.
+- [Diagnostics](../../../docs/api/diagnostics.md#diagnostics): work counters, profiling and retention.
 - [Authoring](../../../authoring/README.md): build-time content and project generation.
 - [Edit a Compose Design module](references/design.md)
 
-For emitted designs, see [typed node bindings](../../../docs/api.md#designemit),
-[static enum root variants](../../../docs/api.md#designdocument) and
-[numeric input and token components](../../../docs/api.md#designdatatype).
+For emitted designs, see [typed node bindings](../../../docs/api/design.md#designemit),
+[static enum root variants](../../../docs/api/design.md#designdocument) and
+[numeric input and token components](../../../docs/api/design.md#designdatatype).
 The consuming application pins its dependency and verifies its integration.
 To change Compose itself, follow [AGENTS](../../../AGENTS.md).
 

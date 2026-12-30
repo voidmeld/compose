@@ -5,9 +5,14 @@ local Owner = require "./ownership/owner"
 local Diagnostics = require "./diagnostics"
 local Dynamic = require "./dynamic"
 local Graph = require "./reactive/graph"
-local Nodes = Graph.nodes
+local Nodes = require("./reactive/evaluation").nodes
+local Tracking = require "./reactive/tracking"
+local evaluate = require("./reactive/watch").evaluate
 local Types = require "./reactive/types"
 type Projection = Types.Node
+
+local CLEAN = 0
+local DIRTY = 2
 
 local PROJECTION = {}
 PROJECTION.__index = PROJECTION
@@ -17,7 +22,7 @@ function PROJECTION.peek(self: Types.Node): unknown
 	if refresh ~= nil then
 		refresh(self)
 	end
-	return Nodes.readCached(self)
+	return self.value
 end
 
 Nodes.adopt(PROJECTION)
@@ -30,7 +35,8 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 			fix = "create the selector inside a component or Compose.withOwner(owner, ...)",
 		})
 	end
-	local router: Types.Node = { state = Graph.DIRTY, reads = 0, retry = false, released = false }
+	local router = Dynamic.node { state = DIRTY, ver1 = -1 }
+	local released = false
 	local readable: Types.ReadOnlyValue<K>? = source
 	local projections: { [K]: Projection } = {}
 	local nilProjection: Projection? = nil
@@ -38,7 +44,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 	local failure: unknown = nil
 	local failed = false
 	local function requireLive()
-		if router.released then
+		if released then
 			return Diagnostics.raise("reactive/disposed-selector", "a disposed selector cannot be read", {
 				contract = "selector disposal permanently releases its source and projections",
 				fix = "keep reads within the selector owner's lifetime",
@@ -52,15 +58,15 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 		if node ~= nil and node.value ~= value then
 			node.value = value
 			node.version = Graph.nextVersion()
-			Graph.markStale(node, Graph.DIRTY)
+			Graph.markStale(node, DIRTY)
 		end
 	end
 	local function markProjections()
 		for _, node in projections do
-			Graph.markStale(node, Graph.DIRTY)
+			Graph.markStale(node, DIRTY)
 		end
 		if nilProjection then
-			Graph.markStale(nilProjection, Graph.DIRTY)
+			Graph.markStale(nilProjection, DIRTY)
 		end
 	end
 	local function readSource(use: Types.Use): K
@@ -70,32 +76,33 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 	local function markRouterDirty()
 		if not routerMarked then
 			routerMarked = true
-			Graph.markRouterDirty()
+			Tracking.markRouterDirty()
 		end
 	end
 	local function markRouterClean()
 		if routerMarked then
 			routerMarked = false
-			Graph.markRouterClean()
+			Tracking.markRouterClean()
 		end
 	end
 	local function update()
 		requireLive()
-		if router.state == Graph.CLEAN then
+		if router.state == CLEAN then
 			return
 		end
-		router.state = Graph.CLEAN
-		local ok, incoming = pcall(Graph.evaluate, router, readSource, Graph.use)
+		router.state = CLEAN
+		local ok, incoming = pcall(evaluate, router, readSource, Tracking.use)
 		if not ok then
 			failure, failed = incoming, true
-			router.state = Graph.CLEAN
-			router.retry = true
+			if not released then
+				router.state = CLEAN
+			end
 			markRouterDirty()
 			markProjections()
 			return
 		end
 		local recovering = failed
-		if router.released then
+		if released then
 			markRouterClean()
 			return
 		end
@@ -112,8 +119,9 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 	router.onStale = markRouterDirty
 	router.invalidate = update
 	local release = Owner.own(owner, function()
+		released = true
 		markRouterClean()
-		Graph.release(router)
+		Tracking.release(router)
 		table.clear(projections)
 		readable = nil
 		nilProjection = nil
@@ -138,14 +146,11 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 		if existing ~= nil then
 			return existing
 		end
-		local node: Projection = {
+		local node = Nodes.classify({
 			version = Graph.nextVersion(),
-			value = nil,
-			cache = nil,
+			value = rawequal(current, key),
 			refresh = refreshProjection,
-		}
-		Dynamic.cache(node, rawequal(current, key))
-		setmetatable(node, PROJECTION)
+		}, PROJECTION)
 		if key == nil then
 			nilProjection = node
 		else

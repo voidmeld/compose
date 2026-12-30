@@ -6,7 +6,7 @@ Compose is a scene composition library for Luau. It owns finite scene trees thro
 
 | Task and owner | Search from the repository root |
 | --- | --- |
-| Compose scenes and manage ownership · [API](docs/api.md), [implementation](src/core/init.luau), [specification](tests/lifecycle/context.verify.luau) | `rg -n "safeArea|sharedModule" src/core/init.luau` |
+| Compose scenes and manage ownership · [API](docs/api.md), [implementation](src/core/init.luau), [specification](tests/lifecycle/context.verify.luau) | `rg -n "createSharedResource|geometry" src/core/init.luau` |
 | [Author a project](authoring/README.md) · [source](authoring/bake.luau), [check](tests/authoring/bake.lute.verify.luau) | `rg -n "planFor" authoring/bake.luau` |
 | [Edit a design](docs/design-editor.md) · [source](design-editor/init.luau), [check](tests/design/editor.lute.verify.luau) | `rg -n "devices" design-editor/init.luau` |
 | [Bind engine nodes](docs/roblox.md) · [source](src/roblox/init.luau), [check](tests/roblox/event-ownership.verify.luau) | `rg -n "sharedHost" src/roblox/init.luau` |

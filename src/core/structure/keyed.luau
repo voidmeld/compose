@@ -11,7 +11,7 @@ export type Render<V, K> = StructureTypes.KeyedRender<V, K>
 export type Source<V> = StructureTypes.KeyedSource<V>
 export type Options<V, K = V> = StructureTypes.KeyedOptions<V, K>
 
-local UNREAD_INDEX = cellModule.cell(0)
+local UNREAD_INDEX = cellModule.nodeCell(0)
 local KNOWN_FIELDS: { [string]: true } = { from = true, key = true, render = true }
 
 local function keyed<V, K>(options: Options<V, K>): Children.Directive

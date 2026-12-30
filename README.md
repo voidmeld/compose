@@ -10,16 +10,16 @@ Start with the [quickstart](docs/quickstart.md). Components run in Roblox Studio
 
 | Area | What it provides | Reference |
 | --- | --- | --- |
-| Reactive state | Cells that hold a value, formulas that derive one, watches that react, batching and settling | [Reactive state](docs/api.md#reactive-state) |
-| Ownership | Owners that release instances, connections and subscriptions together, in order | [Ownership](docs/api.md#ownership) |
-| Composition | Constructors for any instance class, property binding, events, mounting into a target | [Composition](docs/api.md#composition) |
-| Structure | Conditional children, keyed lists with reuse, ordered collections, portals, slots | [Structure](docs/api.md#structure) |
-| Context and animation | Shared resources down the tree, springs and tweens driven by frames | [Context](docs/api.md#context) |
-| Diagnostics | Named errors with a fix, retention and work counters, a scene inspector | [Diagnostics](docs/api.md#diagnostics) |
-| Roblox host | Instances, datatypes, viewport and input bound to the engine | [Roblox](docs/api.md#srcroblox) |
-| Test host | A scene host that runs with no engine, for tests and benchmarks | [Test hosts](docs/api.md#test-scene) |
-| Design | Visual documents that compile to components, and a visual editor for them | [Design](docs/api.md#design), [Design editor](docs/api.md#design-editor) |
-| Authoring | Build-time generation of content, layouts and project trees | [Authoring](docs/api.md#authoring-project-trees) |
+| Reactive state | Cells that hold a value, formulas that derive one, watches that react, batching and settling | [Reactive state](docs/api/reactive.md#reactive-state) |
+| Ownership | Owners that release instances, connections and subscriptions together, in order | [Ownership](docs/api/ownership.md#ownership) |
+| Composition | Constructors for any instance class, property binding, events, mounting into a target | [Composition](docs/api/composition.md#composition) |
+| Structure | Conditional children, keyed lists with reuse, ordered collections, portals, slots | [Structure](docs/api/structure.md#structure) |
+| Context and animation | Shared resources down the tree, springs and tweens driven by frames | [Context](docs/api/context.md#context) |
+| Diagnostics | Named errors with a fix, retention and work counters, a scene inspector | [Diagnostics](docs/api/diagnostics.md#diagnostics) |
+| Roblox host | Instances, datatypes, viewport and input bound to the engine | [Roblox](docs/api/hosts.md#srcroblox) |
+| Test host | A scene host that runs with no engine, for tests and benchmarks | [Test hosts](docs/api/hosts.md#test-scene) |
+| Design | Visual documents that compile to components, and a visual editor for them | [Design](docs/api/design.md#design), [Design editor](docs/api/design-editor.md#design-editor) |
+| Authoring | Build-time generation of content, layouts and project trees | [Authoring](docs/api/authoring.md#authoring-project-trees) |
 
 ## Example
 

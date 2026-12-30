@@ -13,16 +13,16 @@ assert(ok, tostring(#violations) .. " content violations")
 
 | Task | Contract |
 | --- | --- |
-| Group entries and query IDs or roles | [Author.set](../docs/api.md#authorset) |
-| Check required fields, IDs and references | [Author.validate](../docs/api.md#authorvalidate) |
-| Detect changed content | [Author.digest](../docs/api.md#authordigest) |
-| Find missing handlers | [Author.coverage](../docs/api.md#authorcoverage) |
-| Resolve anchors, offsets, routes, spread; check geometry | [Author.placement](../docs/api.md#authorplacement) |
-| Generate Rojo project trees | [Author.projectTree](../docs/api.md#authorprojecttree) |
+| Group entries and query IDs or roles | [Author.set](../docs/api/authoring.md#authorset) |
+| Check required fields, IDs and references | [Author.validate](../docs/api/authoring.md#authorvalidate) |
+| Detect changed content | [Author.digest](../docs/api/authoring.md#authordigest) |
+| Find missing handlers | [Author.coverage](../docs/api/authoring.md#authorcoverage) |
+| Resolve anchors, offsets, routes, spread; check geometry | [Author.placement](../docs/api/authoring.md#authorplacement) |
+| Generate Rojo project trees | [Author.projectTree](../docs/api/authoring.md#authorprojecttree) |
 | Render a plan for inspection | [Layout sheets](#layout-sheets) |
 | Generate runtime data or attribute application | [Registry modules](#the-generated-registry-module), [data modules](#the-generated-data-module) |
-| Write generated files or check freshness | [Author.bake.outputs](../docs/api.md#authorbake) |
-| Generate view modules from designs | [Design views](../docs/api.md#authoringdesign-views) |
+| Write generated files or check freshness | [Author.bake.outputs](../docs/api/authoring.md#authorbake) |
+| Generate view modules from designs | [Design views](../docs/api/authoring.md#authoringdesign-views) |
 
 ## Compile a layout
 
@@ -30,7 +30,7 @@ assert(ok, tostring(#violations) .. " content violations")
 2. Check positions with `Author.placement.check`.
 3. Emit data for the application.
 
-See the [placement API](../docs/api.md#authorplacement). Keep one source plan and regenerate outputs rather than editing generated files.
+See the [placement API](../docs/api/authoring.md#authorplacement). Keep one source plan and regenerate outputs rather than editing generated files.
 
 ## Attribute plans
 
@@ -63,7 +63,7 @@ Authoring emits plans and source files only; core does not depend on it, and `Au
 
 ## The generated registry module
 
-`Author.bake.registryModule` emits dependency-free `--!strict` Luau with a digest header, `PLAN` keyed by ID, `planFor(id)` (rejects unknown IDs), and `apply(id, setAttribute)` (a Compose directive applying the plan to `mountPoint.parent`, e.g. `host.render.setAttribute`). For hand-written attributes, use [Attributes](../docs/api.md#attributes).
+`Author.bake.registryModule` emits dependency-free `--!strict` Luau with a digest header, `PLAN` keyed by ID, `planFor(id)` (rejects unknown IDs), and `apply(id, setAttribute)` (a Compose directive applying the plan to `mountPoint.parent`, e.g. `host.render.setAttribute`). For hand-written attributes, use [Attributes](../docs/api/composition.md#attributes).
 
 ## The generated data module
 

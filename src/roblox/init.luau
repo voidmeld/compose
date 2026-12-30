@@ -8,37 +8,17 @@ local inputModule: typeof(require "@self/input")? = nil
 local Compose = require "./core"
 local Engine = require "@self/engine"
 
-type Node = Compose.Node
-
 local readAnyMember = Engine.readMember
 
-type DefaultCache = { [string]: unknown }
-type Subscriber = { live: boolean, listener: () -> (), stopRaw: Compose.Unsubscribe? }
-type StyledEntry = {
-	live: boolean,
-	subscribers: { [Subscriber]: boolean },
-	stopStyled: Compose.Unsubscribe?,
-}
-
-local function raiseFailures(failures: { unknown })
-	if #failures == 1 then
-		error(failures[1], 0)
-	elseif #failures > 1 then
-		local messages: { string } = {}
-		for _, failure in failures do
-			table.insert(messages, tostring(failure))
-		end
-		error(table.concat(messages, "\n"), 0)
-	end
-end
-
-local function attempt(callback: () -> ()): (boolean, unknown)
-	local ok, failure = pcall(function(): unknown
-		callback()
-		return nil
-	end)
-	return ok, if not ok and failure == nil then "ComposeRoblox styled observation raised nil" else failure
-end
+export type Codecs = Engine.Codecs
+export type CodecSource = Engine.Source
+export type Engine = Engine.Engine
+export type Signal<A... = ...unknown> = Engine.Signal<A...>
+export type Connection = Engine.Connection
+export type Viewport = Engine.Viewport
+export type ViewportOptions = Engine.ViewportOptions
+export type PreferredInputClass = Engine.PreferredInputClass
+export type PreferredInputSpec = Engine.PreferredInputSpec
 
 local function connectSignal<Args...>(signal: Engine.Signal<Args...>, handler: (Args...) -> ()): Compose.Unsubscribe
 	local connection = signal:Connect(handler)
@@ -62,12 +42,11 @@ local function connectNative<Args...>(signal: unknown, handler: (Args...) -> ())
 	end
 end
 
+type Node = Compose.Node
+
 local function buildHost(engine: Engine.Engine): Compose.Host
 	local readMember: (unknown, string) -> unknown = engine.readProperty or readAnyMember
 	local writeMember: (unknown, string, unknown) -> () = engine.writeProperty or Engine.writeMember
-	local defaults: DefaultCache = {}
-	local unsampleable: { [string]: true } = {}
-	local styledEntries: { [Node]: StyledEntry } = {}
 
 	local classified: { [string]: { [string]: Compose.KeyKind } } = {}
 
@@ -89,29 +68,11 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 		return "<unknown class>"
 	end
 
-	local function defaultFor(node: Node, key: string): unknown
-		local class = classNameOf(node)
-		local cacheKey = class .. "." .. key
-		local cached = defaults[cacheKey]
-		if cached ~= nil then
-			return cached
-		end
-		if unsampleable[class] then
-			return nil
-		end
-
-		local ok, sample = pcall(engine.new, class)
-		if not ok then
-			unsampleable[class] = true
-			return nil
-		end
-		local readOk, value = pcall(readMember, sample, key)
-		pcall(engine.destroy, sample)
-		if not readOk then
-			return nil
-		end
-		defaults[cacheKey] = value
-		return value
+	local loadedExtras: typeof((require "@self/host-extras")(engine, readMember, writeMember))? = nil
+	local function extras(): typeof((require "@self/host-extras")(engine, readMember, writeMember))
+		local loaded = loadedExtras or (require "@self/host-extras")(engine, readMember, writeMember)
+		loadedExtras = loaded
+		return loaded
 	end
 
 	local function writeAttribute(node: Node, name: string, value: unknown): boolean
@@ -128,16 +89,7 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 	end
 
 	local function clearProperty(node: Node, key: string)
-		local default = defaultFor(node, key)
-		if default == nil then
-			return
-		end
-		writeMember(node, key, default)
-	end
-
-	local function nameOf(node: Node): string
-		local ok, name = pcall(readMember, node, "Name")
-		return if ok and type(name) == "string" then name else classNameOf(node)
+		extras().clearProperty(node, key)
 	end
 
 	local function insertChild(parent: Node, child: Node, _position: number?)
@@ -145,25 +97,7 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 		if ok then
 			return
 		end
-		if string.find(tostring(failure), "Parent property", 1, true) == nil then
-			error(failure, 0)
-		end
-		error(
-			Compose.formatDiagnostic(
-				"host/node-destroyed",
-				("%s was placed in %s after it was destroyed"):format(nameOf(child), nameOf(parent)),
-				{
-					node = nameOf(child),
-					parent = nameOf(parent),
-					cause = tostring(failure),
-					contract = "a node lives in one place; destroying the branch that holds it destroys the node",
-					fix = "build the node inside the builder, page or component that places it, so each "
-						.. "branch makes its own; a node made once outside a show, switch or page and placed "
-						.. "in two branches is gone after the first branch closes",
-				}
-			),
-			0
-		)
+		extras().refuseInsert(parent, child, failure)
 	end
 
 	local function removeChild(parent: Node, child: Node)
@@ -177,19 +111,7 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 		local signal = (if read then found else nil)
 		local inspected, connected = pcall(hasConnectMethod, signal)
 		if signal == nil or not inspected or not connected then
-			error(
-				Compose.formatDiagnostic(
-					"host/not-an-event",
-					("%s has no event named %s"):format(classNameOf(node), event),
-					{
-						event = event,
-						node = classNameOf(node),
-						contract = "an event key must name something the object can be subscribed to",
-						fix = "check the spelling, or use Compose.property(name) if it is a property",
-					}
-				),
-				0
-			)
+			extras().refuseEvent(node, event)
 		end
 
 		return signal
@@ -241,105 +163,11 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 		return connectSignal(engine.propertyChanged(node, key), listener)
 	end
 
-	local function publish(entry: StyledEntry)
-		if not entry.live then
-			return
-		end
-		local queued: { Subscriber } = {}
-		for subscriber in entry.subscribers do
-			table.insert(queued, subscriber)
-		end
-		local failures: { unknown } = {}
-		for _, subscriber in queued do
-			if subscriber.live then
-				local ok, failure = attempt(subscriber.listener)
-				if not ok then
-					table.insert(failures, failure)
-				end
-			end
-		end
-		raiseFailures(failures)
-	end
-
-	local function closeStyled(node: Node, entry: StyledEntry)
-		entry.live = false
-		styledEntries[node] = nil
-		local stop = entry.stopStyled
-		entry.stopStyled = nil
-		if stop then
-			stop()
-		end
-	end
-
+	local observeStyled: typeof((require "@self/styled")(readMember, observeProperty, connectNative))? = nil
 	local function observeStyledProperty(node: Node, key: string, listener: () -> ()): Compose.Unsubscribe
-		local entry = styledEntries[node]
-		local current: StyledEntry
-		if entry == nil then
-			local created: StyledEntry = { live = true, subscribers = {} }
-			styledEntries[node] = created
-			local ok, failure = attempt(function()
-				created.stopStyled = connectNative(readMember(node, "StyledPropertiesChanged"), function()
-					publish(created)
-				end)
-			end)
-			if not ok then
-				local failures = { failure }
-				local closed, cleanupFailure = attempt(function()
-					closeStyled(node, created)
-				end)
-				if not closed then
-					table.insert(failures, cleanupFailure)
-				end
-				raiseFailures(failures)
-			end
-			current = created
-		else
-			current = entry
-		end
-		local subscriber: Subscriber = { live = true, listener = listener }
-		current.subscribers[subscriber] = true
-		local function release()
-			if not subscriber.live then
-				return
-			end
-			subscriber.live = false
-			current.subscribers[subscriber] = nil
-			local failures: { unknown } = {}
-			if subscriber.stopRaw then
-				local ok, failure = attempt(subscriber.stopRaw)
-				if not ok then
-					table.insert(failures, failure)
-				end
-				subscriber.stopRaw = nil
-			end
-			if next(current.subscribers) == nil then
-				local ok, failure = attempt(function()
-					closeStyled(node, current)
-				end)
-				if not ok then
-					table.insert(failures, failure)
-				end
-			end
-			raiseFailures(failures)
-		end
-		do
-			local ok, failure = attempt(function()
-				subscriber.stopRaw = observeProperty(node, key, function()
-					if subscriber.live then
-						listener()
-					end
-				end)
-			end)
-			if not ok then
-				local failures = { failure }
-				local closed, cleanupFailure = attempt(release)
-				if not closed then
-					table.insert(failures, cleanupFailure)
-				end
-				raiseFailures(failures)
-			end
-		end
-		return release
+		local observe = observeStyled or (require "@self/styled")(readMember, observeProperty, connectNative)
+		observeStyled = observe
+		return observe(node, key, listener)
 	end
 
 	local function onFrame(listener: (delta: number) -> ()): Compose.Unsubscribe
@@ -389,28 +217,13 @@ local function buildHost(engine: Engine.Engine): Compose.Host
 			onPhase = onPhase,
 		},
 		describeNode = function(node: Node): string
-			local ok, name = pcall(function()
-				local label = readMember(node, "Name")
-				assert(type(label) == "string")
-				return ("%s %q"):format(readClassName(node), label)
-			end)
-			return if ok then name else tostring(node)
+			return extras().describeNode(node)
 		end,
 		typeNameOf = function(value: unknown): string
 			return engine.typeName(value)
 		end,
 	}
 end
-
-export type Codecs = Engine.Codecs
-export type CodecSource = Engine.Source
-export type Engine = Engine.Engine
-export type Signal<A... = ...unknown> = Engine.Signal<A...>
-export type Connection = Engine.Connection
-export type Viewport = Engine.Viewport
-export type ViewportOptions = Engine.ViewportOptions
-export type PreferredInputClass = Engine.PreferredInputClass
-export type PreferredInputSpec = Engine.PreferredInputSpec
 
 local sharedHost: Compose.Host? = nil
 
@@ -469,20 +282,7 @@ local function codecs(engine: CodecSource?): Codecs
 end
 
 local function animatableTypes(engine: Engine.Engine?): { string }
-	local supplied = codecs(engine)
-	local names: { string } = {}
-	local function include(name: string, codec: unknown)
-		if codec ~= nil then
-			table.insert(names, name)
-		end
-	end
-	include("CFrame", supplied.CFrame)
-	include("Color3", supplied.Color3)
-	include("UDim", supplied.UDim)
-	include("UDim2", supplied.UDim2)
-	include("Vector2", supplied.Vector2)
-	include("Vector3", supplied.Vector3)
-	return names
+	return (require "@self/codecs").namesOf(codecs(engine))
 end
 
 local function cleanup(value: unknown): Compose.Dispose

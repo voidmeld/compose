@@ -11,11 +11,10 @@ local expectAfter, mountNode, pending, publish = Spec.expectAfter, Spec.mountNod
 local settle = Compose.reactor.settle
 
 local function edgesOf(source: unknown): number
-	local total = 0
-	local edge = record(source).first
+	local total, edge = 0, record(source).first
 	while edge ~= nil do
 		total += 1
-		edge = record(edge)[4]
+		edge = if record(edge).effect == nil then record(edge)[4] else nil
 	end
 	return total
 end

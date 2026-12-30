@@ -1,0 +1,56 @@
+name: Publish performance
+
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-performance:
+    name: Publish performance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: publish-performance
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Set up Lute
+        uses: ./.github/actions/setup-lute
+      - name: Collect the candidate measurements
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: performance-evidence-shard*
+          path: ${{ runner.temp }}/evidence
+      - name: Publish to the perf-results branch
+        run: |
+          set -euo pipefail
+          stored=()
+          for shard in "$RUNNER_TEMP"/evidence/*; do
+            latest=$(ls -d "$shard"/candidate-* 2>/dev/null | sort -t- -k2 -n | tail -1 || true)
+            if [ -n "$latest" ] && [ -f "$latest/stored.json" ]; then
+              stored+=("$latest/stored.json")
+            fi
+          done
+          if [ "${#stored[@]}" -eq 0 ]; then
+            echo "No candidate measurements to publish."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin perf-results 2>/dev/null; then
+            git worktree add "$RUNNER_TEMP/results" origin/perf-results
+            git -C "$RUNNER_TEMP/results" checkout -B perf-results
+          else
+            git worktree add --detach "$RUNNER_TEMP/results"
+            git -C "$RUNNER_TEMP/results" checkout --orphan perf-results
+            git -C "$RUNNER_TEMP/results" rm -rf --quiet .
+          fi
+          lute run bench/publish.luau "$RUNNER_TEMP/results" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H%M%SZ)" "${stored[@]}"
+          cat "$RUNNER_TEMP/results/README.md" >> "$GITHUB_STEP_SUMMARY"
+          git -C "$RUNNER_TEMP/results" add -A
+          git -C "$RUNNER_TEMP/results" commit --quiet -m "Performance for $GITHUB_SHA"
+          git -C "$RUNNER_TEMP/results" push origin perf-results

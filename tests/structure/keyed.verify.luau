@@ -277,32 +277,32 @@ describe("keyed", function()
 		expect(order(root)):toBe "header footer"
 		dispose()
 	end)
-	it("does not duplicate or leak a row when render triggers re-entrant reconciliation", function()
-		local trigger, disposed = Compose.cell(0), 0
-		local dispose, root = List.frame(world, function()
-			return Compose.keyed {
-				from = function(use: Compose.Use)
-					use(trigger)
-					return words "menu inline segmented"
-				end,
-				render = function(value: Compose.ReadOnlyValue<Item>)
-					local id = value:peek().id
-					Compose.cleanup(function()
-						disposed += 1
-					end)
-					if id == "segmented" and trigger:peek() == 0 then
-						trigger:set(1)
-					end
-					return world.create "Row" { Id = id }
-				end,
-				key = List.idOf,
-			}
+	for _, case in { { "keyed", "a b c d" }, { "render", "a b c d" }, { "recycle", "a b c" } } do
+		local kind, expected = case[1], case[2]
+		it("builds each row once when a first build updates its own list through " .. kind, function()
+			local list, built: { string }, disposed = Compose.cell(words "a b c"), {}, 0
+			local function build(value: Compose.ReadOnlyValue<Item>): Compose.Node
+				table.insert(built, value:peek().id)
+				Compose.cleanup(function()
+					disposed += 1
+				end)
+				if built[#built] == "b" then
+					list:set(words "b a d")
+				end
+				return world.create "Row" { Id = List.idFrom(value) }
+			end
+			local options: { [string]: unknown } = { from = list, key = List.idOf }
+			options[if kind == "recycle" then kind else "render"] = build
+			local dispose, root = List.frame(world, function()
+				return Support.invoke(if kind == "keyed" then Compose.keyed else Compose.OrderedCollection, options)
+			end)
+			expect({ order(root), table.concat(built, " "), disposed }):toEqual { "b a d", expected, #expected // 7 }
+			list:set(words "d b")
+			expect({ order(root), table.concat(built, " ") }):toEqual { "d b", expected }
+			dispose()
+			expect(world.host.leaked()):toEqual { "Root#1" }
 		end)
-		world.settle()
-		expect({ order(root), disposed }):toEqual { "menu inline segmented", 1 }
-		dispose()
-		expect(world.host.leaked()):toEqual { "Root#1" }
-	end)
+	end
 end)
 
 describe("keyed below the root", function()
