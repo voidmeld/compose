@@ -259,7 +259,7 @@ return {
 	labelOf = nodes.labelOf,
 
 	createRuntime = RuntimeModule.createRuntime,
-	version = "0.15.0",
+	version = "0.15.1",
 	event = Props.event,
 	group = Props.group,
 	property = Props.property,
