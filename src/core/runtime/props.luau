@@ -2,14 +2,10 @@
 --!native
 local WEAK_KEYS = table.freeze { __mode = "ks" }
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require "../raise"
 local Dynamic = require "../dynamic"
 local Host = require "../host"
+local Keys = require "./keys"
 local Nodes = require "../ownership/nodes"
 local Graph = require "../reactive/graph"
 local ReactiveNodes = Graph.nodes
@@ -20,10 +16,6 @@ local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
 local Watch = require "../reactive/watch"
 
-local freeze: ({}) -> {} = table.freeze
-
-local createCopied: (number, string?) -> { string } = table.create
-
 export type EventKey = Host.EventKey
 
 export type PropertyKey = Host.PropertyKey
@@ -32,91 +24,19 @@ export type GroupKey = Host.GroupKey
 
 export type StaticValue = Host.StaticValue
 
-local eventKeys: { [string]: EventKey } = {}
-local propertyKeys: { [string]: PropertyKey } = {}
-
-local function event(name: string): EventKey
-	local existing = eventKeys[name]
-	if existing ~= nil then
-		return existing
-	end
-	local created: EventKey = { composeKey = "event", name = name }
-	freeze(created)
-	eventKeys[name] = created
-	return created
-end
-
-local function property(name: string): PropertyKey
-	local existing = propertyKeys[name]
-	if existing ~= nil then
-		return existing
-	end
-	local created: PropertyKey = { composeKey = "property", name = name }
-	freeze(created)
-	propertyKeys[name] = created
-	return created
-end
-
-local function group(names: { string }): GroupKey
-	if #names == 0 then
-		error("group needs at least one property name", 2)
-	end
-	local copied: { string } = createCopied(#names)
-	for index, name in names do
-		if type(name) ~= "string" then
-			error(("group names must be strings; entry %d is %s"):format(index, typeof(name)), 2)
-		end
-		copied[index] = name
-	end
-	freeze(copied)
-	local created: GroupKey = { composeKey = "group", names = copied }
-	freeze(created)
-	return created
-end
-
-local function static(value: unknown): StaticValue
-	local created: StaticValue = { composeValue = "static", value = value }
-	freeze(created)
-	return created
-end
-
-export type MarkerKind = "event" | "property" | "group"
-
-local function readKey(key: Host.PropKey): (MarkerKind?, string, { string }?)
-	if type(key) ~= "table" then
-		return nil, "", nil
-	end
-	local kind = Dynamic.raw(key, "composeKey")
-	if kind == "event" then
-		return "event", tostring(Dynamic.raw(key, "name")), nil
-	elseif kind == "property" then
-		return "property", tostring(Dynamic.raw(key, "name")), nil
-	elseif kind == "group" then
-		local names = key.names
-		if names ~= nil then
-			return "group", table.concat(names, "+"), names
-		end
-	end
-	return nil, "", nil
-end
+export type MarkerKind = Keys.MarkerKind
 
 type Node = Host.Node
 
-type Mapping = Types.Mapping
-local mapped: { [unknown]: Mapping } = {}
-setmetatable(mapped, WEAK_KEYS)
+local mapped = Keys.mapped
+local readKey = Keys.readKey
 local applying: { key: string? } = { key = nil }
 local UNWRITTEN = newproxy(false)
 local bindingsModule: typeof(require "./bindings")? = nil
 local function loadBindings(): typeof(require "./bindings")
-	local loaded = bindingsModule
-	if loaded ~= nil then
-		return loaded
-	end
-	local required = require "./bindings"
-	required.configure(mapped, applying, UNWRITTEN)
-	bindingsModule = required
-	return required
+	local loaded = bindingsModule or require "./bindings"
+	bindingsModule = loaded
+	return loaded
 end
 local fastEdges: { [Node]: Types.Node? } = {}
 local fastCount = 0
@@ -235,17 +155,6 @@ local function refuseNodeValue(host: Host.Host, node: Node, key: string, value: 
 	})
 end
 
-local function map<T, R>(source: Types.ReadOnlyValue<T>, transform: (T) -> R): Types.Body<R>
-	local function body(use: Types.Use): R
-		return transform(use(source))
-	end
-	mapped[body] = Dynamic.mapping {
-		source = source,
-		transform = transform,
-	}
-	return body
-end
-
 local function forgetFast(node: Node)
 	if fastEdges[node] ~= nil then
 		fastEdges[node] = nil
@@ -278,11 +187,23 @@ local function forget(node: Node)
 	end
 end
 
+local function nextFast(edge: Types.Node): Types.Node?
+	return if edge.listener ~= nil then edge[5] else edge.fastNext
+end
+
+local function chainFast(edge: Types.Node, following: Types.Node?)
+	if edge.listener ~= nil then
+		edge[5] = following
+	else
+		edge.fastNext = following
+	end
+end
+
 local function retireFast(node: Node, key: string)
 	local edge = fastEdges[node]
 	local previous: Types.Node? = nil
 	while edge ~= nil do
-		local following = edge.fastNext
+		local following = nextFast(edge)
 		if edge.fastKey == key then
 			if previous == nil then
 				if following == nil then
@@ -291,9 +212,9 @@ local function retireFast(node: Node, key: string)
 					fastEdges[node] = following
 				end
 			else
-				previous.fastNext = following
+				chainFast(previous, following)
 			end
-			Watch.releaseEdge(edge)
+			Watch.releaseReactive(edge)
 		else
 			previous = edge
 		end
@@ -304,7 +225,7 @@ end
 local function appendFast(node: Node, edge: Types.Node)
 	local previous = fastEdges[node]
 	if previous ~= nil then
-		edge.fastNext = previous
+		chainFast(edge, previous)
 	else
 		fastCount += 1
 		fastPeak = math.max(fastPeak, fastCount)
@@ -353,7 +274,7 @@ local function bindFunction(
 		if
 			current == written
 			and liveRead ~= nil
-			and Graph.propUnchanged(written, current, UNWRITTEN, liveRead, node, name)
+			and ReactiveNodes.propUnchanged(written, current, UNWRITTEN, liveRead, node, name)
 		then
 			return
 		end
@@ -379,7 +300,7 @@ local function apply(
 )
 	assert(type(source) == "table")
 	local props = Dynamic.props(source)
-	local fresh = created == true and not statsOn.enabled and not owner.disposed
+	local fresh = created == true and not statsOn.enabled and not Owner.isDisposed(owner)
 	local write = host.render.setProperty
 	local replacing = not fresh and fastEdges[node] ~= nil
 	local length = #props
@@ -445,8 +366,8 @@ local function apply(
 
 		if name == ATTRIBUTES then
 			applying.key = ATTRIBUTES
-			local loaded = loadBindings()
-			loaded.applyAttributes(host, targets, node, owner, value)
+			local applyAttributes = require "./attributes"
+			applyAttributes(host, targets, node, owner, value, applying)
 			continue
 		end
 
@@ -501,15 +422,13 @@ local function apply(
 end
 
 return {
-	event = event,
-	group = group,
-	property = property,
-	static = static,
+	event = Keys.event,
+	group = Keys.group,
+	property = Keys.property,
+	static = Keys.static,
 	applying = applying,
-	mapped = mapped,
-	unwritten = UNWRITTEN,
 	apply = apply,
 	forget = forget,
 	detach = detach,
-	map = map,
+	map = Keys.map,
 }

@@ -1,12 +1,7 @@
 --!strict
 --!native
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require "../raise"
 local Active = require "../ownership/active"
 local Host = require "../host"
 local Owner = require "../ownership/owner"
@@ -360,33 +355,6 @@ local function mountRows<A, B>(
 	return nil, owner
 end
 
-local function mountSingle(
-	host: Host.Host,
-	target: Node,
-	parentOwner: Owner.Owner,
-	component: () -> ...unknown
-): (Owner.Owner, Node)
-	local owner = Owner.createChild(parentOwner)
-	local running = Active.push(owner)
-	local ok, node, nodes = rowOutputs(pcall(component))
-	Active.pop(owner, running)
-	if ok and nodes == nil and (type(node) == "table" or type(node) == "userdata") then
-		local render = host.render
-		local inserted, failure = pcall(render.insertChild, target, node, 1)
-		if not inserted then
-			Owner.dispose(owner)
-			error(failure, 0)
-		end
-		Owner.adopt(owner, function()
-			render.removeChild(target, node)
-		end)
-		return owner, node
-	end
-	local built =
-		place(wholeOf(host, target), owner, ok, if ok then nodes or { node } else node, nameOf(component), nil, nil)
-	return owner, built[1]
-end
-
 local function finishSingle(
 	host: Host.Host,
 	target: Node,
@@ -410,10 +378,8 @@ return {
 		mountBlock = mountBlock,
 		mountRow = mountRow,
 		mountRows = mountRows,
-		mountSingle = mountSingle,
 		finishSingle = finishSingle,
 		releaseNode = releaseNode,
-		releaseNodes = releaseNodes,
 		nameOf = nameOf,
 		requireNodes = requireNodes,
 	},

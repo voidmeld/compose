@@ -8,6 +8,7 @@ local validationState = Evaluation.validation
 local Dynamic = require "../dynamic"
 local Graph = require "./graph"
 local graphUse = Graph.use
+local trim = Graph.trim
 local Nodes = Graph.nodes
 local Types = require "./types"
 local statsOn = stats.state
@@ -17,11 +18,20 @@ type Body = (use: Types.Use) -> ()
 type Node = Types.Node
 type Reactor = Types.Reactor
 type Dispose = Types.Dispose
+type Fresh = {
+	[number]: Node?,
+	reactor: Reactor,
+	effect: Body,
+	inherited: Types.Owner?,
+	ver1: number?,
+	state: number,
+}
 
 local CLEAN = Graph.CLEAN
 local CHECK = Graph.CHECK
 local DIRTY = Graph.DIRTY
 local RETRY = Graph.RETRY
+local RELEASED = Graph.RELEASED
 
 local enterScope: (Node) -> () = function(_node: Node) end
 local leaveScope: (Node) -> () = function(_node: Node) end
@@ -69,20 +79,29 @@ local function guardedMoved(node: Node): boolean
 	return true
 end
 
+local function drop(node: Node)
+	if node.state ~= RELEASED then
+		Graph.release(node)
+		if node.queued then
+			node.queued = false
+		end
+	end
+end
+
 local WATCH = {}
 WATCH.__index = WATCH
 Nodes.adopt(WATCH)
 WATCH.state = CLEAN
 WATCH.kind = 3
 WATCH.groupReactor = false
-WATCH.released = false
+WATCH.drop = drop
 WATCH.queued = false
 
 function WATCH.run(node: Node, frame: Evaluation.Evaluation?)
-	if node.released then
+	if node.state == RELEASED then
 		return
 	end
-	if node.state == CHECK and not moved(node) then
+	if node.state == CHECK and (not moved(node) or node.state == RELEASED) then
 		return
 	end
 	rerun(node, frame)
@@ -97,7 +116,7 @@ TERMINAL.state = CLEAN
 TERMINAL.group = true
 TERMINAL.kind = 4
 TERMINAL.groupReactor = false
-TERMINAL.released = false
+TERMINAL.drop = drop
 TERMINAL.queued = false
 
 local resume: Node? = nil
@@ -113,21 +132,16 @@ local function sweep(leader: Node, _producer: Node, from: Node?)
 		if
 			consumer ~= nil
 			and consumer ~= leader
-			and (consumer.deps == nil or (consumer.depCount or 0) <= 1)
+			and (consumer.ver1 or 0) >= -3
 			and consumer.state == DIRTY
 			and consumer.reactor == reactor
 			and not consumer.queued
-			and not consumer.released
 			and consumer.group
 		then
-			if statsOn.enabled then
-				stats.bump "watchRuns"
-				statsOn.recorder.enterRun(consumer)
+			local runIn = consumer.runIn
+			if runIn ~= nil then
+				runIn(consumer, frame)
 			end
-			if consumer.state ~= CLEAN then
-				consumer.state = CLEAN
-			end
-			Graph.runEffectIn(frame, consumer)
 		end
 		edge = following
 	end
@@ -139,8 +153,8 @@ function TERMINAL.run(leader: Node, frame: Evaluation.Evaluation?)
 	if producer ~= nil then
 		leader.source = nil
 	end
-	if not leader.released then
-		if leader.state ~= CHECK or moved(leader) then
+	if leader.state ~= RELEASED then
+		if leader.state ~= CHECK or (moved(leader) and leader.state ~= RELEASED) then
 			rerun(leader, frame)
 		end
 	end
@@ -182,7 +196,7 @@ function TERMINAL.runIn(node: Node, frame: Evaluation.Evaluation)
 		TERMINAL.run(node, frame)
 		return
 	end
-	if node.released then
+	if node.state == RELEASED then
 		return
 	end
 	if statsOn.enabled then
@@ -201,14 +215,14 @@ Nodes.adopt(GUARDED)
 GUARDED.state = CLEAN
 GUARDED.kind = 3
 GUARDED.groupReactor = false
-GUARDED.released = false
+GUARDED.drop = drop
 GUARDED.queued = false
 
 function GUARDED.run(node: Node, frame: Evaluation.Evaluation?)
-	if node.released then
+	if node.state == RELEASED then
 		return
 	end
-	if node.state == CHECK and not guardedMoved(node) then
+	if node.state == CHECK and (not guardedMoved(node) or node.state == RELEASED) then
 		return
 	end
 	rerun(node, frame)
@@ -217,13 +231,15 @@ end
 GUARDED.runIn = GUARDED.run
 
 local function begin(reactor: Reactor, body: Body, class: {}, label: string?, scope: Types.Owner?): Node
-	local fresh: { reactor: Reactor, effect: Body, inherited: Types.Owner? } = {
+	local fresh: Fresh = {
+		nil,
+		nil,
 		reactor = reactor,
 		effect = body,
+		inherited = scope,
+		ver1 = nil,
+		state = CLEAN,
 	}
-	if scope ~= nil then
-		fresh.inherited = scope
-	end
 	local node = Nodes.classify(fresh, class)
 	if statsOn.enabled then
 		statsOn.recorder.born(node, label)
@@ -238,32 +254,26 @@ local function begin(reactor: Reactor, body: Body, class: {}, label: string?, sc
 		end
 		error(err, 0)
 	end
-	if node[1] == nil and (node.depCount or 0) == 0 and not node.queued then
+	if Graph.dependencySpan(node) == 0 and not node.queued then
 		node.effect = nil
 	end
 	return node
 end
 
-local function releaseEdge(node: Types.Node)
-	if node.listener ~= nil then
-		Graph.unlisten(node)
-	elseif not node.released and node.state ~= nil then
-		Graph.release(node)
-		node.queued = false
-	end
-end
-
-local function releaseHeld(subject: unknown)
+local function releaseReactive(subject: unknown)
 	local node = Nodes.asNode(subject)
 	if node ~= nil then
-		releaseEdge(node)
+		local drop = node.drop
+		if drop ~= nil then
+			drop(node)
+		end
 	end
 end
 
 local function start(reactor: Reactor, body: Body, class: {}, label: string?, scope: Types.Owner?): Dispose
 	local node = begin(reactor, body, class, label, scope)
 	return function()
-		if node.released then
+		if node.state == RELEASED then
 			return
 		end
 		Graph.release(node)
@@ -289,7 +299,7 @@ end
 type WriteFn = Graph.PropWrite
 type ReadFn = Graph.PropRead
 
-local propEffectClassFor = Graph.propClassCached(function(reactor, write, liveRead, unwritten)
+local propEffectClassFor = Nodes.propClassCached(function(reactor, write, liveRead, unwritten)
 	local class = {}
 	class.__index = class
 	Nodes.adopt(class)
@@ -298,18 +308,11 @@ local propEffectClassFor = Graph.propClassCached(function(reactor, write, liveRe
 	class.group = true
 	class.kind = 4
 	class.groupReactor = false
-	class.released = false
+	class.drop = drop
 	class.queued = false
 	class.run = TERMINAL.run
 	class.runIn = function(node: Node, frame: Evaluation.Evaluation)
-		if
-			node.source ~= nil
-			or node.state == CHECK
-			or node.released
-			or node.coalesced ~= nil
-			or statsOn.enabled
-			or validationState.validating
-		then
+		if node.state ~= DIRTY or statsOn.enabled or validationState.validating then
 			TERMINAL.run(node, frame)
 			return
 		end
@@ -332,12 +335,9 @@ local propEffectClassFor = Graph.propClassCached(function(reactor, write, liveRe
 			evaluationCache.thread = runningThread()
 			evaluationCache.frame = frame
 		end
-		if node.ver1 == -1 then
-			if (node.depCount or 0) > reads then
-				Graph.trim(node, reads + 1)
-			end
-		elseif reads == 0 and node[1] ~= nil then
-			Graph.trim(node, 1)
+		local ver1 = node.ver1
+		if ver1 ~= nil and (reads == 0 or -1 - ver1 > reads) then
+			trim(node, reads)
 		end
 		if current == node.written and current ~= unwritten and liveRead ~= nil then
 			local ok, live = pcall(liveRead, subject, key)
@@ -363,7 +363,7 @@ local propEffectClassFor = Graph.propClassCached(function(reactor, write, liveRe
 			current == node.written
 			and current ~= unwritten
 			and liveRead ~= nil
-			and Graph.propUnchanged(node.written, current, unwritten, liveRead, subject, key)
+			and Nodes.propUnchanged(node.written, current, unwritten, liveRead, subject, key)
 		then
 			return
 		end
@@ -385,10 +385,13 @@ local function propEffectNode(
 	unwritten: unknown
 ): Node?
 	local node: Node = {
+		nil,
+		nil,
 		body = source,
 		subject = subject,
 		fastKey = key,
 		written = unwritten,
+		ver1 = nil,
 	}
 	Nodes.classify(node, propEffectClassFor(reactor, write, liveRead, unwritten))
 	if statsOn.enabled then
@@ -401,7 +404,7 @@ local function propEffectNode(
 		Graph.release(node)
 		error(err, 0)
 	end
-	if node[1] == nil and (node.depCount or 0) == 0 and not node.queued then
+	if Graph.dependencySpan(node) == 0 and not node.queued then
 		return nil
 	end
 	return node
@@ -412,7 +415,7 @@ local function terminalNode(reactor: Reactor, body: Body, guarded: boolean?): No
 end
 
 local function watchStatic<T>(reactor: Reactor, value: Types.ReadOnlyValue<T>, body: (value: T) -> ()): Dispose
-	return Graph.listen(reactor, Graph.nodeOf(value), Dynamic.listener(body))
+	return Graph.listen(reactor, Nodes.nodeOf(value), Dynamic.listener(body))
 end
 
 local function sample<T>(body: () -> T): T
@@ -426,8 +429,7 @@ return {
 	watchStatic = watchStatic,
 	terminalNode = terminalNode,
 	propEffectNode = Dynamic.propEffect(propEffectNode),
-	releaseHeld = releaseHeld,
-	releaseEdge = releaseEdge,
+	releaseReactive = releaseReactive,
 	watchTerminal = watchTerminal,
 	sample = sample,
 }

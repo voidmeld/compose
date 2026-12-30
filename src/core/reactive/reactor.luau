@@ -67,7 +67,7 @@ local function enqueue(node: Node)
 end
 
 local function rearm(node: Node)
-	if node.released or node.state == 3 then
+	if node.state == 3 or node.state == 4 then
 		return
 	end
 	if node.state == nil then
@@ -85,17 +85,12 @@ local function rearm(node: Node)
 			node.version = -1 - version
 		end
 	end
-	local deps = node.deps
-	if deps == nil then
-		local producer = node[1]
-		if producer ~= nil and producer.refresh ~= nil then
-			rearm(producer)
-		end
+	local ver1 = node.ver1
+	if ver1 == nil then
 		return
 	end
-	local count = node.depCount or 0
-	for index = 1, count do
-		local producer = deps[index]
+	for slot = 1, if ver1 < 0 then -2 - ver1 else 1, 2 do
+		local producer = node[slot]
 		if producer ~= nil and producer.refresh ~= nil then
 			rearm(producer)
 		end
@@ -106,6 +101,18 @@ local function fail(reactor: Reactor, message: string)
 	local errors = reactor.errors or {}
 	reactor.errors = errors
 	table.insert(errors, message)
+end
+
+local function abandon(reactor: Reactor)
+	reactor.abandoned = true
+	fail(
+		reactor,
+		(
+			"Compose: watch cascade did not settle after %d runs. A watch is very likely "
+			.. "writing to a cell it also reads; break the loop, or write inside a batch "
+			.. "that ends."
+		):format(MAX_RUNS_PER_DRAIN)
+	)
 end
 
 local function runMapped(node: Node, mappedWrite: ({}, string, unknown) -> (), producer: Node)
@@ -175,15 +182,7 @@ local function runRest(reactor: Reactor): unknown
 			end
 		end
 		if reactor.cursor >= MAX_RUNS_PER_DRAIN then
-			fail(
-				reactor,
-				(
-					"Compose: watch cascade did not settle after %d runs. A watch is very likely "
-					.. "writing to a cell it also reads; break the loop, or write inside a batch "
-					.. "that ends."
-				):format(MAX_RUNS_PER_DRAIN)
-			)
-			reactor.abandoned = true
+			abandon(reactor)
 			return nil
 		end
 	end
@@ -204,7 +203,6 @@ local function runInRest(reactor: Reactor): unknown
 	frame.consumer = nil
 	frame.order = order
 	frame.reads = nil
-	evaluationCache.consumer = nil
 	while reactor.cursor < reactor.count do
 		local limit = math.min(reactor.count, MAX_RUNS_PER_DRAIN)
 		while reactor.cursor < limit do
@@ -226,28 +224,16 @@ local function runInRest(reactor: Reactor): unknown
 			end
 		end
 		if reactor.cursor >= MAX_RUNS_PER_DRAIN then
-			fail(
-				reactor,
-				(
-					"Compose: watch cascade did not settle after %d runs. A watch is very likely "
-					.. "writing to a cell it also reads; break the loop, or write inside a batch "
-					.. "that ends."
-				):format(MAX_RUNS_PER_DRAIN)
-			)
-			reactor.abandoned = true
+			abandon(reactor)
 			break
 		end
 	end
 	frame.consumer = previousConsumer
 	frame.order = previousOrder
 	frame.reads = previousReads
-	local restored = if previousOrder > 0 then previousConsumer else nil
-	if evaluationCache.frame == frame then
-		evaluationCache.consumer = restored
-	else
+	if evaluationCache.frame ~= frame then
 		evaluationCache.thread = running
 		evaluationCache.frame = frame
-		evaluationCache.consumer = restored
 	end
 	if previousOrder == 0 then
 		evaluationCache.active -= 1
@@ -376,14 +362,7 @@ end
 
 local function batchMethod(reactor: Reactor): <T...>(self: unknown, body: () -> T...) -> T...
 	return function<T...>(_self: unknown, body: () -> T...): T...
-		if reactor.batching then
-			return body()
-		end
-		reactor.batching = true
-		if statsOn.enabled then
-			stats.bump "drains"
-		end
-		return finishBatch(reactor, pcall(body))
+		return batch(reactor, body)
 	end
 end
 
@@ -440,10 +419,24 @@ local function settleTouched()
 	error(table.concat(parts, "\n"), 0)
 end
 
+local function finishNow(reactor: Reactor, ok: boolean, failure: unknown)
+	local errors: { string }? = nil
+	if reactor.count > 0 then
+		errors = drain(reactor)
+	end
+	reactor.batching = false
+	if not ok then
+		errors = errors or {}
+		table.insert(errors, 1, tostring(failure))
+	end
+	if errors ~= nil then
+		error(describeErrors(errors), 0)
+	end
+end
+
 local function runNow(node: Node)
 	local reactor = node.reactor
-	local run = node.run
-	if reactor == nil or run == nil then
+	if reactor == nil then
 		return
 	end
 	if reactor.batching or reactor.count > 0 then
@@ -455,52 +448,33 @@ local function runNow(node: Node)
 		end
 		return
 	end
-	reactor.batching = true
-	local listener = node.listener
-	local producer = node[1]
-	local direct = listener ~= nil
-		and producer ~= nil
-		and producer.refresh == nil
-		and producer.first == node
-		and rawget(node, 4) == nil
-		and not statsOn.enabled
-	local consumer: Node? = nil
-	local at = 0
-	local reads: number? = nil
-	local ok: boolean
-	local failure: unknown
-	if direct and listener ~= nil and producer ~= nil then
-		node.version = producer.version
-		local value = producer.value
-		local write = node.write
-		if write ~= nil and node.subject ~= nil and node.fastKey ~= nil then
-			ok, failure = pcall(write, node.subject, node.fastKey, value)
-		elseif node.subject ~= nil then
-			ok, failure = pcall(listener, value, node)
-		else
-			ok, failure = pcall(listener, value)
-		end
-	else
-		consumer, at, reads = Evaluation.snapshot()
-		ok, failure = pcall(run, node)
-	end
-	if not ok and not direct then
-		Evaluation.leave(consumer, at, reads)
-	end
-	local errors: { string }? = nil
-	if reactor.count > 0 then
-		errors = drain(reactor)
-	end
-	reactor.batching = false
-	if not ok then
-		if errors == nil then
-			errors = { tostring(failure) }
-		else
-			table.insert(errors, 1, tostring(failure))
+	local write = node.cellWrite
+	if write and not statsOn.enabled then
+		local producer, subject, key = node[1], node.subject, node.fastKey
+		if producer ~= nil and subject ~= nil and key ~= nil then
+			reactor.batching = true
+			node.version = producer.version
+			local ok, failure = pcall(write, subject, key, producer.value)
+			if ok and reactor.count == 0 then
+				reactor.batching = false
+				return
+			end
+			finishNow(reactor, ok, failure)
+			return
 		end
 	end
-	if errors ~= nil then
-		error(describeErrors(errors), 0)
+	local run = node.run
+	if run ~= nil then
+		reactor.batching = true
+		local consumer, at, reads = Evaluation.snapshot()
+		local ok, failure: unknown = pcall(run, node)
+		if ok and reactor.count == 0 then
+			reactor.batching = false
+			return
+		elseif not ok then
+			Evaluation.leave(consumer, at, reads)
+		end
+		finishNow(reactor, ok, failure)
 	end
 end
 

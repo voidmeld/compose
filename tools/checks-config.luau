@@ -1,5 +1,7 @@
 --!strict
 
+local fs = require "@std/fs"
+
 local Policy = require "./checks-policy"
 local Repository = require "@verify/src/checks/repository"
 local Clone = require "@verify/src/checks/clean-clone"
@@ -10,6 +12,17 @@ local Surface = require "@verify/src/checks/surface"
 
 local function package(prefix: string, entry: string, load: () -> unknown)
 	return { prefix = prefix, entry = entry, load = load }
+end
+
+local function apiPages(): { string }
+	local pages = { "docs/api.md" }
+	if fs.exists "docs/api" then
+		for _, entry in fs.listDirectory "docs/api" do
+			table.insert(pages, "docs/api/" .. entry.name)
+		end
+	end
+	table.sort(pages)
+	return pages
 end
 
 local config: {
@@ -86,7 +99,7 @@ local config: {
 		},
 		manifest = { path = "tests/manifest.luau", rules = { { root = "tests", pattern = "%.verify%.luau$" } } },
 		publicSurface = {
-			docs = "docs/api.md",
+			docs = apiPages(),
 			undocumented = {
 				["Compose.__resetForTests"] = "test seam, named with a reserved prefix",
 				["ComposeRoblox.__resetForTests"] = "test seam, named with a reserved prefix",

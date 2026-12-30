@@ -8,12 +8,12 @@ local describe, it, expect = Test.describe, Test.it, Test.expect
 type Costs = { [string]: Work.Cost }
 
 local RECORDED: Costs = {
-	["animate-many"] = { steps = 19297, created = 3 },
-	["rows-create"] = { steps = 15165, created = 1070 },
-	["rows-swap"] = { steps = 744, created = 0 },
-	["start-up"] = { steps = 65, created = 455 },
-	["teardown"] = { steps = 8686, created = 8 },
-	["value-per-frame"] = { steps = 35162, created = 0 },
+	["animate-many"] = { steps = 16294, created = 3 },
+	["rows-create"] = { steps = 16886, created = 892 },
+	["rows-swap"] = { steps = 759, created = 0 },
+	["start-up"] = { steps = 80, created = 472 },
+	["teardown"] = { steps = 8587, created = 8 },
+	["value-per-frame"] = { steps = 32162, created = 0 },
 }
 local ROWS = 100
 local FRAMES = 10

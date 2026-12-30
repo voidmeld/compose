@@ -50,6 +50,16 @@ local function interceptedRuntime(world: Support.World, after: (string, unknown)
 end
 
 describe("direct property bindings", function()
+	it("writes every binding of a shared cell after a batch that writes it twice", function(own)
+		local world, source = Support.world(), cell(0)
+		local first, second = mountLabel(world, own, "Text", source), mountLabel(world, own, "Text", source)
+		for _, writes in { { 1, 2 }, { 3 }, { 4, 5 }, { 6 } } do
+			world.batch(function()
+				setAll(source, table.unpack(writes))
+			end)
+			expect({ first(), second() }):toEqual { writes[#writes], writes[#writes] }
+		end
+	end)
 	domainIt("continues a single queued listener through failures and appended work", function(reactor, owner)
 		local source, nextSource = cell(0), cell(0)
 		local seen: { string } = {}

@@ -7,6 +7,7 @@ local CoreTypes = require "../types"
 local Children = require "../runtime/children"
 local Diagnostics = require "../diagnostics"
 local Layout = require "../collection/layout"
+local LayoutOptions = require "../collection/layout-options"
 local Support = require "./support"
 local Types = require "../reactive/types"
 local retain = require "../collection/retain"
@@ -38,50 +39,10 @@ local KNOWN_FIELDS: { [string]: true } = {
 	controls = true,
 }
 
-local KNOWN_LAYOUT: { [string]: true } = {
-	kind = true,
-	columns = true,
-	itemSize = true,
-	gap = true,
-	crossSize = true,
-	crossGap = true,
-}
+local identity = require("../reactive/node").identityKey
 
-local identity = require("../reactive/graph").identityKey
-
-local function numberOr(value: unknown, fallback: number): number
-	return if type(value) == "number" and value == value then value else fallback
-end
-
-local function geometryOptions(value: unknown): Layout.Options
-	local supplied = Support.optionsOf(value, "OrderedCollection.layout", "kind = ..., itemSize = ...")
-	Support.noUnknownFields(supplied, "OrderedCollection.layout", KNOWN_LAYOUT)
-	assert(type(supplied) == "table")
-	local layoutOptions: { [unknown]: unknown } = {}
-	for key, item in supplied do
-		layoutOptions[key] = item
-	end
-	local kind = layoutOptions.kind or "list"
-	if kind ~= "list" and kind ~= "grid" then
-		return Diagnostics.raise(
-			"collection/unknown-layout",
-			"OrderedCollection was given a layout kind it does not have",
-			{
-				primitive = "OrderedCollection",
-				actual = Diagnostics.describe(layoutOptions.kind),
-				expected = '"list" or "grid"',
-			}
-		)
-	end
-	return {
-		count = 0,
-		columns = if kind == "grid" then math.max(1, math.floor(numberOr(layoutOptions.columns, 1))) else 1,
-		rowSize = numberOr(layoutOptions.itemSize, 1),
-		gap = numberOr(layoutOptions.gap, 0),
-		crossSize = numberOr(layoutOptions.crossSize, 0),
-		crossGap = numberOr(layoutOptions.crossGap, 0),
-	}
-end
+local geometryOptions = LayoutOptions.geometryOptions
+local numberOr = LayoutOptions.numberOr
 
 local function orderedCollection<V, K>(options: Options<V, K>): Children.Directive
 	local settings = Support.optionsOf(options, "OrderedCollection", "from = ..., render = ...")
@@ -419,7 +380,7 @@ local function orderedCollection<V, K>(options: Options<V, K>): Children.Directi
 				retained += 1
 				values[retained] = value
 				keys[retained] = keyOf(value, index)
-				states[retained] = placementFor(index)
+				states[retained] = placements[index] or placementFor(index)
 			end
 			for index = #values, retained + 1, -1 do
 				values[index] = nil

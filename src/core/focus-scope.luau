@@ -23,7 +23,7 @@ local KNOWN_FIELDS: { [string]: true } = {
 	autoFocus = true,
 }
 
-local identity = require("./reactive/graph").identityKey
+local identity = require("./reactive/node").identityKey
 
 local function finite(value: unknown): boolean
 	return type(value) == "number" and value == value and math.abs(value) ~= math.huge

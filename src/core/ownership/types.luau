@@ -17,7 +17,6 @@ export type Owner<R> = {
 	reactor: R?,
 	boundary: { report: (unknown) -> () }?,
 	head: Owner<R>?,
-	disposed: boolean?,
 	previous: Owner<R>?,
 	following: Owner<R>?,
 	release: (() -> ())?,

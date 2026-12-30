@@ -35,4 +35,4 @@ local dispose = runtime.mount(function()
 end, playerGui.Overlay)
 ```
 
-`playerGui.Overlay` stays borrowed; disposal removes only added children. Components must not create nested mounts or manually parent/destroy nodes. Next: [ownership.md](ownership.md), [structure](api.md#structure), [`examples/README.md`](../examples/README.md).
+`playerGui.Overlay` stays borrowed; disposal removes only added children. Components must not create nested mounts or manually parent/destroy nodes. Next: [ownership.md](ownership.md), [structure](api/structure.md#structure), [`examples/README.md`](../examples/README.md).

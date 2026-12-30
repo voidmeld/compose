@@ -7,6 +7,16 @@ doc CONTRIBUTING.md
 doc README.md
 doc docs/animation.md
 doc docs/api.md
+doc docs/api/authoring.md
+doc docs/api/composition.md
+doc docs/api/context.md
+doc docs/api/design-editor.md
+doc docs/api/design.md
+doc docs/api/diagnostics.md
+doc docs/api/hosts.md
+doc docs/api/ownership.md
+doc docs/api/reactive.md
+doc docs/api/structure.md
 doc docs/design.md
 doc docs/benchmarks.md
 doc docs/checking.md

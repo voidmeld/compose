@@ -2,12 +2,7 @@
 --!native
 local WEAK_KEYS = table.freeze { __mode = "ks" }
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require "../raise"
 local Host = require "../host"
 local Owners = require "./types"
 

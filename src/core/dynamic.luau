@@ -5,7 +5,7 @@ local Host = require "./host"
 local Types = require "./reactive/types"
 
 export type Views = {
-	class: (methods: {}) -> Types.Class,
+	cell: (make: unknown) -> <T>(initial: T, equals: Types.Equals<T>?) -> Types.Value<T>,
 	classify: (set: unknown) -> (node: {}, class: {}) -> Types.Node,
 	easing: (proxy: unknown) -> typeof(require "./animation/easing"),
 	entries: (props: unknown) -> { [number]: Host.Child? },
@@ -13,6 +13,7 @@ export type Views = {
 		make: unknown
 	) -> <T>(body: Types.Body<T>, equals: Types.Equals<T>?, owner: Types.Owner?) -> Types.Value<T>,
 	handler: (callback: Host.PropFunction) -> (...unknown) -> (),
+	lazyCell: (make: unknown) -> <T>(initial: () -> T, equals: Types.Equals<T>?) -> Types.Value<T>,
 	invoke: (target: unknown, ...unknown) -> ...unknown,
 	listener: (callback: unknown) -> (unknown, ...Types.Node) -> (),
 	mapping: (entry: unknown) -> Types.Mapping,
@@ -39,7 +40,6 @@ export type Views = {
 	use: (run: unknown) -> Types.Use,
 	valueNode: (subject: unknown) -> Types.Node & Types.ReadOnlyValue<unknown>,
 	write: (object: unknown, key: unknown, value: unknown) -> (),
-	cache: (target: Types.Node, value: unknown) -> (),
 }
 
 local function identity<T>(value: T): T
@@ -66,21 +66,15 @@ local function write(object: { [unknown]: unknown }, key: unknown, value: unknow
 	object[key] = value
 end
 
-local function cache(target: Types.Node, value: unknown)
-	target.value = value
-	if target.cache == nil then
-		target.cache = target
-	end
-end
-
 return erase<<Views>> {
-	class = identity,
+	cell = identity,
 	classify = identity,
 	easing = identity,
 	entries = identity,
 	formula = identity,
 	handler = identity,
 	invoke = invoke,
+	lazyCell = identity,
 	listener = identity,
 	mapping = identity,
 	node = identity,
@@ -96,5 +90,4 @@ return erase<<Views>> {
 	use = identity,
 	valueNode = identity,
 	write = write,
-	cache = cache,
 }

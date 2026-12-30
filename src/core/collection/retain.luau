@@ -9,7 +9,7 @@ local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
 local keyedRows = require "../structure/keyed-rows"
 
-local UNREAD_INDEX = cellModule.cell(0)
+local UNREAD_INDEX = cellModule.nodeCell(0)
 
 export type Render<V, S, K> = (value: Types.ReadOnlyValue<V>, state: Types.ReadOnlyValue<S>, key: K) -> Host.Node
 export type Recycle<V, S, K> = (

@@ -1,12 +1,7 @@
 --!strict
 --!native
 
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require "../raise"
 local Owner = require "./owner"
 local Evaluation = require "../reactive/evaluation"
 local Types = require "../reactive/types"

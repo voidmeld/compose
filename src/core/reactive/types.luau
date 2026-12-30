@@ -133,7 +133,6 @@ export type Node = {
 	[number]: Node?,
 	version: number?,
 	value: unknown,
-	cache: { read value: unknown }?,
 	first: Node?,
 	refresh: ((Node) -> ())?,
 	body: ((use: NodeUse) -> ...unknown)?,
@@ -141,9 +140,8 @@ export type Node = {
 	activity: { active: boolean, value: Value<boolean>? }?,
 	equals: unknown,
 	state: number?,
-	reads: number?,
-	run: ((Node, ...{ consumer: Node?, order: number }) -> ())?,
-	runIn: ((Node, { consumer: Node?, order: number }) -> ())?,
+	run: ((Node, ...{ consumer: Node?, order: number, reads: number? }) -> ())?,
+	runIn: ((Node, { consumer: Node?, order: number, reads: number? }) -> ())?,
 	effect: ((use: Use, consumer: Node?) -> ())?,
 	listener: ((unknown, ...Node) -> ())?,
 	listenerGroup: boolean?,
@@ -152,8 +150,6 @@ export type Node = {
 	transform: ((unknown) -> unknown)?,
 	written: unknown,
 	queued: boolean?,
-	released: boolean?,
-	retry: boolean?,
 	reactor: Reactor?,
 	coalescing: number?,
 	coalesced: Node?,
@@ -169,28 +165,15 @@ export type Node = {
 	invalidate: ((Node) -> ())?,
 	onStale: (() -> ())?,
 	cutoff: ((Node) -> ())?,
+	drop: ((Node) -> ())?,
 	owner: Owner?,
-	dep1: Node?,
 	ver1: number?,
-	depCount: number?,
-	deps: { Node? }?,
 	vers: { number? }?,
-	edges: { [number]: Node? }?,
 	inherited: Owner?,
 	child: Owner?,
 }
 
 export type Mapping = { source: Node & ReadOnlyValue<unknown>, transform: (unknown) -> unknown }
-
-export type Class = {
-	read __index: {
-		read coalescing: number?,
-		read peek: <S>(self: Cache<S>) -> S,
-		read set: <S>(self: Value<S>, value: S) -> (),
-		read update: <S>(self: Value<S>, change: (previous: S) -> S) -> (),
-		read dispose: <S>(self: Value<S>) -> (),
-	},
-}
 
 export type InspectOptions = {
 	maxOwners: number?,

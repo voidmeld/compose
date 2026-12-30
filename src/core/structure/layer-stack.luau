@@ -31,7 +31,7 @@ local KNOWN_FIELDS: { [string]: true } = {
 
 local STILL: Phase = { exiting = cellModule.cell(false) }
 
-local identity = require("../reactive/graph").identityKey
+local identity = require("../reactive/node").identityKey
 
 local function sameState(a: State, b: State): boolean
 	return a.index == b.index and a.depthFromTop == b.depthFromTop and a.top == b.top and a.covered == b.covered

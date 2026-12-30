@@ -26,7 +26,7 @@ Observing or calling `runtime.decorate` on a borrowed node owns the bindings/sub
 
 ## The ambient owner
 
-Node creation, cleanup, watches and structural directives bind to the active owner (activated by mounts, `Compose.withOwner`, or a watch run's per-run scope; see [`Compose.cleanup`](api.md#composecleanup)).
+Node creation, cleanup, watches and structural directives bind to the active owner (activated by mounts, `Compose.withOwner`, or a watch run's per-run scope; see [`Compose.cleanup`](api/ownership.md#composecleanup)).
 
 ### Which owner is active, exactly
 
@@ -45,7 +45,7 @@ Suspended coroutines keep their owner and reactive context on resume. Host callb
 | Shared resource acquire / structural directives | Rejects | `async/shared-no-owner` / `structure/no-active-owner` |
 | `context.provide`, `runtime:watch`, `mount`, `mountFragment` | Creates/uses root scope | None |
 
-`runtime:dispose()` releases the runtime root owner; later mounts raise `runtime/disposed`. Top-level mounts are counted by `Compose.outstandingMounts()`; mounts inside an active owner belong to that owner. Use `Compose.withRootOwner` (auto-disposing) or `Compose.createRootOwner` (manual shutdown) for explicit roots (see [`api.md`](api.md#composewithrootowner), [`examples/root-scope.luau`](../examples/root-scope.luau)).
+`runtime:dispose()` releases the runtime root owner; later mounts raise `runtime/disposed`. Top-level mounts are counted by `Compose.outstandingMounts()`; mounts inside an active owner belong to that owner. Use `Compose.withRootOwner` (auto-disposing) or `Compose.createRootOwner` (manual shutdown) for explicit roots (see [`api.md`](api/ownership.md#composewithrootowner), [`examples/root-scope.luau`](../examples/root-scope.luau)).
 
 Dependency edges keep watches alive without retaining the returned disposer; call it only to stop early.
 

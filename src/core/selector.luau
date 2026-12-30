@@ -17,7 +17,7 @@ function PROJECTION.peek(self: Types.Node): unknown
 	if refresh ~= nil then
 		refresh(self)
 	end
-	return Nodes.readCached(self)
+	return self.value
 end
 
 Nodes.adopt(PROJECTION)
@@ -30,7 +30,8 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 			fix = "create the selector inside a component or Compose.withOwner(owner, ...)",
 		})
 	end
-	local router: Types.Node = { state = Graph.DIRTY, reads = 0, retry = false, released = false }
+	local router: Types.Node = { state = Graph.DIRTY }
+	local released = false
 	local readable: Types.ReadOnlyValue<K>? = source
 	local projections: { [K]: Projection } = {}
 	local nilProjection: Projection? = nil
@@ -38,7 +39,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 	local failure: unknown = nil
 	local failed = false
 	local function requireLive()
-		if router.released then
+		if released then
 			return Diagnostics.raise("reactive/disposed-selector", "a disposed selector cannot be read", {
 				contract = "selector disposal permanently releases its source and projections",
 				fix = "keep reads within the selector owner's lifetime",
@@ -88,14 +89,15 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 		local ok, incoming = pcall(Graph.evaluate, router, readSource, Graph.use)
 		if not ok then
 			failure, failed = incoming, true
-			router.state = Graph.CLEAN
-			router.retry = true
+			if not released then
+				router.state = Graph.CLEAN
+			end
 			markRouterDirty()
 			markProjections()
 			return
 		end
 		local recovering = failed
-		if router.released then
+		if released then
 			markRouterClean()
 			return
 		end
@@ -112,6 +114,7 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 	router.onStale = markRouterDirty
 	router.invalidate = update
 	local release = Owner.own(owner, function()
+		released = true
 		markRouterClean()
 		Graph.release(router)
 		table.clear(projections)
@@ -140,11 +143,9 @@ local function selector<K>(source: Types.ReadOnlyValue<K>): (K) -> Projection
 		end
 		local node: Projection = {
 			version = Graph.nextVersion(),
-			value = nil,
-			cache = nil,
+			value = rawequal(current, key),
 			refresh = refreshProjection,
 		}
-		Dynamic.cache(node, rawequal(current, key))
 		setmetatable(node, PROJECTION)
 		if key == nil then
 			nilProjection = node

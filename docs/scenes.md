@@ -17,7 +17,7 @@ runtime.decorate(part, {
 
 ## Building a 3D scene
 
-`runtime.constructors` creates any Roblox class by name (`Host.Part "Base" { ... }`). Select non-numeric animation codecs via [`runtime.motion`](api.md#runtimemotion) (see [animatable types](roblox.md#what-is-animatable)).
+`runtime.constructors` creates any Roblox class by name (`Host.Part "Base" { ... }`). Select non-numeric animation codecs via [`runtime.motion`](api/context.md#runtimemotion) (see [animatable types](roblox.md#what-is-animatable)).
 
 ```luau
 local Host = runtime.constructors
@@ -35,4 +35,4 @@ Wrap owned nodes passed under string keys (like `Part0`/`Part1`) in `Compose.sta
 
 ## Testing without an engine
 
-Use [the simulated engine](roblox.md#the-simulated-engine) via [`RobloxEmulator.create`](api.md#robloxemulatorcreate) (see [simulation limits](roblox.md#what-the-simulation-cannot-check) and [`examples/roblox-emulator.luau`](../examples/roblox-emulator.luau)). Call `environment.step(delta)` to advance virtual time and fire `Heartbeat` for springs, tweens and timelines, then inspect with `environment.propertyOf(node, prop)`.
+Use [the simulated engine](roblox.md#the-simulated-engine) via [`RobloxEmulator.create`](api/hosts.md#robloxemulatorcreate) (see [simulation limits](roblox.md#what-the-simulation-cannot-check) and [`examples/roblox-emulator.luau`](../examples/roblox-emulator.luau)). Call `environment.step(delta)` to advance virtual time and fire `Heartbeat` for springs, tweens and timelines, then inspect with `environment.propertyOf(node, prop)`.

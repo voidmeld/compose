@@ -45,11 +45,11 @@ destroyNode(node) -> ()
 
 ### `frames`, optional
 
-`onFrame(listener) -> Unsubscribe`, `now() -> number`, and optional `onPhase(phase, listener, priority?) -> Unsubscribe`. Required for animation and [`runtime.onFrame`](api.md#frame-bindings). Omit `onPhase` for single-phase hosts (named phases then raise `frames/no-phases`). Core suppresses callbacks after release even within the same frame.
+`onFrame(listener) -> Unsubscribe`, `now() -> number`, and optional `onPhase(phase, listener, priority?) -> Unsubscribe`. Required for animation and [`runtime.onFrame`](api/composition.md#frame-bindings). Omit `onPhase` for single-phase hosts (named phases then raise `frames/no-phases`). Core suppresses callbacks after release even within the same frame.
 
 ### `reducedMotion`, optional
 
-Reactive boolean source used as default [reduced motion policy](api.md#reduced-motion); invalid values raise `animation/bad-reduced-motion`.
+Reactive boolean source used as default [reduced motion policy](api/context.md#reduced-motion); invalid values raise `animation/bad-reduced-motion`.
 
 ### Hosts with an attribute store
 

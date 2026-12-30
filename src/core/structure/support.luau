@@ -7,12 +7,7 @@ local Host = require "../host"
 local Owner = require "../ownership/owner"
 local Types = require "../reactive/types"
 local cellModule = require "../reactive/cell"
-local diagnosticsModule: typeof(require "../diagnostics")? = nil
-local function diagnostics(): typeof(require "../diagnostics")
-	local loaded = diagnosticsModule or require "../diagnostics"
-	diagnosticsModule = loaded
-	return loaded
-end
+local diagnostics = require "../raise"
 
 local function ownerFor(primitive: string): Owner.Owner
 	local owner = Active.current()

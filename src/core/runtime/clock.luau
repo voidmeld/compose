@@ -47,7 +47,7 @@ return function(host: Host.Host, ownerOf: (string) -> Owner.Owner)
 				else elapsed
 		end
 		local value = Cell.cell(read())
-		local producer = Graph.nodeOf(value)
+		local producer = Graph.nodes.nodeOf(value)
 		local hasLimit = duration ~= nil or deadline ~= nil
 		local function finished(current: number): boolean
 			return hasLimit and current == 0

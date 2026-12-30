@@ -18,6 +18,9 @@ type Equals<T> = Types.Equals<T>
 
 local DIRTY = Graph.DIRTY
 local CHECK = Graph.CHECK
+local CLEAN = Graph.CLEAN
+local same = Graph.same
+local compare = Graph.compare
 
 local function suppress(self: Node)
 	if statsOn.enabled then
@@ -26,89 +29,10 @@ local function suppress(self: Node)
 	end
 end
 
-local function write(self: Node)
-	local version = clockState.now + 1
-	clockState.now = version
-	self.version = version
-	local first = self.first
-	if statsOn.enabled then
-		stats.bump "cellWrites"
-		Graph.countNotification(self)
-		statsOn.recorder.write(self, false)
-	elseif first == nil then
-		return
-	else
-		local direct = first.kind ~= nil
-		local consumer: Node? = if direct then first else first[2]
-		if consumer == nil then
-			if rawget(first, 4) == nil or first.listenerGroup then
-				local reactor = first.reactor
-				if reactor ~= nil and reactor.batching then
-					if not first.queued then
-						first.queued = true
-						local count = reactor.count + 1
-						reactor.count = count
-						reactor.queue[count] = first
-					end
-				else
-					Reactor.runNow(first)
-				end
-				return
-			end
-		elseif direct or rawget(first, 4) == nil then
-			local state = consumer.state
-			if state == DIRTY then
-				return
-			elseif state == CHECK then
-				consumer.state = DIRTY
-				return
-			elseif consumer.run ~= nil then
-				consumer.state = DIRTY
-				local reactor = consumer.reactor
-				if reactor ~= nil and reactor.batching then
-					if not consumer.queued then
-						consumer.queued = true
-						local count = reactor.count + 1
-						reactor.count = count
-						reactor.queue[count] = consumer
-					end
-				else
-					Reactor.enqueue(consumer)
-					Graph.settleTouched()
-				end
-				return
-			end
-		end
-	end
-	if first == nil then
-		return
-	end
-	Graph.markStale(self, DIRTY)
-	Graph.settleTouched()
-end
-
-local function same(current: unknown, incoming: unknown): boolean
-	return current == incoming
-end
-
-local function compare(equals: unknown, current: unknown, incoming: unknown): boolean
-	local result = Dynamic.invoke(equals, current, incoming)
-	assert(type(result) == "boolean", "Compose equality must return a boolean")
-	return result
-end
-
 local CELL = {}
 CELL.__index = CELL
 CELL.version = 0
 CELL.state = Graph.CLEAN
-
-function CELL.peek<T>(self: Types.Cache<T>): T
-	local cached = self.cache
-	if cached == nil then
-		return Nodes.readCached(self)
-	end
-	return cached.value
-end
 
 local function coalesced(self: Node, incoming: unknown)
 	if self.coalescing == nil then
@@ -118,155 +42,111 @@ local function coalesced(self: Node, incoming: unknown)
 	end
 end
 
-function CELL.set(self: Node, incoming: unknown)
-	local node = self
-	local current = node.value
-	if validationState.validating then
-		if Evaluation.call(same, current, incoming) then
-			if statsOn.enabled then
-				suppress(node)
-			end
-			return
+local function publish(node: Node, first: Node, coalesces: boolean)
+	if statsOn.enabled then
+		stats.bump "cellWrites"
+		Graph.countNotification(node)
+		statsOn.recorder.write(node, false)
+	else
+		local target: Node? = nil
+		if first.kind ~= nil then
+			target = first
+		elseif first.groupReactor or first[4] == nil then
+			target = first[2] or first
 		end
-	elseif current == incoming then
-		if statsOn.enabled then
-			suppress(node)
-		end
-		return
-	end
-	node.value = incoming
-	local first = node.first
-	if first == nil then
-		local version = clockState.now + 1
-		clockState.now = version
-		node.version = version
-		if statsOn.enabled then
-			stats.bump "cellWrites"
-			Graph.countNotification(node)
-			statsOn.recorder.write(node, false)
-		end
-		return
-	end
-	if not statsOn.enabled then
-		local groupReactor = first.groupReactor
-		if groupReactor then
-			local version = clockState.now + 1
-			clockState.now = version
-			node.version = version
-			if groupReactor.batching then
-				if not first.queued then
-					first.queued = true
-					local count = groupReactor.count + 1
-					groupReactor.count = count
-					groupReactor.queue[count] = first
-				elseif not validationState.validating then
-					Graph.coalesce(node, first, coalesced)
-				end
-			else
-				Reactor.runNow(first)
-			end
-			return
-		end
-		local directKind = first.kind
-		if directKind == 4 then
-			local state = first.state
-			if state == DIRTY then
-				if (first.deps == nil or (first.depCount or 0) <= 1) and first.queued then
-					Graph.coalesce(node, first, coalesced)
-				end
-				return
-			end
-			local version = clockState.now + 1
-			clockState.now = version
-			node.version = version
+		local state = if target ~= nil then target.state else nil
+		if target ~= nil and (state == nil or target.run ~= nil) then
 			if state == CHECK then
-				first.state = DIRTY
+				target.state = DIRTY
 				return
 			end
-			first.state = DIRTY
-			local reactor = first.reactor
-			if reactor ~= nil and reactor.batching then
-				if not first.queued then
-					first.queued = true
+			local reactor = target.reactor
+			if state ~= DIRTY then
+				if state ~= nil then
+					target.state = DIRTY
+				end
+				if reactor == nil or not reactor.batching then
+					Reactor.runNow(target)
+					return
+				elseif not target.queued then
+					target.queued = true
 					local count = reactor.count + 1
 					reactor.count = count
-					reactor.queue[count] = first
+					reactor.queue[count] = target
+					return
 				end
-			else
-				Reactor.runNow(first)
 			end
-			return
-		end
-		local direct = directKind ~= nil
-		local consumer: Node? = if direct then first else first[2]
-		if consumer == nil then
-			if first[4] == nil then
-				local version = clockState.now + 1
-				clockState.now = version
-				node.version = version
-				local reactor = first.reactor
-				if reactor ~= nil and reactor.batching then
-					if not first.queued then
-						first.queued = true
-						local count = reactor.count + 1
-						reactor.count = count
-						reactor.queue[count] = first
-					elseif not validationState.validating then
-						Graph.coalesce(node, first, coalesced)
-					end
-				else
-					Reactor.runNow(first)
-				end
-				return
+			if
+				coalesces
+				and target.queued
+				and (state == nil or (target.group and (target.ver1 or 0) >= -3))
+				and not validationState.validating
+			then
+				Graph.coalesce(node, target, coalesced)
 			end
-		elseif direct or first[4] == nil then
-			local state = consumer.state
-			if state == DIRTY then
-				if consumer.group and (consumer.deps == nil or (consumer.depCount or 0) <= 1) and consumer.queued then
-					Graph.coalesce(node, consumer, coalesced)
-				elseif not consumer.group then
-					local version = clockState.now + 1
-					clockState.now = version
-					node.version = version
-				end
-				return
-			end
-			local version = clockState.now + 1
-			clockState.now = version
-			node.version = version
-			if state == CHECK then
-				consumer.state = DIRTY
-				return
-			elseif consumer.run ~= nil then
-				consumer.state = DIRTY
-				local reactor = consumer.reactor
-				if reactor ~= nil and reactor.batching then
-					if not consumer.queued then
-						consumer.queued = true
-						local count = reactor.count + 1
-						reactor.count = count
-						reactor.queue[count] = consumer
-					end
-				else
-					Reactor.runNow(consumer)
-				end
-				return
-			end
-			Graph.markStale(node, DIRTY)
-			Graph.settleTouched()
 			return
 		end
 	end
-	local version = clockState.now + 1
-	clockState.now = version
-	node.version = version
+	Graph.markStale(node, DIRTY)
+	Graph.settleTouched()
+end
+
+local function publishIdle(node: Node)
 	if statsOn.enabled then
 		stats.bump "cellWrites"
 		Graph.countNotification(node)
 		statsOn.recorder.write(node, false)
 	end
-	Graph.markStale(node, DIRTY)
-	Graph.settleTouched()
+end
+
+function CELL.peek(self: Node): unknown
+	return self.value
+end
+
+function CELL.set(self: Node, incoming: unknown)
+	local current = self.value
+	if current == incoming and not validationState.validating then
+		suppress(self)
+		return
+	elseif validationState.validating and Evaluation.call(same, current, incoming) then
+		suppress(self)
+		return
+	end
+	self.value = incoming
+	local version = clockState.now + 1
+	clockState.now = version
+	self.version = version
+	local first = self.first
+	if first == nil then
+		publishIdle(self)
+		return
+	end
+	local reactor = first.groupReactor
+	if reactor and not statsOn.enabled then
+		if not reactor.batching then
+			Reactor.runNow(first)
+			return
+		elseif not first.queued then
+			first.queued = true
+			local count = reactor.count + 1
+			reactor.count = count
+			reactor.queue[count] = first
+			return
+		end
+	elseif (first.kind or 0) >= 3 and first.state == CLEAN and not first.queued and not statsOn.enabled then
+		first.state = DIRTY
+		reactor = first.reactor
+		if reactor and reactor.batching then
+			first.queued = true
+			local count = reactor.count + 1
+			reactor.count = count
+			reactor.queue[count] = first
+		else
+			Reactor.runNow(first)
+		end
+		return
+	end
+	publish(self, first, true)
 end
 
 local EQUAL = {}
@@ -275,21 +155,20 @@ EQUAL.version = 0
 EQUAL.state = Graph.CLEAN
 
 function EQUAL.set(self: Node, incoming: unknown)
-	local node = self
-	if Evaluation.call(compare, node.equals, node.value, incoming) then
-		if statsOn.enabled then
-			suppress(node)
-		end
+	if Evaluation.call(compare, self.equals, self.value, incoming) then
+		suppress(self)
 		return
 	end
-	node.value = incoming
-	if node.first == nil and not statsOn.enabled then
-		local version = clockState.now + 1
-		clockState.now = version
-		node.version = version
-		return
+	self.value = incoming
+	local version = clockState.now + 1
+	clockState.now = version
+	self.version = version
+	local first = self.first
+	if first == nil then
+		publishIdle(self)
+	else
+		publish(self, first, false)
 	end
-	write(node)
 end
 
 function CELL.update<T>(self: Value<T>, change: (previous: T) -> T)
@@ -309,8 +188,9 @@ LAZY.update = CELL.update
 LAZY.dispose = CELL.dispose
 
 local function establish(node: Node)
-	if node.cache == nil then
-		Dynamic.cache(node, Evaluation.call(assert(node.initial)))
+	local initial = node.initial
+	if initial ~= nil then
+		node.value = Evaluation.call(initial)
 		node.initial = nil
 	end
 	node.refresh = nil
@@ -319,7 +199,7 @@ end
 
 function LAZY.peek(self: Node): unknown
 	establish(self)
-	return Nodes.readCached(self)
+	return self.value
 end
 
 function LAZY.set(self: Node & Value<unknown>, incoming: unknown)
@@ -331,34 +211,24 @@ Nodes.adopt(CELL)
 Nodes.adopt(EQUAL)
 Nodes.adopt(LAZY)
 
-local cellClass = Dynamic.class(CELL)
-local equalClass = Dynamic.class(EQUAL)
-local lazyClass = Dynamic.class(LAZY)
-
-type CellData<T> = { value: T, cache: { read value: T }?, equals: Equals<T>? }
-type LazyData<T> = { initial: () -> T, refresh: (Node) -> (), equals: Equals<T>?, cache: { read value: T }? }
-
-local function cell<T>(initial: T, equals: Equals<T>?): Value<T>
-	local node: CellData<T> = { value = initial, cache = nil }
-	node.cache = node
+local function make(initial: unknown, equals: unknown): unknown
 	if equals ~= nil then
-		node.equals = equals
-		return setmetatable(node, equalClass)
+		return setmetatable({ value = initial, version = 0, equals = equals }, EQUAL)
 	end
-	return setmetatable(node, cellClass)
+	return setmetatable({ value = initial, version = 0 }, CELL)
 end
 
-local function lazyCell<T>(initial: () -> T, equals: Equals<T>?): Value<T>
-	local node: LazyData<T> = { initial = initial, refresh = establish, equals = equals }
-	return setmetatable(node, lazyClass)
+local function makeLazy(initial: () -> unknown, equals: unknown): Node
+	local node: Node = { initial = initial, refresh = establish, equals = equals }
+	setmetatable(node, LAZY)
+	return node
 end
 
 return {
-	cell = cell,
-	lazyCell = lazyCell,
+	cell = Dynamic.cell(make),
+	lazyCell = Dynamic.lazyCell(makeLazy),
 	isValue = Nodes.isNode,
 	asValue = Nodes.asValue,
-	nodeCell = Dynamic.nodeCell(cell),
+	nodeCell = Dynamic.nodeCell(make),
 	defaultEquals = same,
-	compare = compare,
 }
